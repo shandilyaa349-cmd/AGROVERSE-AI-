@@ -7,8 +7,8 @@ test.describe('Empty/Error/Loading States, PWA Manifest/SW, Analytics & Privacy 
     expect(manifestRes.status()).toBe(200);
     const manifest = await manifestRes.json();
     expect(manifest.name).toMatch(/AGROVERSE/i);
-    expect(manifest.background_color?.toLowerCase()).toBe('#0a0f1e');
-    expect(['#0a0f1e', '#00d084']).toContain(manifest.theme_color?.toLowerCase());
+    expect(manifest.background_color?.toLowerCase()).toBe('#f7f6f1');
+    expect(['#f7f6f1', '#254b35']).toContain(manifest.theme_color?.toLowerCase());
 
     const swRes = await request.get(`${FRONTEND_URL}/sw.js`);
     expect(swRes.status()).toBe(200);
