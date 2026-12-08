@@ -1,0 +1,571 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  Database,
+  Sparkles,
+  CheckCircle2,
+  XCircle,
+  Send,
+  AlertTriangle,
+  Cpu,
+} from "lucide-react";
+import { apiFetch, buildQueryString } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { AG_CATEGORIES, OUTREACH_DISCLAIMER } from "@/lib/constants";
+import type {
+  AIStatusOut,
+  MatchResultOut,
+  OutreachDraftOut,
+  ResearchJobOut,
+  TradeObservationOut,
+  TradeSourceOut,
+} from "@/lib/types";
+import { DemoBadge, StatusPill, VerificationBadge } from "@/components/StatusBadges";
+import { EmptyState, ErrorBanner, LoadingSkeleton } from "@/components/StateFeedback";
+
+export default function TradeIntelligencePage() {
+  const { isAuthenticated } = useAuth();
+  const [sources, setSources] = useState<TradeSourceOut[]>([]);
+  const [observations, setObservations] = useState<TradeObservationOut[]>([]);
+  const [jobs, setJobs] = useState<ResearchJobOut[]>([]);
+  const [drafts, setDrafts] = useState<OutreachDraftOut[]>([]);
+  const [aiStatus, setAiStatus] = useState<AIStatusOut | null>(null);
+  const [matches, setMatches] = useState<MatchResultOut[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [obsHs, setObsHs] = useState("");
+
+  const [jobTitle, setJobTitle] = useState("India Basmati Rice Export Corridor Check");
+  const [jobType, setJobType] = useState("aggregate_trade_flow");
+  const [jobCategory, setJobCategory] = useState("rice");
+  const [jobHs, setJobHs] = useState("100630");
+  const [jobOrigin, setJobOrigin] = useState("IN");
+  const [jobDest, setJobDest] = useState("AE");
+
+  const [recCompany, setRecCompany] = useState("");
+  const [recContact, setRecContact] = useState("");
+  const [consentBasis, setConsentBasis] = useState("Marketplace opt-in inquiry");
+  const [optInVerified, setOptInVerified] = useState(true);
+  const [draftProduct, setDraftProduct] = useState("1121 Basmati Rice");
+  const [draftHs, setDraftHs] = useState("100630");
+
+  const loadObservations = useCallback(async () => {
+    try {
+      const qs = buildQueryString({ hs_code: obsHs.trim() || undefined });
+      const res = await apiFetch<TradeObservationOut[]>(`/trade-ai/observations${qs}`, {
+        auth: false,
+      });
+      setObservations(Array.isArray(res) ? res : []);
+    } catch {
+      // non-fatal
+    }
+  }, [obsHs]);
+
+  const loadAuthenticatedIntel = useCallback(async () => {
+    if (!isAuthenticated) {
+      setLoading(false);
+      return;
+    }
+    try {
+      const [srcRes, aiRes, jobsRes, draftsRes] = await Promise.all([
+        apiFetch<TradeSourceOut[]>("/trade-ai/sources").catch(() => []),
+        apiFetch<AIStatusOut>("/trade-ai/ai/status").catch(() => null),
+        apiFetch<ResearchJobOut[]>("/trade-ai/research-jobs").catch(() => []),
+        apiFetch<OutreachDraftOut[]>("/trade-ai/outreach-drafts").catch(() => []),
+      ]);
+      setSources(Array.isArray(srcRes) ? srcRes : []);
+      setAiStatus(aiRes);
+      setJobs(Array.isArray(jobsRes) ? jobsRes : []);
+      setDrafts(Array.isArray(draftsRes) ? draftsRes : []);
+      setError(null);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setLoading(false);
+    }
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      void loadObservations();
+      if (isAuthenticated) {
+        setLoading(true);
+        void loadAuthenticatedIntel();
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [loadObservations, loadAuthenticatedIntel, isAuthenticated]);
+
+  const handleRunMatch = async () => {
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiFetch<MatchResultOut[]>("/trade-ai/match", {
+        method: "POST",
+        body: JSON.stringify({
+          category_slug: jobCategory,
+          hs_code: jobHs.trim(),
+          origin_country: jobOrigin,
+          destination_country: jobDest,
+        }),
+      });
+      setMatches(Array.isArray(res) ? res : []);
+      setNotice(`Discovery match completed (${Array.isArray(res) ? res.length : 0} candidates).`);
+    } catch (err) {
+      setError(err);
+    }
+  };
+
+  const handleCreateJob = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch("/trade-ai/research-jobs", {
+        method: "POST",
+        body: JSON.stringify({
+          job_type: jobType,
+          title: jobTitle.trim(),
+          hs_code: jobHs.trim() || null,
+          category: jobCategory,
+          origin_country: jobOrigin,
+          destination_country: jobDest,
+          use_ai_summary: true,
+        }),
+      });
+      setNotice("Research job executed and logged with provenance.");
+      void loadAuthenticatedIntel();
+    } catch (err) {
+      setError(err);
+    }
+  };
+
+  const handleCreateDraft = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch("/trade-ai/outreach-drafts", {
+        method: "POST",
+        body: JSON.stringify({
+          recipient_company: recCompany.trim(),
+          recipient_contact: recContact.trim(),
+          channel: "email",
+          consent_basis: consentBasis.trim(),
+          opt_in_verified: optInVerified,
+          product_name: draftProduct.trim(),
+          hs_code: draftHs.trim(),
+          is_bulk: false,
+        }),
+      });
+      setRecCompany("");
+      setRecContact("");
+      setNotice("Outreach draft generated. Explicit manual approval is required before sending.");
+      void loadAuthenticatedIntel();
+    } catch (err) {
+      setError(err);
+    }
+  };
+
+  const handleApproveDraft = async (draftId: string, action: "approve" | "reject") => {
+    setError(null);
+    try {
+      await apiFetch(`/trade-ai/outreach-drafts/${draftId}/approve`, {
+        method: "POST",
+        body: JSON.stringify({
+          action,
+          approval_confirmed: action === "approve",
+        }),
+      });
+      setNotice(`Draft ${action === "approve" ? "approved" : "rejected"}.`);
+      void loadAuthenticatedIntel();
+    } catch (err) {
+      setError(err);
+    }
+  };
+
+  const handleSendDraft = async (draftId: string) => {
+    setError(null);
+    try {
+      await apiFetch(`/trade-ai/outreach-drafts/${draftId}/send`, {
+        method: "POST",
+      });
+      setNotice("Approved single-recipient outreach dispatched via configured email transport.");
+      void loadAuthenticatedIntel();
+    } catch (err) {
+      setError(err);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-white sm:text-3xl">
+            Trade Intelligence, Research Queue & Outreach
+          </h1>
+          <p className="mt-1 text-xs text-slate-400">
+            Authorized aggregate trade statistics (UN Comtrade, FAOSTAT, APEDA, DGFT) separated from opt-in contacts, with zero-key deterministic fallback.
+          </p>
+        </div>
+        {aiStatus && (
+          <div className="inline-flex items-center gap-2 rounded-lg border border-[#00d084]/40 bg-[#141d2e] px-3 py-1.5 text-xs">
+            <Cpu className="h-4 w-4 text-[#00d084]" />
+            <span>
+              AI Provider: <strong className="text-[#00d084]">{aiStatus.active_provider}</strong>{" "}
+              (Zero-Key Core Ready: {aiStatus.deterministic_fallback_ready ? "Yes" : "No"})
+            </span>
+          </div>
+        )}
+      </div>
+
+      {notice && (
+        <div className="mt-4 rounded-lg border border-[#00d084]/40 bg-[#00d084]/10 px-4 py-2 text-xs text-[#00d084]">
+          {notice}
+        </div>
+      )}
+      {error ? <div className="mt-4"><ErrorBanner error={error} /></div> : null}
+
+      <section className="panel mt-6 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-semibold text-white">
+              <Database className="h-4 w-4 text-[#00d084]" /> Aggregate Trade Flow Observations
+            </h2>
+            <p className="text-xs text-slate-400">
+              Macro customs/statistical flows only — never fabricated buyer contacts.
+            </p>
+          </div>
+          <input
+            type="text"
+            aria-label="Filter observations by HS code"
+            value={obsHs}
+            onChange={(e) => setObsHs(e.target.value)}
+            placeholder="Filter HS (e.g. 1006)"
+            className="input-dark max-w-[200px] font-mono"
+          />
+        </div>
+
+        <div className="mt-4 overflow-x-auto">
+          {observations.length === 0 ? (
+            <EmptyState
+              title="No aggregate trade observations loaded"
+              description="Authorized trade flow records imported from UN Comtrade, FAOSTAT, APEDA, or DGFT appear here."
+            />
+          ) : (
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-[#25334d] text-slate-400">
+                <tr>
+                  <th className="py-2 pr-3">Commodity / HS</th>
+                  <th className="py-2 pr-3">Corridor</th>
+                  <th className="py-2 pr-3">Year</th>
+                  <th className="py-2 pr-3">Value (USD)</th>
+                  <th className="py-2">Provenance</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#25334d]/60 text-slate-200">
+                {observations.map((o) => (
+                  <tr key={o.id}>
+                    <td className="py-2 pr-3">
+                      <span className="font-medium text-white">{o.commodity_name || o.category}</span>{" "}
+                      <span className="font-mono text-[#00d084]">({o.hs_code})</span>
+                    </td>
+                    <td className="py-2 pr-3">
+                      {o.reporter_country} → {o.partner_country} ({o.trade_flow || "export"})
+                    </td>
+                    <td className="py-2 pr-3">{o.period_year}</td>
+                    <td className="py-2 pr-3 text-[#f59e0b]">
+                      {o.value_usd != null ? `$${o.value_usd.toLocaleString()}` : "—"}
+                    </td>
+                    <td className="py-2 text-slate-400">
+                      {o.provenance?.source_name || "Authorized Source"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </section>
+
+      {!isAuthenticated ? (
+        <div className="panel mt-6 p-6 text-center text-xs text-slate-300">
+          <p>Sign in to run discovery matches, inspect data source rate limits, queue research jobs, and manage manually approved outreach drafts.</p>
+          <Link href="/auth/login" className="btn-primary mt-3 inline-block px-4 py-2 text-xs">
+            Sign In
+          </Link>
+        </div>
+      ) : (
+        <>
+          {sources.length > 0 && (
+            <section className="mt-6">
+              <h2 className="mb-3 text-base font-semibold text-white">Authorized Source Adapters</h2>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {sources.map((src) => (
+                  <div key={src.source_id} className="panel p-4 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-white">{src.source_name}</span>
+                      <StatusPill
+                        label={src.provides_contact_data ? "Opt-In Contacts" : "Aggregate Stats"}
+                        tone={src.provides_contact_data ? "amber" : "emerald"}
+                      />
+                    </div>
+                    <p className="mt-1 text-slate-400">
+                      Mode: <strong className="text-slate-200">{src.active_mode}</strong> · License: {src.license_name}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <div className="mt-6 grid gap-6 lg:grid-cols-2">
+            <section className="panel p-5">
+              <h2 className="flex items-center gap-2 text-base font-semibold text-white">
+                <Sparkles className="h-4 w-4 text-[#00d084]" /> Research Queue & Discovery Match
+              </h2>
+              <form onSubmit={handleCreateJob} className="mt-3 space-y-3">
+                <input
+                  type="text"
+                  required
+                  value={jobTitle}
+                  onChange={(e) => setJobTitle(e.target.value)}
+                  placeholder="Research job title"
+                  className="input-dark"
+                />
+                <div className="grid grid-cols-2 gap-2.5">
+                  <select
+                    aria-label="Job type"
+                    value={jobType}
+                    onChange={(e) => setJobType(e.target.value)}
+                    className="input-dark"
+                  >
+                    <option value="aggregate_trade_flow">Aggregate Trade Flow</option>
+                    <option value="rfq_supplier_discovery">Supplier Discovery</option>
+                    <option value="hs_corridor_analysis">HS Corridor Analysis</option>
+                  </select>
+                  <select
+                    aria-label="Category"
+                    value={jobCategory}
+                    onChange={(e) => setJobCategory(e.target.value)}
+                    className="input-dark"
+                  >
+                    {AG_CATEGORIES.map((c) => (
+                      <option key={c.slug} value={c.slug}>{c.name}</option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    value={jobHs}
+                    onChange={(e) => setJobHs(e.target.value)}
+                    placeholder="HS Code"
+                    className="input-dark font-mono"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={jobOrigin}
+                      onChange={(e) => setJobOrigin(e.target.value)}
+                      placeholder="Origin (IN)"
+                      className="input-dark"
+                    />
+                    <input
+                      type="text"
+                      value={jobDest}
+                      onChange={(e) => setJobDest(e.target.value)}
+                      placeholder="Dest (AE)"
+                      className="input-dark"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button type="submit" className="btn-primary px-4 py-2 text-xs">
+                    Run Research Job
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleRunMatch()}
+                    className="btn-secondary px-4 py-2 text-xs"
+                  >
+                    Run Instant Discovery Match
+                  </button>
+                </div>
+              </form>
+
+              {matches.length > 0 && (
+                <div className="mt-4 space-y-2 border-t border-[#25334d] pt-3">
+                  <h3 className="text-xs font-semibold text-[#00d084]">Match Results</h3>
+                  {matches.map((m, idx) => (
+                    <div key={idx} className="rounded bg-[#0a0f1e] p-2.5 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-white">{m.company_name}</span>
+                        <DemoBadge isDemo={m.is_demo} />
+                      </div>
+                      <p className="text-slate-400">
+                        {m.product_name || m.product_title} · HS {m.hs_code} ·{" "}
+                        <VerificationBadge status={m.verification_tier} />
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="mt-4 space-y-2 border-t border-[#25334d] pt-3">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Recent Research Jobs ({jobs.length})
+                </h3>
+                {loading ? (
+                  <LoadingSkeleton rows={2} />
+                ) : jobs.length === 0 ? (
+                  <p className="text-xs text-slate-500">No research jobs queued yet.</p>
+                ) : (
+                  jobs.slice(0, 5).map((j) => (
+                    <div key={j.job_id || j.id} className="rounded bg-[#0a0f1e] p-3 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-white">{j.title || j.job_type}</span>
+                        <StatusPill label={j.status} tone={j.status === "completed" ? "emerald" : "amber"} />
+                      </div>
+                      {j.ai_summary && <p className="mt-1 text-slate-300">{j.ai_summary}</p>}
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        Provider: {j.ai_provider_used || "deterministic"}
+                      </p>
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+
+            <section className="panel p-5">
+              <h2 className="text-base font-semibold text-white">
+                Outreach Drafts (Manual Approval Gate)
+              </h2>
+              <div className="mt-2 flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-[11px] text-amber-200">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#f59e0b]" />
+                <p>{OUTREACH_DISCLAIMER}</p>
+              </div>
+
+              <form onSubmit={handleCreateDraft} className="mt-4 space-y-2.5 text-xs">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    required
+                    placeholder="Recipient Company"
+                    value={recCompany}
+                    onChange={(e) => setRecCompany(e.target.value)}
+                    className="input-dark"
+                  />
+                  <input
+                    type="email"
+                    required
+                    placeholder="Opt-in Business Email"
+                    value={recContact}
+                    onChange={(e) => setRecContact(e.target.value)}
+                    className="input-dark"
+                  />
+                  <input
+                    type="text"
+                    required
+                    placeholder="Product Name"
+                    value={draftProduct}
+                    onChange={(e) => setDraftProduct(e.target.value)}
+                    className="input-dark"
+                  />
+                  <input
+                    type="text"
+                    required
+                    placeholder="HS Code"
+                    value={draftHs}
+                    onChange={(e) => setDraftHs(e.target.value)}
+                    className="input-dark font-mono"
+                  />
+                </div>
+                <input
+                  type="text"
+                  required
+                  placeholder="Consent Basis (e.g. Marketplace opt-in inquiry)"
+                  value={consentBasis}
+                  onChange={(e) => setConsentBasis(e.target.value)}
+                  className="input-dark"
+                />
+                <label className="flex items-center gap-2 text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={optInVerified}
+                    onChange={(e) => setOptInVerified(e.target.checked)}
+                    className="h-4 w-4 accent-[#00d084]"
+                  />
+                  Recipient opt-in verified & opt-out checked
+                </label>
+                <button type="submit" className="btn-primary px-4 py-2 text-xs">
+                  Generate Outreach Draft
+                </button>
+              </form>
+
+              <div className="mt-5 space-y-3 border-t border-[#25334d] pt-4">
+                {drafts.length === 0 ? (
+                  <p className="text-xs text-slate-500">No outreach drafts created yet.</p>
+                ) : (
+                  drafts.map((d) => {
+                    const id = d.draft_id || d.id || "";
+                    const st = d.status || "pending_approval";
+                    return (
+                      <div key={id} className="rounded-lg border border-[#25334d] bg-[#0a0f1e] p-3 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-white">
+                            {d.recipient_company} — {d.subject}
+                          </span>
+                          <StatusPill
+                            label={st}
+                            tone={st === "approved" || st === "sent" ? "emerald" : st === "rejected" ? "rose" : "amber"}
+                          />
+                        </div>
+                        <p className="mt-1.5 whitespace-pre-wrap text-slate-300">{d.body}</p>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {(st === "pending_approval" || st === "draft") && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void handleApproveDraft(id, "approve")}
+                                className="btn-primary inline-flex items-center gap-1 px-2.5 py-1 text-xs"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" /> Approve Draft
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleApproveDraft(id, "reject")}
+                                className="inline-flex items-center gap-1 rounded bg-rose-500/20 px-2.5 py-1 text-xs text-rose-200"
+                              >
+                                <XCircle className="h-3.5 w-3.5" /> Reject
+                              </button>
+                            </>
+                          )}
+                          {st === "approved" && (
+                            <button
+                              type="button"
+                              onClick={() => void handleSendDraft(id)}
+                              className="btn-amber inline-flex items-center gap-1 px-3 py-1 text-xs"
+                            >
+                              <Send className="h-3.5 w-3.5" /> Send Approved Email
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </section>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

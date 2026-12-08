@@ -1,0 +1,54 @@
+{
+  "name": "AGROVERSE AI — Agricultural Bulk Trade Marketplace",
+  "short_name": "AGROVERSE AI",
+  "description": "Independent international agriculture-only B2B bulk trade marketplace connecting verified India-first suppliers and global buyers.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0a0f1e",
+  "theme_color": "#0a0f1e",
+  "categories": ["business", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Product Catalog",
+      "short_name": "Products",
+      "url": "/products"
+    },
+    {
+      "name": "Supplier Finder",
+      "short_name": "Suppliers",
+      "url": "/suppliers"
+    },
+    {
+      "name": "RFQ Workspace",
+      "short_name": "RFQs",
+      "url": "/rfqs"
+    }
+  ]
+}

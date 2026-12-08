@@ -1,0 +1,136 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #0a0f1e;
+  --bg-panel: #141d2e;
+  --bg-elevated: #1b273d;
+  --border-subtle: #25334d;
+  --accent-primary: #00d084;
+  --accent-primary-hover: #00e390;
+  --accent-secondary: #f59e0b;
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+}
+
+@theme inline {
+  --color-background: var(--bg-canvas);
+  --color-foreground: var(--text-primary);
+  --color-panel: var(--bg-panel);
+  --color-elevated: var(--bg-elevated);
+  --color-emerald-brand: var(--accent-primary);
+  --color-amber-brand: var(--accent-secondary);
+  --font-sans: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background-color: #0a0f1e;
+  color: #f8fafc;
+  overflow-x: hidden;
+  min-height: 100%;
+}
+
+/* High-contrast accessible focus styles */
+:focus-visible {
+  outline: 2px solid #00d084;
+  outline-offset: 2px;
+}
+
+/* Custom utility classes for the AGROVERSE AI design system */
+.panel {
+  background-color: #141d2e;
+  border: 1px solid #25334d;
+  border-radius: 0.75rem;
+}
+
+.panel-elevated {
+  background-color: #1b273d;
+  border: 1px solid #2e3f5e;
+  border-radius: 0.75rem;
+}
+
+.btn-primary {
+  background-color: #00d084;
+  color: #062116;
+  font-weight: 600;
+  border-radius: 0.5rem;
+  transition: background-color 150ms ease, transform 100ms ease;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: #14e396;
+}
+
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  background-color: #1b273d;
+  color: #f8fafc;
+  border: 1px solid #334768;
+  font-weight: 500;
+  border-radius: 0.5rem;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background-color: #243452;
+  border-color: #00d084;
+}
+
+.btn-amber {
+  background-color: #f59e0b;
+  color: #1c1002;
+  font-weight: 600;
+  border-radius: 0.5rem;
+  transition: background-color 150ms ease;
+}
+
+.btn-amber:hover:not(:disabled) {
+  background-color: #fbbf24;
+}
+
+.input-dark {
+  background-color: #0a0f1e;
+  border: 1px solid #2a3a57;
+  color: #f8fafc;
+  border-radius: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  width: 100%;
+  font-size: 0.875rem;
+}
+
+.input-dark::placeholder {
+  color: #64748b;
+}
+
+.input-dark:focus {
+  border-color: #00d084;
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(0, 208, 132, 0.2);
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  background: #00d084;
+  color: #062116;
+  padding: 0.75rem 1rem;
+  font-weight: 700;
+}
+
+.skip-link:focus {
+  left: 0.75rem;
+  top: 0.75rem;
+  border-radius: 0.5rem;
+}

@@ -1,0 +1,458 @@
+"""Authentication, JWT rotation/revocation, logout, and password recovery routes."""
+
+from __future__ import annotations
+
+import re
+import secrets
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.database import set_rls_context
+from app.core.security import (
+    AuthContext,
+    create_access_token,
+    create_refresh_token,
+    decode_jwt_token,
+    get_current_auth,
+    get_rls_db,
+    hash_password,
+    sha256_hex,
+    verify_password,
+)
+from app.models import (
+    Company,
+    Membership,
+    Organization,
+    OrgQuota,
+    PasswordResetToken,
+    RefreshToken,
+    User,
+)
+from app.schemas.auth import (
+    AuthTokenResponse,
+    LoginRequest,
+    LogoutRequest,
+    MembershipOut,
+    MeResponse,
+    OrganizationOut,
+    QuotaSummaryOut,
+    RecoveryConfirmBody,
+    RecoveryRequestBody,
+    RefreshRequest,
+    RegisterRequest,
+    TokenPairResponse,
+    UserOut,
+)
+from app.services.audit import record_audit_log
+from app.services.email import LocalInboxEmailAdapter, get_email_adapter
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+def _slugify(value: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
+    return slug[:90] or "org"
+
+
+def check_turnstile_if_applicable(request: Request, token: str | None) -> None:
+    sec = getattr(request.app.state, "security_runtime", None)
+    if sec is None:
+        return
+    header_token = request.headers.get("x-turnstile-token")
+    effective_token = token if token is not None else header_token
+    settings = get_settings()
+    if settings.TURNSTILE_ENFORCE or effective_token is not None:
+        remote_ip = request.client.host if request.client else None
+        sec.turnstile.require(effective_token, remote_ip=remote_ip)
+
+
+def _issue_session_tokens(
+    db: Session,
+    *,
+    user_id: uuid.UUID,
+    org_id: uuid.UUID,
+    role: str,
+) -> tuple[str, str]:
+    access_token, _, _ = create_access_token(user_id=user_id, org_id=org_id, role=role)
+    refresh_token, refresh_jti, refresh_exp = create_refresh_token(
+        user_id=user_id, org_id=org_id, role=role
+    )
+    db.add(
+        RefreshToken(
+            user_id=user_id,
+            token_jti=refresh_jti,
+            token_hash=sha256_hex(refresh_token),
+            expires_at=refresh_exp,
+        )
+    )
+    return access_token, refresh_token
+
+
+@router.post("/register", response_model=AuthTokenResponse, status_code=status.HTTP_201_CREATED)
+def register(
+    payload: RegisterRequest,
+    request: Request,
+    db: Session = Depends(get_rls_db),
+) -> AuthTokenResponse:
+    check_turnstile_if_applicable(request, payload.turnstile_token)
+
+    set_rls_context(db, bypass=True)
+    email = payload.email.strip().lower()
+    existing = db.query(User).filter(User.email == email).first()
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists.",
+        )
+
+    base_slug = _slugify(payload.org_name)
+    slug = f"{base_slug}-{secrets.token_hex(3)}"
+
+    org = Organization(
+        name=payload.org_name.strip(),
+        slug=slug,
+        org_type=payload.org_type,
+        country=payload.country_code.strip().upper(),
+        state=payload.state_region,
+        city=payload.city,
+        is_demo=False,
+    )
+    db.add(org)
+    db.flush()
+
+    db.add(OrgQuota(organization_id=org.id))
+
+    user = User(
+        email=email,
+        password_hash=hash_password(payload.password),
+        full_name=payload.full_name.strip(),
+        is_active=True,
+        is_verified_email=False,
+        is_demo=False,
+    )
+    db.add(user)
+    db.flush()
+
+    role = "supplier" if payload.org_type == "supplier" else "buyer"
+    membership = Membership(
+        user_id=user.id,
+        organization_id=org.id,
+        role=role,
+        is_primary=True,
+    )
+    db.add(membership)
+
+    company = Company(
+        organization_id=org.id,
+        legal_name=payload.org_name.strip(),
+        display_name=payload.org_name.strip(),
+        company_type=payload.org_type,
+        country=payload.country_code.strip().upper(),
+        state_province=payload.state_region,
+        city=payload.city,
+        primary_categories=[],
+        export_markets=[],
+        verification_status="unverified",
+        moderation_status="pending",
+        is_demo=False,
+    )
+    db.add(company)
+
+    access_token, refresh_token = _issue_session_tokens(
+        db, user_id=user.id, org_id=org.id, role=role
+    )
+    record_audit_log(
+        db,
+        action="auth.register",
+        resource_type="user",
+        resource_id=str(user.id),
+        actor_user_id=user.id,
+        actor_org_id=org.id,
+        request=request,
+        metadata={"org_type": payload.org_type, "role": role},
+    )
+    db.commit()
+    db.refresh(user)
+    db.refresh(org)
+    db.refresh(membership)
+
+    return AuthTokenResponse(
+        user=UserOut.model_validate(user),
+        org=OrganizationOut.model_validate(org),
+        membership=MembershipOut.model_validate(membership),
+        access_token=access_token,
+        refresh_token=refresh_token,
+    )
+
+
+@router.post("/login", response_model=AuthTokenResponse)
+def login(
+    payload: LoginRequest,
+    request: Request,
+    db: Session = Depends(get_rls_db),
+) -> AuthTokenResponse:
+    check_turnstile_if_applicable(request, payload.turnstile_token)
+
+    set_rls_context(db, bypass=True)
+    email = payload.email.strip().lower()
+    user = db.query(User).filter(User.email == email).first()
+    if not user or not user.is_active or user.deleted_at is not None or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password.",
+        )
+
+    membership = (
+        db.query(Membership)
+        .filter(Membership.user_id == user.id)
+        .order_by(Membership.is_primary.desc(), Membership.created_at.asc())
+        .first()
+    )
+    if not membership:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No organization membership found.")
+
+    org = db.get(Organization, membership.organization_id)
+    if not org:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization not found.")
+
+    access_token, refresh_token = _issue_session_tokens(
+        db, user_id=user.id, org_id=org.id, role=membership.role
+    )
+    record_audit_log(
+        db,
+        action="auth.login",
+        resource_type="user",
+        resource_id=str(user.id),
+        actor_user_id=user.id,
+        actor_org_id=org.id,
+        request=request,
+    )
+    db.commit()
+
+    return AuthTokenResponse(
+        user=UserOut.model_validate(user),
+        org=OrganizationOut.model_validate(org),
+        membership=MembershipOut.model_validate(membership),
+        access_token=access_token,
+        refresh_token=refresh_token,
+    )
+
+
+@router.post("/refresh", response_model=TokenPairResponse)
+def refresh_session(
+    payload: RefreshRequest,
+    request: Request,
+    db: Session = Depends(get_rls_db),
+) -> TokenPairResponse:
+    claims = decode_jwt_token(payload.refresh_token, expected_type="refresh")
+    jti = claims["jti"]
+    user_id = uuid.UUID(claims["sub"])
+    org_id = uuid.UUID(claims["org_id"])
+
+    set_rls_context(db, bypass=True)
+    stored = db.query(RefreshToken).filter(RefreshToken.token_jti == jti).first()
+    if not stored or stored.token_hash != sha256_hex(payload.refresh_token):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token unrecognized.")
+
+    now = datetime.now(timezone.utc)
+    if stored.revoked_at is not None:
+        # Token reuse detection: revoke all active refresh tokens for this user
+        db.query(RefreshToken).filter(
+            RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None)
+        ).update({"revoked_at": now})
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token was already revoked; session family invalidated.",
+        )
+
+    if stored.expires_at <= now:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token expired.")
+
+    user = db.get(User, user_id)
+    membership = (
+        db.query(Membership)
+        .filter(Membership.user_id == user_id, Membership.organization_id == org_id)
+        .first()
+    )
+    if not user or not user.is_active or user.deleted_at is not None or not membership:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account inactive or missing.")
+
+    stored.revoked_at = now
+    access_token, new_refresh_token = _issue_session_tokens(
+        db, user_id=user_id, org_id=org_id, role=membership.role
+    )
+    record_audit_log(
+        db,
+        action="auth.refresh",
+        resource_type="user",
+        resource_id=str(user_id),
+        actor_user_id=user_id,
+        actor_org_id=org_id,
+        request=request,
+    )
+    db.commit()
+
+    return TokenPairResponse(access_token=access_token, refresh_token=new_refresh_token)
+
+
+@router.post("/logout")
+def logout(
+    payload: LogoutRequest,
+    request: Request,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
+) -> dict[str, str]:
+    set_rls_context(db, bypass=True)
+    now = datetime.now(timezone.utc)
+    if payload.refresh_token:
+        db.query(RefreshToken).filter(
+            RefreshToken.user_id == auth.user_id,
+            RefreshToken.token_hash == sha256_hex(payload.refresh_token),
+            RefreshToken.revoked_at.is_(None),
+        ).update({"revoked_at": now})
+    else:
+        db.query(RefreshToken).filter(
+            RefreshToken.user_id == auth.user_id,
+            RefreshToken.revoked_at.is_(None),
+        ).update({"revoked_at": now})
+
+    record_audit_log(
+        db,
+        action="auth.logout",
+        resource_type="user",
+        resource_id=str(auth.user_id),
+        actor_user_id=auth.user_id,
+        actor_org_id=auth.org_id,
+        request=request,
+    )
+    db.commit()
+    return {"status": "logged_out"}
+
+
+@router.get("/me", response_model=MeResponse)
+def get_me(
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
+) -> MeResponse:
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    quota = db.query(OrgQuota).filter(OrgQuota.organization_id == auth.org_id).first()
+    quota_out = (
+        QuotaSummaryOut(
+            daily_ai_jobs_limit=quota.daily_ai_jobs_limit,
+            daily_ai_jobs_used=quota.daily_ai_jobs_used,
+            storage_bytes_limit=quota.storage_bytes_limit,
+            storage_bytes_used=quota.storage_bytes_used,
+            daily_rfqs_limit=quota.daily_rfqs_limit,
+            daily_rfqs_used=quota.daily_rfqs_used,
+            alert_threshold_pct=quota.alert_threshold_pct,
+        )
+        if quota
+        else None
+    )
+    return MeResponse(
+        user=UserOut.model_validate(auth.user),
+        org=OrganizationOut.model_validate(auth.org),
+        membership=MembershipOut.model_validate(auth.membership),
+        quota=quota_out,
+    )
+
+
+@router.post("/recovery/request", status_code=status.HTTP_202_ACCEPTED)
+def request_account_recovery(
+    payload: RecoveryRequestBody,
+    request: Request,
+    db: Session = Depends(get_rls_db),
+) -> dict[str, str]:
+    check_turnstile_if_applicable(request, payload.turnstile_token)
+    set_rls_context(db, bypass=True)
+    email = payload.email.strip().lower()
+    user = db.query(User).filter(User.email == email, User.is_active.is_(True)).first()
+    if user and user.deleted_at is None:
+        raw_token = secrets.token_urlsafe(32)
+        reset = PasswordResetToken(
+            user_id=user.id,
+            token_hash=sha256_hex(raw_token),
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=30),
+        )
+        db.add(reset)
+        adapter = get_email_adapter()
+        adapter.send_transactional(
+            to_email=user.email,
+            subject="AGROVERSE AI Account Recovery",
+            text_body=(
+                f"Hello {user.full_name},\n\n"
+                f"Use this recovery token within 30 minutes to reset your password:\n{raw_token}\n"
+            ),
+            dedupe_key=f"recovery-{user.id}-{reset.token_hash[:12]}",
+        )
+        record_audit_log(
+            db,
+            action="auth.recovery_requested",
+            resource_type="user",
+            resource_id=str(user.id),
+            actor_user_id=user.id,
+            request=request,
+        )
+        db.commit()
+    return {"message": "If an account exists, recovery instructions were dispatched."}
+
+
+@router.post("/recovery/confirm")
+def confirm_account_recovery(
+    payload: RecoveryConfirmBody,
+    request: Request,
+    db: Session = Depends(get_rls_db),
+) -> dict[str, str]:
+    set_rls_context(db, bypass=True)
+    now = datetime.now(timezone.utc)
+    rec = (
+        db.query(PasswordResetToken)
+        .filter(PasswordResetToken.token_hash == sha256_hex(payload.token))
+        .first()
+    )
+    if not rec or rec.used_at is not None or rec.expires_at <= now:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired recovery token.",
+        )
+    user = db.get(User, rec.user_id)
+    if not user or not user.is_active:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Account unavailable.")
+
+    user.password_hash = hash_password(payload.new_password)
+    rec.used_at = now
+    # Revoke all existing refresh tokens on password reset
+    db.query(RefreshToken).filter(
+        RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None)
+    ).update({"revoked_at": now})
+    record_audit_log(
+        db,
+        action="auth.recovery_confirmed",
+        resource_type="user",
+        resource_id=str(user.id),
+        actor_user_id=user.id,
+        request=request,
+    )
+    db.commit()
+    return {"status": "password_reset"}
+
+
+@router.get("/dev-inbox")
+def get_dev_email_inbox(auth: AuthContext = Depends(get_current_auth)) -> dict:
+    """Dev/test inspection endpoint for local test inbox messages (admin/dev only)."""
+    settings = get_settings()
+    if settings.APP_ENV not in {"development", "test", "staging"} and auth.role != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Unavailable in production.")
+    adapter = get_email_adapter()
+    if isinstance(adapter, LocalInboxEmailAdapter):
+        messages = adapter.list_messages(limit=30)
+        # Only return messages addressed to requester unless admin
+        if auth.role != "admin":
+            messages = [m for m in messages if m.get("to") == auth.user.email]
+        return {"items": messages}
+    return {"items": []}

@@ -1,0 +1,63 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: agroverse-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:-agro_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:-agroverse_admin_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-agroverse_db}
+    ports:
+      - "${POSTGRES_PORT:-5439}:5432"
+    volumes:
+      - agroverse_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_ADMIN_USER:-agro_admin} -d ${POSTGRES_DB:-agroverse_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: agroverse-backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_APP_USER:-agroverse}:${POSTGRES_APP_PASSWORD:-agroverse_dev_pass}@postgres:5432/${POSTGRES_DB:-agroverse_db}
+      DATABASE_ADMIN_URL: postgresql+psycopg2://${POSTGRES_ADMIN_USER:-agro_admin}:${POSTGRES_ADMIN_PASSWORD:-agroverse_admin_pass}@postgres:5432/${POSTGRES_DB:-agroverse_db}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-me-local-dev-only-jwt-secret-key-minimum-32-bytes}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
+      LOCAL_STORAGE_PATH: /app/storage_data
+      EMAIL_BACKEND: ${EMAIL_BACKEND:-local_inbox}
+      LOCAL_EMAIL_INBOX_PATH: /app/storage_data/email_inbox
+      AI_PROVIDER: ${AI_PROVIDER:-fallback}
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - agroverse_storage:/app/storage_data
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: agroverse-frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://127.0.0.1:8000}
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+
+volumes:
+  agroverse_pgdata:
+  agroverse_storage:

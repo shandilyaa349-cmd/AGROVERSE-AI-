@@ -1,0 +1,205 @@
+"""In-memory sliding-window rate limiter and concurrency cap controls."""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections import defaultdict, deque
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Callable, Iterator
+
+
+@dataclass(frozen=True, slots=True)
+class RateLimitRule:
+    """Rate limit threshold for a route category."""
+
+    name: str
+    limit: int
+    window_seconds: int
+
+
+@dataclass(frozen=True, slots=True)
+class RateLimitDecision:
+    """Result of evaluating a rate-limit bucket."""
+
+    allowed: bool
+    rule: RateLimitRule
+    remaining: int
+    retry_after_seconds: int
+
+
+class RateLimitExceededError(Exception):
+    """Raised when a client or tenant exceeds its sliding-window rate limit."""
+
+    def __init__(self, decision: RateLimitDecision) -> None:
+        self.decision = decision
+        super().__init__(
+            f"Rate limit exceeded for '{decision.rule.name}' "
+            f"(limit={decision.rule.limit}/{decision.rule.window_seconds}s)."
+        )
+
+
+class ConcurrencyLimitExceededError(Exception):
+    """Raised when a client or tenant exceeds its active concurrent request/job cap."""
+
+    def __init__(self, scope: str, max_concurrent: int) -> None:
+        self.scope = scope
+        self.max_concurrent = max_concurrent
+        super().__init__(f"Concurrency limit exceeded for '{scope}' (max={max_concurrent}).")
+
+
+DEFAULT_ROUTE_RULES: dict[str, RateLimitRule] = {
+    "signup": RateLimitRule(name="signup", limit=10, window_seconds=3600),
+    "login": RateLimitRule(name="login", limit=20, window_seconds=300),
+    "recovery": RateLimitRule(name="recovery", limit=5, window_seconds=900),
+    "search": RateLimitRule(name="search", limit=120, window_seconds=60),
+    "rfq": RateLimitRule(name="rfq", limit=30, window_seconds=600),
+    "upload": RateLimitRule(name="upload", limit=20, window_seconds=600),
+    "messaging": RateLimitRule(name="messaging", limit=60, window_seconds=60),
+    "ai_job": RateLimitRule(name="ai_job", limit=15, window_seconds=600),
+    "export": RateLimitRule(name="export", limit=20, window_seconds=600),
+    "default": RateLimitRule(name="default", limit=240, window_seconds=60),
+}
+
+
+class SlidingWindowRateLimiter:
+    """Thread-safe sliding-window rate limiter with injectable clock for deterministic tests."""
+
+    def __init__(
+        self,
+        rules: dict[str, RateLimitRule] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._rules: dict[str, RateLimitRule] = dict(DEFAULT_ROUTE_RULES)
+        if rules:
+            self._rules.update(rules)
+        self._clock = clock
+        self._buckets: dict[str, deque[float]] = defaultdict(deque)
+        self._lock = threading.Lock()
+
+    def get_rule(self, bucket_name: str) -> RateLimitRule:
+        """Return configured RateLimitRule for bucket_name or fallback to default."""
+        return self._rules.get(bucket_name, self._rules["default"])
+
+    def set_rule(self, rule: RateLimitRule) -> None:
+        """Add or override a named rate-limit rule."""
+        with self._lock:
+            self._rules[rule.name] = rule
+
+    def check(self, key: str, bucket_name: str = "default", *, cost: int = 1) -> RateLimitDecision:
+        """Evaluate and consume `cost` tokens for `(bucket_name, key)`."""
+        if cost <= 0:
+            raise ValueError("cost must be positive")
+        rule = self.get_rule(bucket_name)
+        now = self._clock()
+        cutoff = now - rule.window_seconds
+        composite_key = f"{rule.name}:{key}"
+
+        with self._lock:
+            entries = self._buckets[composite_key]
+            while entries and entries[0] <= cutoff:
+                entries.popleft()
+
+            if len(entries) + cost > rule.limit:
+                oldest = entries[0] if entries else now
+                retry_after = max(1, int((oldest + rule.window_seconds) - now) + 1)
+                return RateLimitDecision(
+                    allowed=False,
+                    rule=rule,
+                    remaining=max(0, rule.limit - len(entries)),
+                    retry_after_seconds=retry_after,
+                )
+
+            for _ in range(cost):
+                entries.append(now)
+            remaining = max(0, rule.limit - len(entries))
+            return RateLimitDecision(
+                allowed=True,
+                rule=rule,
+                remaining=remaining,
+                retry_after_seconds=0,
+            )
+
+    def enforce(self, key: str, bucket_name: str = "default", *, cost: int = 1) -> RateLimitDecision:
+        """Consume rate-limit capacity or raise RateLimitExceededError."""
+        decision = self.check(key, bucket_name, cost=cost)
+        if not decision.allowed:
+            raise RateLimitExceededError(decision)
+        return decision
+
+    def reset(self, key: str | None = None) -> None:
+        """Clear rate-limit history for one key prefix or all keys."""
+        with self._lock:
+            if key is None:
+                self._buckets.clear()
+                return
+            to_delete = [k for k in self._buckets if k.endswith(f":{key}")]
+            for k in to_delete:
+                del self._buckets[k]
+
+
+class ConcurrencyLimiter:
+    """Thread-safe active-slot limiter preventing concurrency floods per client/tenant."""
+
+    def __init__(self, default_max_concurrent: int = 12) -> None:
+        self._default_max = default_max_concurrent
+        self._active: dict[str, int] = defaultdict(int)
+        self._lock = threading.Lock()
+
+    def acquire(self, scope_key: str, max_concurrent: int | None = None) -> None:
+        """Acquire a concurrency slot or raise ConcurrencyLimitExceededError."""
+        cap = max_concurrent if max_concurrent is not None else self._default_max
+        with self._lock:
+            current = self._active[scope_key]
+            if current >= cap:
+                raise ConcurrencyLimitExceededError(scope_key, cap)
+            self._active[scope_key] = current + 1
+
+    def release(self, scope_key: str) -> None:
+        """Release a previously acquired concurrency slot."""
+        with self._lock:
+            current = self._active.get(scope_key, 0)
+            if current <= 1:
+                self._active.pop(scope_key, None)
+            else:
+                self._active[scope_key] = current - 1
+
+    def active_count(self, scope_key: str) -> int:
+        """Return current active slot count for scope_key."""
+        with self._lock:
+            return self._active.get(scope_key, 0)
+
+    @contextmanager
+    def slot(self, scope_key: str, max_concurrent: int | None = None) -> Iterator[None]:
+        """Context manager guaranteeing release of a concurrency slot."""
+        self.acquire(scope_key, max_concurrent=max_concurrent)
+        try:
+            yield
+        finally:
+            self.release(scope_key)
+
+
+def route_bucket_for_path(path: str, method: str = "GET") -> str:
+    """Map an API path and HTTP method to a rate-limit rule bucket."""
+    normalized = path.lower()
+    m = method.upper()
+    if "/auth/register" in normalized or "/auth/signup" in normalized:
+        return "signup"
+    if "/auth/login" in normalized or "/auth/token" in normalized:
+        return "login"
+    if "/auth/recover" in normalized or "/auth/reset" in normalized:
+        return "recovery"
+    if "/upload" in normalized or "/evidence" in normalized and m == "POST":
+        return "upload"
+    if "/export" in normalized:
+        return "export"
+    if "/rfq" in normalized and m == "POST":
+        return "rfq"
+    if ("/messages" in normalized or "/inquiries" in normalized) and m == "POST":
+        return "messaging"
+    if "/trade-ai" in normalized or "/research" in normalized or "/outreach" in normalized:
+        return "ai_job"
+    if "/search" in normalized or "/products" in normalized or "/companies" in normalized:
+        return "search"
+    return "default"
