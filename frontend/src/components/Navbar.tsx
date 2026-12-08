@@ -54,19 +54,19 @@ export function Navbar() {
   const displayUnread = isAuthenticated ? unreadCount : 0;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[#25334d] bg-[#0a0f1e]/95 backdrop-blur">
+    <header className="sticky top-0 z-30 border-b border-[#303830] bg-[#101311]/95 backdrop-blur">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <div className="flex items-center gap-6">
           <Link
             href="/"
             onClick={() => setMobileOpen(false)}
-            className="flex items-center gap-2 text-base font-bold tracking-tight text-white"
+            className="flex items-center gap-2 text-base font-semibold tracking-tight text-white"
           >
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#00d084]/15 text-[#00d084] ring-1 ring-[#00d084]/40">
+            <span className="flex h-8 w-8 items-center justify-center rounded-md bg-[#d6a84f]/15 text-[#d6a84f] ring-1 ring-[#d6a84f]/40">
               <Sprout className="h-5 w-5" aria-hidden="true" />
             </span>
             <span>
-              AGROVERSE <span className="text-[#00d084]">AI</span>
+              AGROVERSE <span className="font-normal text-[#d6a84f]">AI</span>
             </span>
           </Link>
 
@@ -77,6 +77,7 @@ export function Navbar() {
                 <Link
                   key={item.href}
                   href={item.href}
+                  aria-current={active ? "page" : undefined}
                   className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
                     active
                       ? "bg-[#141d2e] text-[#00d084]"

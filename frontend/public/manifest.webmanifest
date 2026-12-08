@@ -1,13 +1,13 @@
 {
   "name": "AGROVERSE AI — Agricultural Bulk Trade Marketplace",
   "short_name": "AGROVERSE AI",
-  "description": "Independent international agriculture-only B2B bulk trade marketplace connecting verified India-first suppliers and global buyers.",
+  "description": "Agriculture-only sourcing marketplace for India-first suppliers and global buyers, with public trade details, RFQs, and quotations.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0a0f1e",
-  "theme_color": "#0a0f1e",
+  "background_color": "#f7f6f1",
+  "theme_color": "#f7f6f1",
   "categories": ["business", "productivity"],
   "icons": [
     {

@@ -4,17 +4,17 @@ import { TRADE_DISCLAIMER } from "@/lib/constants";
 
 export function Footer() {
   return (
-    <footer className="mt-auto border-t border-[#25334d] bg-[#0a0f1e] text-sm text-slate-400">
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
-        <div className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
-          <strong className="font-semibold text-[#f59e0b]">Scope Transparency:</strong>{" "}
+    <footer className="mt-auto border-t border-[#303830] bg-[#101311] text-sm text-slate-400">
+      <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
+        <div className="mb-7 border-l-2 border-amber-500 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+          <strong className="font-semibold text-[#f59e0b]">Platform scope</strong>{" "}
           {TRADE_DISCLAIMER}
         </div>
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <p className="font-semibold text-white">AGROVERSE AI</p>
             <p className="mt-1 text-xs leading-relaxed text-slate-400">
-              Independent international agriculture-only B2B trade marketplace connecting India-first exporters and global bulk buyers.
+              Agricultural sourcing for India-first exporters and global bulk buyers.
             </p>
           </div>
           <div>

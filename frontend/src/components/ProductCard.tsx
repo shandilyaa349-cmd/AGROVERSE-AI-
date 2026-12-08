@@ -2,6 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
+import { CommodityImage } from "./CommodityImage";
 import { MapPin, Package, Bookmark } from "lucide-react";
 import type { ProductOut } from "@/lib/types";
 import { DemoBadge, StatusPill, VerificationBadge } from "./StatusBadges";
@@ -18,12 +19,15 @@ export function ProductCard({
   onSaveLead?: (product: ProductOut) => void;
 }) {
   return (
-    <article className="panel flex flex-col justify-between p-5 transition-colors hover:border-[#00d084]/50">
-      <div>
+    <article className="panel flex flex-col p-5 transition-colors hover:border-[#d6a84f]/50">
+      <Link href={`/products/${product.id}`} className="commodity-link" aria-label={`View ${product.title}`}>
+        <CommodityImage title={product.title} />
+      </Link>
+      <div className="flex-1">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <StatusPill label={product.category_slug} tone="emerald" />
-            <span className="rounded bg-[#0a0f1e] px-2 py-0.5 font-mono text-xs text-slate-300">
+            <span className="border-l border-[#d6a84f]/60 pl-2 font-mono text-xs text-slate-300">
               HS {product.hs_code}
             </span>
             <DemoBadge isDemo={product.is_demo} />
@@ -53,7 +57,7 @@ export function ProductCard({
           </p>
         )}
 
-        <dl className="mt-4 grid grid-cols-2 gap-2 rounded-lg bg-[#0a0f1e]/60 p-3 text-xs">
+        <dl className="mt-4 grid grid-cols-2 gap-3 border-y border-[#303830] py-3 text-xs">
           <div>
             <dt className="text-slate-400">MOQ</dt>
             <dd className="font-semibold text-white">
@@ -62,7 +66,7 @@ export function ProductCard({
           </div>
           <div>
             <dt className="text-slate-400">Indicative Price</dt>
-            <dd className="font-semibold text-[#f59e0b]">
+            <dd className="font-semibold text-[#d6a84f]">
               {product.price_min_usd != null
                 ? `$${product.price_min_usd}${
                     product.price_max_usd != null ? `–$${product.price_max_usd}` : ""
@@ -111,7 +115,7 @@ export function ProductCard({
             href={`/products/${product.id}`}
             className="btn-primary px-3 py-1 text-xs"
           >
-            Details
+            View Product
           </Link>
         </div>
       </div>

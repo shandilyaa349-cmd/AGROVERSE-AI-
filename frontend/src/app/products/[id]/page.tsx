@@ -10,6 +10,8 @@ import type { ProductOut } from "@/lib/types";
 import { DemoBadge, StatusPill, VerificationBadge } from "@/components/StatusBadges";
 import { ErrorBanner, LoadingSkeleton } from "@/components/StateFeedback";
 
+import { CommodityImage } from "@/components/CommodityImage";
+
 export default function ProductDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -131,6 +133,7 @@ export default function ProductDetailPage() {
 
       <div className="mt-4 grid gap-6 lg:grid-cols-[1.5fr_1fr]">
         <section className="panel p-6">
+          <CommodityImage title={product.title} detail />
           <div className="flex flex-wrap items-center gap-2">
             <StatusPill label={product.category_slug} tone="emerald" />
             <span className="rounded bg-[#0a0f1e] px-2.5 py-0.5 font-mono text-xs text-slate-200">

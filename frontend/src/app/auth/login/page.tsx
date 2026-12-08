@@ -40,7 +40,7 @@ export default function LoginPage() {
     const ok = await refreshSession();
     setSessionMsg(
       ok
-        ? "Refresh token rotated and session renewed."
+        ? "Your session has been renewed."
         : "Session renewal failed — please sign in again."
     );
   };
@@ -134,7 +134,7 @@ export default function LoginPage() {
             Forgot password?
           </Link>
           <Link href="/auth/register" className="font-semibold text-[#00d084] hover:underline">
-            Create free organization →
+            Join free →
           </Link>
         </div>
       </div>

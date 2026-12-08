@@ -49,7 +49,7 @@ export default function RegisterPage() {
       <div className="panel p-6 sm:p-8">
         <div className="flex items-center gap-2 text-[#00d084]">
           <UserPlus className="h-5 w-5" aria-hidden="true" />
-          <h1 className="text-xl font-bold text-white">Onboard Your Organization</h1>
+          <h1 className="text-xl font-bold text-white">Create your account</h1>
         </div>
         <p className="mt-1 text-xs text-slate-400">
           Free core discovery, RFQ submission, and quotations. No compulsory paid membership.
@@ -65,6 +65,7 @@ export default function RegisterPage() {
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
+                aria-pressed={orgType === "supplier"}
                 onClick={() => {
                   setOrgType("supplier");
                   setCountryCode("IN");
@@ -82,6 +83,7 @@ export default function RegisterPage() {
               </button>
               <button
                 type="button"
+                aria-pressed={orgType === "buyer"}
                 onClick={() => {
                   setOrgType("buyer");
                   if (countryCode === "IN") setCountryCode("AE");

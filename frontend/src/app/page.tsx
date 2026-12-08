@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   Search,
@@ -11,7 +12,6 @@ import {
   FileSpreadsheet,
   Globe2,
   ClipboardCheck,
-  TrendingUp,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { AG_CATEGORIES } from "@/lib/constants";
@@ -32,7 +32,7 @@ export default function HomePage() {
   const loadFeatured = useCallback(async () => {
     try {
       const [prodRes, compRes] = await Promise.all([
-        apiFetch<PaginatedResponse<ProductOut>>("/products?page=1&page_size=6", {
+        apiFetch<PaginatedResponse<ProductOut>>("/products?page=1&page_size=60", {
           auth: false,
         }),
         apiFetch<PaginatedResponse<CompanyPublicOut>>(
@@ -40,7 +40,7 @@ export default function HomePage() {
           { auth: false }
         ),
       ]);
-      setProducts(prodRes.items || []);
+      setProducts((prodRes.items || []).filter((item, index, all) => all.findIndex((other) => other.title === item.title) === index).slice(0, 6));
       setCompanies(compRes.items || []);
       setError(null);
     } catch (err) {
@@ -68,34 +68,43 @@ export default function HomePage() {
   };
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:py-12">
+    <div className="wrap mx-auto max-w-[1440px] px-4 py-5 sm:px-8 lg:py-8">
       {/* Hero Section */}
-      <section className="panel relative overflow-hidden p-6 sm:p-10">
-        <div className="max-w-3xl">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[#00d084]/40 bg-[#00d084]/10 px-3 py-1 text-xs font-semibold text-[#00d084]">
-            <Sprout className="h-3.5 w-3.5" aria-hidden="true" />
-            Agriculture-Only B2B Trade · India-First Suppliers & Global Buyers
-          </div>
-          <h1 className="mt-4 text-3xl font-bold tracking-tight text-white sm:text-4xl lg:text-5xl">
-            Verified Bulk Agricultural Trade, Built for Real Sourcing
+      <section data-enter className="hero-scene relative isolate min-h-[620px] overflow-hidden rounded-xl border border-[#dedfd4] bg-[#f7f6f1] lg:min-h-[680px]">
+        <Image
+          src="/agroverse-hero-wide.png"
+          alt="Basmati rice, turmeric, cardamom and cumin prepared in an export sample tray"
+          fill
+          sizes="100vw"
+          className="hero-scene-image object-cover object-[58%_56%]"
+          priority
+        />
+        <div className="hero-scene-wash" aria-hidden="true" />
+        <div className="relative z-10 flex min-h-[620px] items-center p-6 sm:min-h-[680px] sm:p-10 lg:min-h-[680px] lg:p-14">
+          <div className="max-w-[660px]">
+          <p className="mb-5 text-xs font-semibold uppercase tracking-[0.14em] text-[#254b35]">India-first agricultural sourcing</p>
+          <h1 className="max-w-2xl text-4xl font-medium tracking-tight text-[#20291f] sm:text-5xl lg:text-[58px] lg:leading-[1.04]">
+            Source agriculture from India, with every detail in view.
           </h1>
-          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base">
-            Connect directly with India-first agricultural exporters and international bulk buyers across grains, basmati rice, pulses, spices, oilseeds, fruits, and nuts. Zero compulsory membership—free core search, RFQs, and direct inquiries.
+          <p className="mt-4 max-w-xl text-base leading-7 text-[#465043]">
+            Search across 10 agriculture-only categories, compare public trade details, and review each supplier’s verification status before sending a bulk RFQ.
           </p>
 
+          <label htmlFor="home-search" className="mt-7 block text-sm font-medium">What are you sourcing?</label>
           <form
             onSubmit={handleSearch}
-            className="mt-6 flex flex-col gap-2.5 rounded-xl border border-[#2a3a57] bg-[#0a0f1e] p-2.5 sm:flex-row sm:items-center"
+            className="mt-2 flex max-w-[620px] flex-col gap-2.5 rounded-lg border border-[#cfd3c7] bg-[#fffefa]/95 p-2 shadow-[0_8px_24px_rgb(36_49_34/8%)] backdrop-blur-sm sm:flex-row sm:items-center"
           >
             <div className="flex flex-1 items-center gap-2 px-2">
-              <Search className="h-4 w-4 shrink-0 text-[#00d084]" aria-hidden="true" />
+              <Search className="h-4 w-4 shrink-0 text-[#d6a84f]" aria-hidden="true" />
               <input
+                id="home-search"
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 aria-label="Search agricultural products, HS codes, or companies"
-                placeholder="Search Basmati rice, turmeric, HS 100630, sesame..."
-                className="w-full bg-transparent py-1.5 text-sm text-white placeholder:text-slate-500 focus:outline-none"
+                placeholder="Search rice, turmeric, HS code…"
+                className="w-full bg-transparent py-1.5 text-sm text-[#20291f] placeholder:text-[#7a8276] focus-visible:outline-2"
               />
             </div>
             <div className="flex items-center gap-2">
@@ -105,7 +114,7 @@ export default function HomePage() {
                 onChange={(e) =>
                   setSearchTarget(e.target.value as "products" | "suppliers" | "buyers")
                 }
-                className="rounded-lg border border-[#2a3a57] bg-[#141d2e] px-3 py-2 text-xs font-medium text-slate-200"
+                className="rounded-md border border-[#cfd3c7] bg-[#fffefa] px-3 py-2 text-xs font-medium text-[#20291f]"
               >
                 <option value="products">Products</option>
                 <option value="suppliers">Suppliers</option>
@@ -117,65 +126,59 @@ export default function HomePage() {
             </div>
           </form>
 
-          <div className="mt-5 flex flex-wrap items-center gap-3 text-xs">
-            <Link href="/rfqs" className="btn-amber inline-flex items-center gap-1.5 px-3.5 py-2">
-              Post a Bulk RFQ
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          <div className="mt-5 flex flex-wrap items-center gap-4 text-sm">
+            <Link href="/rfqs" className="inline-flex items-center gap-1.5 font-semibold text-[#254b35] hover:underline">
+              Post a bulk RFQ <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
-            <Link href="/suppliers" className="btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2">
-              Browse Suppliers
-            </Link>
-            <Link href="/trade-intelligence" className="btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2">
-              <TrendingUp className="h-3.5 w-3.5 text-[#00d084]" aria-hidden="true" />
-              Trade Intelligence
-            </Link>
+            <Link href="/suppliers" className="text-sm font-medium text-[#465043] hover:text-[#183b29]">Browse suppliers</Link>
+          </div>
           </div>
         </div>
       </section>
 
       {/* Value Pillars */}
-      <section className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="panel p-4">
-          <ShieldCheck className="h-5 w-5 text-[#00d084]" aria-hidden="true" />
-          <h2 className="mt-2 text-sm font-semibold text-white">Evidence-Backed Verification</h2>
+      <section className="mt-7 grid gap-0 divide-y divide-[#dedfd4] border-y border-[#dedfd4] pb-5 sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4">
+        <div className="p-4 lg:px-5">
+          <ShieldCheck className="h-5 w-5 text-[#d6a84f]" aria-hidden="true" />
+          <h2 className="mt-2 text-xl font-semibold text-white">Company Verification</h2>
           <p className="mt-1 text-xs text-slate-400">
-            IEC/DGFT, GSTIN, and APEDA e-RCMC compliance records reviewed with private evidence vaulting.
+            Review a supplier’s verification status and the business records available on their profile.
           </p>
         </div>
-        <div className="panel p-4">
-          <Sprout className="h-5 w-5 text-[#f59e0b]" aria-hidden="true" />
-          <h2 className="mt-2 text-sm font-semibold text-white">100% Agriculture Enforced</h2>
+        <div className="p-4 lg:px-5">
+          <Sprout className="h-5 w-5 text-[#8fbd77]" aria-hidden="true" />
+          <h2 className="mt-2 text-xl font-semibold text-white">Agricultural Catalogue</h2>
           <p className="mt-1 text-xs text-slate-400">
-            10 canonical agricultural categories & HS chapters enforced server-side. Non-agricultural listings are blocked.
+            Browse 10 agricultural categories, with HS codes to help you find the right commodity.
           </p>
         </div>
-        <div className="panel p-4">
-          <FileSpreadsheet className="h-5 w-5 text-[#00d084]" aria-hidden="true" />
-          <h2 className="mt-2 text-sm font-semibold text-white">Shortlist & CSV Export</h2>
+        <div className="p-4 lg:px-5">
+          <FileSpreadsheet className="h-5 w-5 text-[#d6a84f]" aria-hidden="true" />
+          <h2 className="mt-2 text-xl font-semibold text-white">Product Shortlists</h2>
           <p className="mt-1 text-xs text-slate-400">
-            Filter by HS code, origin/destination, MOQ, and verification status, then export formula-safe CSV shortlists.
+            Compare origin, minimum order and indicative price. Save products and export your search results.
           </p>
         </div>
-        <div className="panel p-4">
-          <ClipboardCheck className="h-5 w-5 text-[#f59e0b]" aria-hidden="true" />
-          <h2 className="mt-2 text-sm font-semibold text-white">Structured Bulk Workflow</h2>
+        <div className="p-4 lg:px-5">
+          <ClipboardCheck className="h-5 w-5 text-[#8fbd77]" aria-hidden="true" />
+          <h2 className="mt-2 text-xl font-semibold text-white">Bulk RFQ Workflow</h2>
           <p className="mt-1 text-xs text-slate-400">
-            RFQ → Matching → Quotation → Negotiation → Agreed Order Record → Manual Shipment Milestones.
+            Share your requirements, review quotations and keep agreed orders and shipment updates together.
           </p>
         </div>
       </section>
 
       {/* 10 Canonical Categories */}
-      <section className="mt-10">
+      <section className="mt-10 pb-8">
         <div className="mb-4 flex items-center justify-between gap-3">
           <div>
             <h2 className="text-xl font-bold text-white">Agricultural Categories</h2>
             <p className="text-xs text-slate-400">
-              Strict HS-mapped commodity taxonomy
+              Find your commodity, then compare the specifications.
             </p>
           </div>
-          <Link href="/categories" className="text-xs font-semibold text-[#00d084] hover:underline">
-            View HS Matrix →
+          <Link href="/categories" className="text-xs font-semibold text-[#d6a84f] hover:underline">
+            Explore categories →
           </Link>
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
@@ -183,15 +186,18 @@ export default function HomePage() {
             <Link
               key={cat.slug}
               href={`/products?category=${cat.slug}`}
-              className="panel flex flex-col justify-between p-4 transition-colors hover:border-[#00d084]"
+              className="panel flex min-w-0 flex-col justify-between p-4 transition-colors hover:border-[#d6a84f]"
             >
               <div>
+                <span className="mb-3 flex h-9 w-9 items-center justify-center rounded-md bg-[#d6a84f]/15 text-[#d6a84f]">
+                  <Sprout className="h-5 w-5" aria-hidden="true" />
+                </span>
                 <p className="text-sm font-semibold text-white">{cat.name}</p>
-                <p className="mt-1 font-mono text-[11px] text-[#00d084]">
+                <p className="mt-1 font-mono text-[11px] text-[#d6a84f]">
                   HS {cat.hsPrefixes.join(", ")}
                 </p>
               </div>
-              <p className="mt-2 line-clamp-2 text-[11px] text-slate-400">
+              <p className="mt-2 break-words text-[11px] leading-4 text-slate-400">
                 {cat.examples}
               </p>
             </Link>
@@ -200,15 +206,15 @@ export default function HomePage() {
       </section>
 
       {/* Featured Listings */}
-      <section className="mt-10">
+      <section className="mt-10 pb-8">
         <div className="mb-4 flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-xl font-bold text-white">Approved Bulk Produce Listings</h2>
+            <h2 className="text-xl font-bold text-white">Explore the catalogue</h2>
             <p className="text-xs text-slate-400">
-              Public approved commodities only; demo records carry a visible DEMO badge.
+              Compare listing details, then review each supplier’s verification status before you enquire.
             </p>
           </div>
-          <Link href="/products" className="text-xs font-semibold text-[#00d084] hover:underline">
+          <Link href="/products" className="text-xs font-semibold text-[#d6a84f] hover:underline">
             All Products →
           </Link>
         </div>
@@ -225,8 +231,8 @@ export default function HomePage() {
           />
         ) : products.length === 0 ? (
           <EmptyState
-            title="No approved products published yet"
-            description="Once suppliers publish approved agricultural listings or demo fixtures are seeded, they will appear here."
+            title="No agricultural listings yet"
+            description="New public listings will appear here as suppliers publish them."
             action={
               <Link href="/products" className="btn-primary px-4 py-2 text-xs">
                 Open Product Search
@@ -243,13 +249,13 @@ export default function HomePage() {
       </section>
 
       {/* Featured Suppliers */}
-      <section className="mt-10">
+      <section className="mt-10 pb-8">
         <div className="mb-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Globe2 className="h-5 w-5 text-[#00d084]" aria-hidden="true" />
-            <h2 className="text-xl font-bold text-white">Supplier Directory Highlights</h2>
+            <Globe2 className="h-5 w-5 text-[#d6a84f]" aria-hidden="true" />
+            <h2 className="text-xl font-bold text-white">Meet the suppliers</h2>
           </div>
-          <Link href="/suppliers" className="text-xs font-semibold text-[#00d084] hover:underline">
+          <Link href="/suppliers" className="text-xs font-semibold text-[#d6a84f] hover:underline">
             Browse Suppliers →
           </Link>
         </div>

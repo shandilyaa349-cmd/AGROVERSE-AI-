@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useCallback, useEffect, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Download, Filter, Search, SlidersHorizontal } from "lucide-react";
 import { apiFetch, buildQueryString } from "@/lib/api";
@@ -34,6 +34,7 @@ function ProductsContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
   const [showFilters, setShowFilters] = useState(false);
+  const selectedProducts = useRef(new Map<string, ProductOut>());
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -104,12 +105,34 @@ function ProductsContent() {
   }, [fetchProducts]);
 
   const toggleSelect = (id: string) => {
+    const product = items.find((item) => item.id === id);
+    if (product) selectedProducts.current.set(id, product);
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
   };
 
   const handleExportCsv = () => {
+    if (selectedIds.length) {
+      const rows = selectedIds.map((id) => selectedProducts.current.get(id)).filter((p): p is ProductOut => Boolean(p));
+      const cell = (value: unknown) => {
+        const raw = String(value ?? "");
+        const safe = /^[\s]*[=+@-]/.test(raw) ? "'" + raw : raw;
+        return '"' + safe.replaceAll('"', '""') + '"';
+      };
+      const csv = [
+        ["Product", "HS code", "Origin", "MOQ", "Unit", "Minimum price USD", "Maximum price USD", "Supplier", "Verification", "Demo"],
+        ...rows.map((p) => [p.title, p.hs_code, p.origin_country, p.moq, p.unit, p.price_min_usd, p.price_max_usd, p.supplier_name, p.supplier_verification_status, p.is_demo ? "Yes" : "No"]),
+      ].map((row) => row.map(cell).join(",")).join("\r\n");
+      const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "agroverse-shortlist.csv";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setFeedback(`Exported ${rows.length} selected products.`);
+      return;
+    }
     const qs = buildQueryString({
       ...queryParams(),
       page: undefined,
@@ -165,16 +188,18 @@ function ProductsContent() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-white sm:text-3xl">
-            Agricultural Product Search
+            Find the right product
           </h1>
           <p className="mt-1 text-xs text-slate-400">
-            Filter bulk commodities by HS code, origin/destination, MOQ, unit, availability, and verification status.
+            Compare specifications, minimum orders and supplier details. Photography illustrates the commodity; request actual batch photos from the supplier.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setShowFilters((v) => !v)}
+            aria-expanded={showFilters}
+            aria-controls="product-filters"
             className="btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs lg:hidden"
           >
             <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
@@ -186,7 +211,7 @@ function ProductsContent() {
             className="btn-amber inline-flex items-center gap-1.5 px-3.5 py-2 text-xs"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            Export CSV Shortlist {selectedIds.length > 0 ? `(${selectedIds.length})` : ""}
+            {selectedIds.length > 0 ? `Export shortlist (${selectedIds.length})` : "Export search results"}
           </button>
         </div>
       </div>
@@ -199,6 +224,7 @@ function ProductsContent() {
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[280px_1fr]">
         <aside
+          id="product-filters"
           aria-label="Product filters"
           className={`panel h-fit space-y-4 p-4 ${showFilters ? "block" : "hidden lg:block"}`}
         >
@@ -403,13 +429,13 @@ function ProductsContent() {
               onChange={(e) => { setIncludeDemo(e.target.checked); setPage(1); }}
               className="h-4 w-4 accent-[#00d084]"
             />
-            Include isolated DEMO fixtures
+            Include demo listings
           </label>
         </aside>
 
         <section>
           <div className="mb-4 flex items-center justify-between text-xs text-slate-400">
-            <span>{loading ? "Searching..." : `${total} approved listings found`}</span>
+            <span>{loading ? "Searching..." : `${total} listings found`}</span>
             {selectedIds.length > 0 && (
               <button
                 type="button"
@@ -434,7 +460,7 @@ function ProductsContent() {
           ) : items.length === 0 ? (
             <EmptyState
               title="No matching agricultural products"
-              description="Try broadening your HS code, origin country, MOQ range, or re-enable DEMO records."
+              description="Try broadening your HS code, origin country, MOQ range, or include demo listings."
               action={
                 <button type="button" onClick={resetFilters} className="btn-primary px-4 py-2 text-xs">
                   Clear Filters

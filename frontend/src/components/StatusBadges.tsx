@@ -6,7 +6,7 @@ export function DemoBadge({ isDemo }: { isDemo?: boolean }) {
   return (
     <span
       title="Isolated demonstration record (not a live verified business)"
-      className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[#f59e0b]"
+      className="inline-flex items-center gap-1 border border-[#d6a84f]/40 bg-[#d6a84f]/10 px-2 py-0.5 text-[11px] font-medium text-[#d6a84f]"
     >
       <AlertTriangle className="h-3 w-3" aria-hidden="true" />
       DEMO
@@ -18,28 +18,28 @@ export function VerificationBadge({ status }: { status?: string }) {
   switch (status) {
     case "verified":
       return (
-        <span className="inline-flex items-center gap-1 rounded-full border border-[#00d084]/40 bg-[#00d084]/15 px-2.5 py-0.5 text-xs font-medium text-[#00d084]">
+        <span className="inline-flex items-center gap-1 border border-[#8fbd77]/40 bg-[#8fbd77]/10 px-2 py-0.5 text-xs font-medium text-[#a9cf91]">
           <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
           Verified
         </span>
       );
     case "pending":
       return (
-        <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-[#f59e0b]">
+        <span className="inline-flex items-center gap-1 border border-[#d6a84f]/40 bg-[#d6a84f]/10 px-2 py-0.5 text-xs font-medium text-[#d6a84f]">
           <Clock className="h-3.5 w-3.5" aria-hidden="true" />
           Pending Review
         </span>
       );
     case "rejected":
       return (
-        <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-0.5 text-xs font-medium text-rose-300">
+        <span className="inline-flex items-center gap-1 border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 text-xs font-medium text-rose-300">
           <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
           Rejected
         </span>
       );
     default:
       return (
-        <span className="inline-flex items-center gap-1 rounded-full border border-slate-600/60 bg-slate-800/70 px-2.5 py-0.5 text-xs font-medium text-slate-300">
+        <span className="inline-flex items-center gap-1 border border-[#3a4439] bg-[#202620] px-2 py-0.5 text-xs font-medium text-slate-300">
           Unverified
         </span>
       );
@@ -49,7 +49,7 @@ export function VerificationBadge({ status }: { status?: string }) {
 export function ApprovalBadge({ status }: { status?: string }) {
   if (status === "approved") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-[#00d084]/10 px-2 py-0.5 text-xs text-[#00d084]">
+      <span className="inline-flex items-center gap-1 border-l-2 border-[#8fbd77] bg-[#8fbd77]/10 px-2 py-0.5 text-xs text-[#a9cf91]">
         <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
         Approved
       </span>
@@ -57,13 +57,13 @@ export function ApprovalBadge({ status }: { status?: string }) {
   }
   if (status === "rejected" || status === "suspended") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-xs text-rose-300">
+      <span className="inline-flex items-center gap-1 border-l-2 border-rose-400 bg-rose-500/10 px-2 py-0.5 text-xs text-rose-300">
         {status}
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-[#f59e0b]">
+    <span className="inline-flex items-center gap-1 border-l-2 border-[#d6a84f] bg-[#d6a84f]/10 px-2 py-0.5 text-xs text-[#d6a84f]">
       {status || "pending"}
     </span>
   );
@@ -71,13 +71,13 @@ export function ApprovalBadge({ status }: { status?: string }) {
 
 export function StatusPill({ label, tone = "neutral" }: { label: string; tone?: "emerald" | "amber" | "rose" | "neutral" }) {
   const styles = {
-    emerald: "border-[#00d084]/40 bg-[#00d084]/15 text-[#00d084]",
-    amber: "border-amber-500/40 bg-amber-500/15 text-[#f59e0b]",
-    rose: "border-rose-500/40 bg-rose-500/15 text-rose-300",
-    neutral: "border-slate-600 bg-slate-800 text-slate-200",
+    emerald: "border-l-2 border-[#8fbd77] bg-[#8fbd77]/10 text-[#a9cf91]",
+    amber: "border-l-2 border-[#d6a84f] bg-[#d6a84f]/10 text-[#d6a84f]",
+    rose: "border-l-2 border-rose-400 bg-rose-500/10 text-rose-300",
+    neutral: "border-l-2 border-[#697268] bg-[#202620] text-slate-200",
   }[tone];
   return (
-    <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize ${styles}`}>
+    <span className={`inline-flex items-center border px-2 py-0.5 text-xs font-medium capitalize ${styles}`}>
       {label.replaceAll("_", " ")}
     </span>
   );

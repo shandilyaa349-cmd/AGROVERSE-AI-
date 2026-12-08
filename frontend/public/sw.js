@@ -1,4 +1,4 @@
-const CACHE_NAME = "agroverse-shell-v1";
+const CACHE_NAME = "agroverse-shell-v2";
 const OFFLINE_URL = "/offline";
 const PRECACHE_ASSETS = [
   "/",
@@ -27,7 +27,7 @@ self.addEventListener("activate", (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((key) => key !== CACHE_NAME)
+          .filter((key) => key.startsWith("agroverse-shell-") && key !== CACHE_NAME)
           .map((key) => caches.delete(key))
       )
     )
@@ -40,6 +40,9 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
+  // Local development bundles change at stable URLs. Never serve an old
+  // component bundle against newly rendered HTML, or cache Next RSC responses.
+  if (url.hostname === "localhost" || url.hostname === "127.0.0.1" || request.headers.get("rsc")) return;
   // Never cache API calls, auth requests, or private downloads
   if (
     url.pathname.startsWith("/api/") ||
@@ -75,7 +78,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (url.origin === self.location.origin) {
+  if (url.origin === self.location.origin && /\.(?:js|css|png|jpg|jpeg|webp|svg|woff2|ico|webmanifest)$/.test(url.pathname)) {
     event.respondWith(
       caches.match(request).then((cached) => {
         const networkFetch = fetch(request)

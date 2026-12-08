@@ -6,7 +6,7 @@ import { ApiClientError } from "@/lib/api";
 
 export function LoadingSkeleton({
   rows = 3,
-  label = "Loading agricultural marketplace data...",
+  label = "Loading…",
 }: {
   rows?: number;
   label?: string;
@@ -17,11 +17,11 @@ export function LoadingSkeleton({
       {Array.from({ length: rows }).map((_, idx) => (
         <div
           key={idx}
-          className="panel animate-pulse p-5"
+          className="panel p-5"
         >
-          <div className="mb-3 h-4 w-1/3 rounded bg-slate-700/70" />
-          <div className="mb-2 h-3 w-2/3 rounded bg-slate-800" />
-          <div className="h-3 w-1/2 rounded bg-slate-800" />
+          <div className="mb-3 h-4 w-1/3 rounded bg-slate-700/70" aria-hidden="true" />
+          <div className="mb-2 h-3 w-2/3 rounded bg-slate-800" aria-hidden="true" />
+          <div className="h-3 w-1/2 rounded bg-slate-800" aria-hidden="true" />
         </div>
       ))}
     </div>

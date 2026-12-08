@@ -14,7 +14,7 @@ export function CompanyCard({
   onSaveLead?: (company: CompanyPublicOut) => void;
 }) {
   return (
-    <article className="panel flex flex-col justify-between p-5 transition-colors hover:border-[#00d084]/50">
+    <article className="panel flex flex-col justify-between p-5 transition-colors hover:border-[#d6a84f]/50">
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -27,12 +27,16 @@ export function CompanyCard({
           <VerificationBadge status={company.verification_status} />
         </div>
 
-        <h3 className="mt-3 flex items-center gap-2 text-base font-semibold text-white">
-          <Building2 className="h-4 w-4 shrink-0 text-[#00d084]" aria-hidden="true" />
-          <Link href={`/companies/${company.id}`} className="hover:text-[#00d084]">
-            {company.display_name}
-          </Link>
-        </h3>
+        <div className="mt-4 flex items-center gap-3">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-[#00d084]/10 text-[#00d084]">
+            <Building2 className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <h3 className="text-base font-semibold text-white">
+            <Link href={`/companies/${company.id}`} className="inline-flex min-h-11 items-center hover:text-[#00d084]">
+              {company.display_name}
+            </Link>
+          </h3>
+        </div>
 
         <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-400">
           <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
@@ -68,7 +72,7 @@ export function CompanyCard({
             <span className="truncate">{company.website.replace(/^https?:\/\//, "")}</span>
           </span>
         ) : (
-          <span className="text-xs text-slate-500">Approved public profile</span>
+          <span className="text-xs text-slate-500">Public company profile</span>
         )}
         <div className="flex shrink-0 items-center gap-2">
           {onSaveLead && (

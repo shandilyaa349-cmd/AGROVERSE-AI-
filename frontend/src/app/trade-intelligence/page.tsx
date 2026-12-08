@@ -31,6 +31,7 @@ export default function TradeIntelligencePage() {
   const [observations, setObservations] = useState<TradeObservationOut[]>([]);
   const [jobs, setJobs] = useState<ResearchJobOut[]>([]);
   const [drafts, setDrafts] = useState<OutreachDraftOut[]>([]);
+  const [approvalChecks, setApprovalChecks] = useState<Record<string, boolean>>({});
   const [aiStatus, setAiStatus] = useState<AIStatusOut | null>(null);
   const [matches, setMatches] = useState<MatchResultOut[]>([]);
   const [loading, setLoading] = useState(false);
@@ -177,6 +178,10 @@ export default function TradeIntelligencePage() {
 
   const handleApproveDraft = async (draftId: string, action: "approve" | "reject") => {
     setError(null);
+    if (action === "approve" && !approvalChecks[draftId]) {
+      setError(new Error("Review the full draft and confirm approval before approving it."));
+      return;
+    }
     try {
       await apiFetch(`/trade-ai/outreach-drafts/${draftId}/approve`, {
         method: "POST",
@@ -186,6 +191,7 @@ export default function TradeIntelligencePage() {
         }),
       });
       setNotice(`Draft ${action === "approve" ? "approved" : "rejected"}.`);
+      setApprovalChecks((current) => ({ ...current, [draftId]: false }));
       void loadAuthenticatedIntel();
     } catch (err) {
       setError(err);
@@ -210,10 +216,10 @@ export default function TradeIntelligencePage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-white sm:text-3xl">
-            Trade Intelligence, Research Queue & Outreach
+            Understand your next market
           </h1>
           <p className="mt-1 text-xs text-slate-400">
-            Authorized aggregate trade statistics (UN Comtrade, FAOSTAT, APEDA, DGFT) separated from opt-in contacts, with zero-key deterministic fallback.
+            Explore available trade statistics, research sourcing opportunities and prepare outreach to contacts who have opted in.
           </p>
         </div>
         {aiStatus && (
@@ -238,10 +244,10 @@ export default function TradeIntelligencePage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="flex items-center gap-2 text-base font-semibold text-white">
-              <Database className="h-4 w-4 text-[#00d084]" /> Aggregate Trade Flow Observations
+              <Database className="h-4 w-4 text-[#00d084]" /> Trade flow observations
             </h2>
             <p className="text-xs text-slate-400">
-              Macro customs/statistical flows only — never fabricated buyer contacts.
+              Market-level import and export records, with their source and reporting period.
             </p>
           </div>
           <input
@@ -257,7 +263,7 @@ export default function TradeIntelligencePage() {
         <div className="mt-4 overflow-x-auto">
           {observations.length === 0 ? (
             <EmptyState
-              title="No aggregate trade observations loaded"
+              title="No trade data available yet"
               description="Authorized trade flow records imported from UN Comtrade, FAOSTAT, APEDA, or DGFT appear here."
             />
           ) : (
@@ -298,7 +304,7 @@ export default function TradeIntelligencePage() {
 
       {!isAuthenticated ? (
         <div className="panel mt-6 p-6 text-center text-xs text-slate-300">
-          <p>Sign in to run discovery matches, inspect data source rate limits, queue research jobs, and manage manually approved outreach drafts.</p>
+          <p>Sign in to research markets, discover suppliers and prepare outreach drafts.</p>
           <Link href="/auth/login" className="btn-primary mt-3 inline-block px-4 py-2 text-xs">
             Sign In
           </Link>
@@ -330,17 +336,17 @@ export default function TradeIntelligencePage() {
           <div className="mt-6 grid gap-6 lg:grid-cols-2">
             <section className="panel p-5">
               <h2 className="flex items-center gap-2 text-base font-semibold text-white">
-                <Sparkles className="h-4 w-4 text-[#00d084]" /> Research Queue & Discovery Match
+                <Sparkles className="h-4 w-4 text-[#00d084]" /> Research & supplier discovery
               </h2>
               <form onSubmit={handleCreateJob} className="mt-3 space-y-3">
-                <input
+                <label className="block min-w-0 space-y-1.5 text-xs"><span>Research job title</span><input
                   type="text"
                   required
                   value={jobTitle}
                   onChange={(e) => setJobTitle(e.target.value)}
                   placeholder="Research job title"
                   className="input-dark"
-                />
+                /></label>
                 <div className="grid grid-cols-2 gap-2.5">
                   <select
                     aria-label="Job type"
@@ -362,28 +368,28 @@ export default function TradeIntelligencePage() {
                       <option key={c.slug} value={c.slug}>{c.name}</option>
                     ))}
                   </select>
-                  <input
+                  <label className="block min-w-0 space-y-1.5 text-xs"><span>HS Code</span><input
                     type="text"
                     value={jobHs}
                     onChange={(e) => setJobHs(e.target.value)}
                     placeholder="HS Code"
                     className="input-dark font-mono"
-                  />
+                  /></label>
                   <div className="grid grid-cols-2 gap-2">
-                    <input
+                    <label className="block min-w-0 space-y-1.5 text-xs"><span>Origin (IN)</span><input
                       type="text"
                       value={jobOrigin}
                       onChange={(e) => setJobOrigin(e.target.value)}
                       placeholder="Origin (IN)"
                       className="input-dark"
-                    />
-                    <input
+                    /></label>
+                    <label className="block min-w-0 space-y-1.5 text-xs"><span>Dest (AE)</span><input
                       type="text"
                       value={jobDest}
                       onChange={(e) => setJobDest(e.target.value)}
                       placeholder="Dest (AE)"
                       className="input-dark"
-                    />
+                    /></label>
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -445,8 +451,11 @@ export default function TradeIntelligencePage() {
 
             <section className="panel p-5">
               <h2 className="text-base font-semibold text-white">
-                Outreach Drafts (Manual Approval Gate)
+                Outreach drafts
               </h2>
+              <p className="mt-1 text-xs text-slate-400">
+                Each draft is saved for one opted-in recipient. Review the complete message before approving or sending.
+              </p>
               <div className="mt-2 flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-[11px] text-amber-200">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#f59e0b]" />
                 <p>{OUTREACH_DISCLAIMER}</p>
@@ -454,47 +463,47 @@ export default function TradeIntelligencePage() {
 
               <form onSubmit={handleCreateDraft} className="mt-4 space-y-2.5 text-xs">
                 <div className="grid grid-cols-2 gap-2.5">
-                  <input
+                  <label className="block min-w-0 space-y-1.5 text-xs"><span>Recipient Company</span><input
                     type="text"
                     required
                     placeholder="Recipient Company"
                     value={recCompany}
                     onChange={(e) => setRecCompany(e.target.value)}
                     className="input-dark"
-                  />
-                  <input
+                  /></label>
+                  <label className="block min-w-0 space-y-1.5 text-xs"><span>Opt-in Business Email</span><input
                     type="email"
                     required
                     placeholder="Opt-in Business Email"
                     value={recContact}
                     onChange={(e) => setRecContact(e.target.value)}
                     className="input-dark"
-                  />
-                  <input
+                  /></label>
+                  <label className="block min-w-0 space-y-1.5 text-xs"><span>Product Name</span><input
                     type="text"
                     required
                     placeholder="Product Name"
                     value={draftProduct}
                     onChange={(e) => setDraftProduct(e.target.value)}
                     className="input-dark"
-                  />
-                  <input
+                  /></label>
+                  <label className="block min-w-0 space-y-1.5 text-xs"><span>HS Code</span><input
                     type="text"
                     required
                     placeholder="HS Code"
                     value={draftHs}
                     onChange={(e) => setDraftHs(e.target.value)}
                     className="input-dark font-mono"
-                  />
+                  /></label>
                 </div>
-                <input
+                <label className="block min-w-0 space-y-1.5 text-xs"><span>Consent Basis (e.g. Marketplace opt-in inquiry)</span><input
                   type="text"
                   required
                   placeholder="Consent Basis (e.g. Marketplace opt-in inquiry)"
                   value={consentBasis}
                   onChange={(e) => setConsentBasis(e.target.value)}
                   className="input-dark"
-                />
+                /></label>
                 <label className="flex items-center gap-2 text-slate-300">
                   <input
                     type="checkbox"
@@ -531,10 +540,27 @@ export default function TradeIntelligencePage() {
                         <div className="mt-3 flex flex-wrap gap-2">
                           {(st === "pending_approval" || st === "draft") && (
                             <>
+                              <label className="flex basis-full items-start gap-2 rounded border border-[#d6a84f]/40 bg-[#d6a84f]/10 p-2 text-[11px] text-slate-300">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(approvalChecks[id])}
+                                  onChange={(event) =>
+                                    setApprovalChecks((current) => ({
+                                      ...current,
+                                      [id]: event.target.checked,
+                                    }))
+                                  }
+                                  className="mt-0.5 h-4 w-4 shrink-0 accent-[#254b35]"
+                                />
+                                <span>
+                                  I reviewed the recipient, opt-in basis and full message. Approve this single-recipient draft for manual sending.
+                                </span>
+                              </label>
                               <button
                                 type="button"
                                 onClick={() => void handleApproveDraft(id, "approve")}
-                                className="btn-primary inline-flex items-center gap-1 px-2.5 py-1 text-xs"
+                                disabled={!approvalChecks[id]}
+                                className="btn-primary inline-flex items-center gap-1 px-2.5 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-45"
                               >
                                 <CheckCircle2 className="h-3.5 w-3.5" /> Approve Draft
                               </button>
@@ -548,13 +574,18 @@ export default function TradeIntelligencePage() {
                             </>
                           )}
                           {st === "approved" && (
-                            <button
-                              type="button"
-                              onClick={() => void handleSendDraft(id)}
-                              className="btn-amber inline-flex items-center gap-1 px-3 py-1 text-xs"
-                            >
-                              <Send className="h-3.5 w-3.5" /> Send Approved Email
-                            </button>
+                            <div className="flex w-full flex-wrap items-center gap-2">
+                              <span className="text-[11px] text-slate-400">
+                                Approved manually. This action sends to this recipient only.
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => void handleSendDraft(id)}
+                                className="btn-amber inline-flex items-center gap-1 px-3 py-1 text-xs"
+                              >
+                                <Send className="h-3.5 w-3.5" /> Send approved draft
+                              </button>
+                            </div>
                           )}
                         </div>
                       </div>

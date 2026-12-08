@@ -34,15 +34,15 @@ export default function CategoriesPage() {
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
       <div className="mb-6">
-        <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#00d084]">
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#00d084]">
           <Sprout className="h-4 w-4" aria-hidden="true" />
-          Strict Agriculture-Only Taxonomy
+          The agricultural catalogue
         </span>
         <h1 className="mt-1 text-2xl font-bold text-white sm:text-3xl">
-          Canonical Agricultural Categories & HS Mapping
+          Find your next commodity
         </h1>
         <p className="mt-2 max-w-3xl text-sm text-slate-300">
-          Every listing, RFQ, and trade observation on AGROVERSE AI must belong to one of these 10 lawful agricultural categories and matching HS chapters. Unrelated industrial or prohibited goods are rejected server-side.
+          Explore 10 agricultural categories. Use the HS references to narrow your search, then compare grades, origins and order quantities.
         </p>
       </div>
 
@@ -59,7 +59,7 @@ export default function CategoriesPage() {
                 </span>
               </div>
               <p className="mt-2 text-xs text-slate-300">
-                <strong className="text-slate-200">Allowed HS Prefixes:</strong>{" "}
+                <strong className="text-slate-200">HS references:</strong>{" "}
                 <span className="font-mono text-[#f59e0b]">{cat.hsPrefixes.join(", ")}</span>
               </p>
               <p className="mt-1.5 text-xs text-slate-400">{cat.examples}</p>

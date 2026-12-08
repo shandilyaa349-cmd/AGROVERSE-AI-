@@ -65,14 +65,16 @@ export function PwaProvider() {
         </div>
       )}
       {installEvent && !dismissed && (
-        <div className="fixed bottom-4 right-4 z-40 max-w-xs rounded-xl border border-[#00d084]/40 bg-[#141d2e] p-3.5 shadow-2xl">
+        <div role="status" className="flex flex-col gap-3 border-b border-[#dedfd4] bg-[#f1f0e8] px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-8">
+          <div>
           <p className="text-xs font-semibold text-white">
             Install AGROVERSE AI App
           </p>
           <p className="mt-1 text-xs text-slate-300">
             Add this PWA to your home screen or desktop for faster RFQ & catalog access.
           </p>
-          <div className="mt-3 flex items-center gap-2">
+          </div>
+          <div className="mt-3 flex items-center gap-2 sm:mt-0">
             <button
               type="button"
               onClick={triggerInstall}

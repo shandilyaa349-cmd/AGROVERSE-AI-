@@ -20,8 +20,12 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "AGROVERSE AI — International Agricultural B2B Marketplace",
   description:
-    "Discover verified India-first agricultural exporters and global bulk produce buyers. Strictly agricultural commodities, RFQs, quotes, and trade intelligence.",
+    "Discover India-first agricultural suppliers and global buyers. Compare public trade details, manage bulk RFQs and quotations, and record agreed order milestones.",
   manifest: "/manifest.webmanifest",
+  other: {
+    "page-type": "software",
+    "site-kind": "software",
+  },
   icons: {
     icon: [
       { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
@@ -32,7 +36,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0a0f1e",
+  themeColor: "#f7f6f1",
   width: "device-width",
   initialScale: 1,
 };
@@ -45,9 +49,11 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      data-type="software"
+      data-kind="software"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="flex min-h-full flex-col bg-[#0a0f1e] text-slate-50">
+      <body className="flex min-h-full flex-col bg-[#f7f6f1] text-[#20291f]">
         <a href="#main-content" className="skip-link">
           Skip to main content
         </a>

@@ -25,10 +25,10 @@ export function ConsentBanner() {
   return (
     <aside
       aria-label="Analytics privacy consent"
-      className="fixed bottom-4 left-4 right-4 z-40 mx-auto max-w-2xl rounded-xl border border-[#2a3a57] bg-[#141d2e]/95 p-4 shadow-2xl backdrop-blur"
+      className="w-full border-t border-[#dedfd4] bg-[#fffefa] px-4 py-5 sm:px-6"
     >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="text-xs text-slate-300">
+      <div className="mx-auto flex max-w-7xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="text-sm text-slate-300">
           <p className="font-semibold text-white">Aggregate Analytics Preference</p>
           <p className="mt-0.5 text-slate-400">
             Allow privacy-safe aggregate journey metrics (search, shortlist CSV, RFQ creation)? Zero personal emails, names, or IPs are stored.{" "}
