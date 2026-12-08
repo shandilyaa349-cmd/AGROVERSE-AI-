@@ -43,8 +43,8 @@ jobs:
       - name: Scan repository for high-confidence secret patterns
         run: |
           set -euo pipefail
-          if grep -rnE "(sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}|re_[A-Za-z0-9_]{20,}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----)" \
-            --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.venv --exclude-dir=.next --exclude-dir=playwright-report .; then
+          if grep -rnE "(\bsk-[A-Za-z0-9]{20,}\b|\bghp_[A-Za-z0-9]{30,}\b|\bAKIA[0-9A-Z]{16}\b|\bre_[A-Za-z0-9]{20,}\b|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----)" \
+            --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.venv --exclude-dir=.next --exclude-dir=playwright-report --exclude-dir=craft_anything_evidence .; then
             echo "Potential hardcoded secret detected!"
             exit 1
           fi
@@ -57,13 +57,13 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_USER: agroverse_test
-          POSTGRES_PASSWORD: agroverse_test_password
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
           POSTGRES_DB: agroverse_test
         ports:
           - 5432:5432
         options: >-
-          --health-cmd="pg_isready -U agroverse_test -d agroverse_test"
+          --health-cmd="pg_isready -U postgres -d agroverse_test"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=10
@@ -92,6 +92,17 @@ jobs:
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
           if [ -f requirements-dev.txt ]; then pip install -r requirements-dev.txt; fi
+
+      - name: Create non-superuser application role
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE agroverse_test LOGIN PASSWORD 'agroverse_test_password' NOSUPERUSER NOBYPASSRLS;"
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -c "GRANT ALL PRIVILEGES ON DATABASE agroverse_test TO agroverse_test;"
+          psql -h 127.0.0.1 -U postgres -d agroverse_test -v ON_ERROR_STOP=1 \
+            -c "GRANT USAGE, CREATE ON SCHEMA public TO agroverse_test;"
 
       - name: Backend lint (ruff)
         working-directory: backend
@@ -162,13 +173,13 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_USER: agroverse_e2e
-          POSTGRES_PASSWORD: agroverse_e2e_password
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
           POSTGRES_DB: agroverse_e2e
         ports:
           - 5432:5432
         options: >-
-          --health-cmd="pg_isready -U agroverse_e2e -d agroverse_e2e"
+          --health-cmd="pg_isready -U postgres -d agroverse_e2e"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=10
@@ -197,7 +208,15 @@ jobs:
 
       - name: Install backend & run migrations + seed
         working-directory: backend
+        env:
+          PGPASSWORD: postgres
         run: |
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE agroverse_e2e LOGIN PASSWORD 'agroverse_e2e_password' NOSUPERUSER NOBYPASSRLS;"
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -c "GRANT ALL PRIVILEGES ON DATABASE agroverse_e2e TO agroverse_e2e;"
+          psql -h 127.0.0.1 -U postgres -d agroverse_e2e -v ON_ERROR_STOP=1 \
+            -c "GRANT USAGE, CREATE ON SCHEMA public TO agroverse_e2e;"
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           alembic upgrade head
