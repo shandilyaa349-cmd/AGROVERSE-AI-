@@ -49,6 +49,18 @@ def _login_demo(client: TestClient, email: str) -> dict:
     return resp.json()
 
 
+def test_blank_turnstile_token_allowed_when_not_enforced(client: TestClient) -> None:
+    resp = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "buyer.demo@agroverse.example",
+            "password": "DemoPass#2026!",
+            "turnstile_token": "   ",
+        },
+    )
+    assert resp.status_code == 200, resp.text
+
+
 def test_health_and_readiness(client: TestClient) -> None:
     r1 = client.get("/health")
     assert r1.status_code == 200

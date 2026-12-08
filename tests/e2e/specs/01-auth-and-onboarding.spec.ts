@@ -58,6 +58,7 @@ test.describe('Authentication, Onboarding & Session Lifecycle', () => {
 
     // Browser UI login flow with demo buyer -> redirects to /dashboard
     await page.goto(`${FRONTEND_URL}/auth/login`);
+    await expect(page.locator('body')).toContainText(/Local Dev Mode — no challenge required/i);
     await expect(page.locator('input[type="email"]')).toBeVisible();
     await page.fill('input[type="email"]', 'buyer.demo@agroverse.example');
     await page.fill('input[type="password"]', 'DemoPass#2026!');
@@ -74,5 +75,6 @@ test.describe('Authentication, Onboarding & Session Lifecycle', () => {
 
     await page.goto(`${FRONTEND_URL}/auth/register`);
     await expect(page.locator('body')).toContainText(/Register|Create|Organization/i);
+    await expect(page.locator('body')).toContainText(/Local Dev Mode — no challenge required/i);
   });
 });

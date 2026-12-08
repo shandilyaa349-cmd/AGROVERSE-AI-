@@ -42,11 +42,11 @@
 | Check | Exact Command (Run by `@qa`) | Observed Result | Exit Code |
 |---|---|---|---|
 | Backend Lint | `cd backend; .\.venv\Scripts\ruff.exe check .` | `All checks passed!` | `0` |
-| Backend Pytest (Full Suite) | `cd backend; .\.venv\Scripts\pytest.exe -v` | `39 passed, 7 warnings in 14.33s` (`test_backend_api.py` 8 + `test_security_controls.py` 11 + `test_security_integration.py` 7 + `test_trade_ai.py` 13) | `0` |
+| Backend Pytest (Full Suite) | `cd backend; .\.venv\Scripts\pytest.exe -v` | `40 passed, 7 warnings in 38.35s` (`test_backend_api.py` 9 + `test_security_controls.py` 11 + `test_security_integration.py` 7 + `test_trade_ai.py` 13) | `0` |
 | Frontend Lint | `cd frontend; npm.cmd run lint` | `eslint` clean (0 errors, 0 warnings) | `0` |
 | Frontend Typecheck | `cd frontend; .\node_modules\.bin\tsc.cmd --noEmit` | Clean (0 errors) | `0` |
 | Frontend Production Build | `cd frontend; npm.cmd run build` | `next build` (Next.js 16.5.1 Turbopack) compiled & generated 21 static/dynamic routes | `0` |
-| Playwright E2E Suite | `cd tests/e2e; $env:E2E_BACKEND_URL="http://127.0.0.1:8001"; $env:E2E_FRONTEND_URL="http://127.0.0.1:3001"; .\node_modules\.bin\playwright.cmd test` | `16 passed (37.4s)` across 7 spec files + 15 full-page screenshots (`375px`, `768px`, `1440px`) | `0` |
+| Playwright E2E Suite | `cd tests/e2e; $env:E2E_BACKEND_URL="http://127.0.0.1:8001"; $env:E2E_FRONTEND_URL="http://127.0.0.1:3001"; .\node_modules\.bin\playwright.cmd test` | `16 passed (37.9s)` across 7 spec files + 15 full-page screenshots (`375px`, `768px`, `1440px`) | `0` |
 | Docker Compose Validation | `docker compose --env-file .env.example config -q` | Validated `postgres`, `backend`, `frontend` services & volumes | `0` |
 | Secret Scan | `cd backend; .\.venv\Scripts\python.exe -c "from pathlib import Path; from app.security.secret_scanner import scan_directory_for_secrets; ..."` | `repo_findings= 0 bundle_findings= 0` | `0` |
 | Backup & Restore Rehearsal | `powershell -ExecutionPolicy Bypass -File scripts/backup_restore.ps1 -Action rehearse -PgPort 5439 -PgUser agro_admin -PgPassword agroverse_admin_pass -SourceDb agroverse_db -RestoreDb agroverse_restore_verify -StorageDir "d:\AGO AI\Aggro-AI\backend\storage_data"` | `status: PASS` (26/26 PG tables row-count matched; 33/33 files / 12,853 B SHA-256 matched; 0 mismatches) | `0` |

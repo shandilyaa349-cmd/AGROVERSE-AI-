@@ -63,7 +63,8 @@ def check_turnstile_if_applicable(request: Request, token: str | None) -> None:
     if sec is None:
         return
     header_token = request.headers.get("x-turnstile-token")
-    effective_token = token if token is not None else header_token
+    raw_token = token if token is not None else header_token
+    effective_token = (raw_token or "").strip() or None
     settings = get_settings()
     if settings.TURNSTILE_ENFORCE or effective_token is not None:
         remote_ip = request.client.host if request.client else None
