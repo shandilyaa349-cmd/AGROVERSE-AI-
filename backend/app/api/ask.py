@@ -982,14 +982,23 @@ def get_ask_providers_status(
     settings = get_settings()
     ollama_models: list[str] = []
     ollama_status = "not_configured"
+    ollama_available = False
+    ollama_error: str | None = None
     try:
-        ollama = OllamaChatClient(base_url=settings.OLLAMA_BASE_URL)
-        models = ollama.list_models()
-        ollama_models = [str(m.get("name")) for m in models if m.get("name")]
-        ollama_status = "connected" if ollama_models else "degraded"
-    except Exception:
+        ollama = OllamaChatClient(base_url=settings.OLLAMA_BASE_URL, default_model=settings.OLLAMA_MODEL)
+        reachable, models, err = ollama.list_installed_models()
+        ollama_models = [str(m.get("name")) for m in models if isinstance(m, dict) and m.get("name")]
+        ollama_error = err
+        if reachable and ollama_models:
+            ollama_status = "connected"
+            ollama_available = True
+        elif reachable:
+            ollama_status = "degraded"
+    except Exception as exc:
         ollama_status = "not_configured"
+        ollama_error = str(exc)
 
+    active_model = settings.OLLAMA_MODEL if settings.OLLAMA_MODEL in ollama_models else (ollama_models[0] if ollama_models else None)
     searx_status = "connected" if settings.SEARXNG_BASE_URL else "not_configured"
     pw_status = "connected"
     try:
@@ -998,12 +1007,22 @@ def get_ask_providers_status(
         pw_status = "not_installed"
 
     return {
+        "ollama": {
+            "available": ollama_available,
+            "active_model": active_model,
+            "status": ollama_status,
+            "installed_models": ollama_models,
+            "error": ollama_error,
+        },
         "local_runtime": {
             "ollama": {
                 "status": ollama_status,
+                "available": ollama_available,
                 "base_url": settings.OLLAMA_BASE_URL,
                 "default_model": settings.OLLAMA_MODEL,
+                "active_model": active_model,
                 "installed_models": ollama_models,
+                "error": ollama_error,
             },
             "searxng": {
                 "status": searx_status,

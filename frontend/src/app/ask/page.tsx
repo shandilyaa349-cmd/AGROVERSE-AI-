@@ -510,6 +510,11 @@ function AskWorkspaceInner() {
               submitting={submitting}
               vaultSecrets={vaultSecrets}
               browserProfiles={browserProfiles}
+              installedModels={
+                providerStatus?.ollama?.installed_models ||
+                providerStatus?.ollama?.models ||
+                []
+              }
               onSubmit={(p) => void handleComposerSubmit(p)}
               onCancel={(jobId) =>
                 void askApi

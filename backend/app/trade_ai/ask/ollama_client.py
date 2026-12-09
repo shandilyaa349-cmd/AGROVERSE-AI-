@@ -285,13 +285,15 @@ class OllamaChatClient:
             return None
         names = [str(m.get("name", "")) for m in models if isinstance(m, dict)]
         target = preferred_model or self.default_model
+        if target in ("", "auto", None):
+            target = self.default_model
         if target in names:
             return target
         base = target.split(":")[0]
         for name in names:
             if name.startswith(base):
                 return name
-        for fallback_pref in ("llama3.2:3b", "llama3.2:1b", "qwen3:4b"):
+        for fallback_pref in ("llama3.2:3b", "qwen3:4b", "glm4:latest", "llama3.2:1b"):
             if fallback_pref in names:
                 return fallback_pref
         return names[0] if names else None
@@ -314,7 +316,7 @@ class OllamaChatClient:
             "stream": False,
             "options": {"temperature": 0.0, "num_predict": min(max(64, max_tokens), 1024)},
         }
-        if resolved.startswith("qwen3"):
+        if resolved.startswith(("qwen3", "glm")):
             payload["think"] = False
         resp = httpx.post(f"{self.base_url}/api/chat", json=payload, timeout=self.timeout_seconds)
         resp.raise_for_status()
@@ -325,6 +327,49 @@ class OllamaChatClient:
             "eval_count": data.get("eval_count", 0),
             "prompt_eval_count": data.get("prompt_eval_count", 0),
         }
+
+    def synthesize_answer(
+        self,
+        *,
+        goal: str,
+        evidence_context: str,
+        model: str | None = None,
+        max_tokens: int = 420,
+    ) -> tuple[str, str, int]:
+        """Generate a grounded, accurate answer from retrieved evidence using local Ollama."""
+        resolved = self.resolve_model(model)
+        if not resolved:
+            raise RuntimeError("No local Ollama model available")
+        payload: dict[str, Any] = {
+            "model": resolved,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        "You are ASK by Aman Shandilya, an agriculture-only B2B trade intelligence assistant in AGROVERSE AI. "
+                        "Answer the user's question accurately in their language (English, Hindi, or Hinglish) using ONLY the facts "
+                        "and URLs provided in EVIDENCE. Never invent companies, emails, phone numbers, registration IDs, or shipment volumes. "
+                        "If specific company records are not yet in EVIDENCE, state clearly what official portals/sources were returned and what remains unverified."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": f"GOAL: {goal}\n\nEVIDENCE:\n{evidence_context[:8000]}",
+                },
+            ],
+            "stream": False,
+            "options": {"temperature": 0.1, "num_predict": min(max(128, max_tokens), 1024)},
+        }
+        if resolved.startswith(("qwen3", "glm")):
+            payload["think"] = False
+        resp = httpx.post(f"{self.base_url}/api/chat", json=payload, timeout=self.timeout_seconds)
+        resp.raise_for_status()
+        data = resp.json()
+        text = str(data.get("message", {}).get("content", "")).strip()
+        tokens = int(data.get("eval_count", 0)) + int(data.get("prompt_eval_count", 0))
+        if not text:
+            raise ValueError("Empty synthesis response from Ollama")
+        return text, resolved, tokens
 
     def chat_structured_json(
         self,

@@ -59,6 +59,7 @@ export function AskComposer({
   submitting,
   vaultSecrets,
   browserProfiles,
+  installedModels = [],
   onSubmit,
   onCancel,
   onRetry,
@@ -72,12 +73,14 @@ export function AskComposer({
   submitting: boolean;
   vaultSecrets: VaultSecretMeta[];
   browserProfiles: BrowserProfileMeta[];
+  installedModels?: string[];
   onSubmit: (payload: ComposerSubmitPayload) => void;
   onCancel: (jobId: string) => void;
   onRetry: (jobId: string) => void;
   onQuickAction?: (kind: "start_browser" | "create_monitor" | "create_dataset", params: Record<string, unknown>) => void;
 }) {
   const [goal, setGoal] = useState("");
+  const [selectedModel, setSelectedModel] = useState("");
   const [country, setCountry] = useState("AE");
   const [category, setCategory] = useState("rice");
   const [hsCode, setHsCode] = useState("");
@@ -189,6 +192,9 @@ export function AskComposer({
     }
 
     const extraParams: Record<string, unknown> = {};
+    if (selectedModel) {
+      extraParams.ollama_model = selectedModel;
+    }
     if (mode === "search") {
       extraParams.allowed_domains = allowedDomains
         .split(",")
@@ -493,8 +499,23 @@ export function AskComposer({
         </div>
       )}
 
-      {/* Common Filters & Depth */}
-      <div className="grid gap-2.5 sm:grid-cols-4">
+      {/* Common Filters, Brain & Depth */}
+      <div className="grid gap-2.5 sm:grid-cols-5">
+        <select
+          aria-label="Local AI brain"
+          value={selectedModel}
+          onChange={(e) => setSelectedModel(e.target.value)}
+          className="input-dark text-xs"
+        >
+          <option value="">Brain: Auto (Llama 3.2)</option>
+          {installedModels
+            .filter((m) => !m.startsWith("nomic-embed"))
+            .map((m) => (
+              <option key={m} value={m}>
+                Brain: {m}
+              </option>
+            ))}
+        </select>
         <select
           aria-label="Research depth"
           value={depth}

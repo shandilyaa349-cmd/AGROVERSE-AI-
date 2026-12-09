@@ -274,8 +274,10 @@ export interface ProviderStatusResponse {
   local_only_ready?: boolean;
   ollama?: {
     available: boolean;
+    status?: string;
     base_url?: string;
     models?: string[];
+    installed_models?: string[];
     active_model?: string | null;
     error?: string | null;
   };

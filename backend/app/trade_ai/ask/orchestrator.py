@@ -6,6 +6,9 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+import httpx
+
+from app.core.config import get_settings
 from app.security.ask_guards import AskBudgetExceededError, AskBudgetPolicy, AskBudgetTracker
 
 from ..matching import MatchingEngine
@@ -226,9 +229,24 @@ class ASKOrchestrator:
         discovered: list[DiscoveredCompanyProfile] = []
         all_evidences: list[FieldEvidence] = []
 
-        # Optional local Ollama tool-planning check when model is reachable (never mandatory)
-        resolved_model = self.ollama.resolve_model(request.ollama_model)
-        if resolved_model and request.policy_mode in ("local_only", "auto_local_first"):
+        # Optional local Ollama tool-planning check on deep/agent runs (never mandatory;
+        # quick/standard auto runs use instant deterministic planning and reserve Ollama
+        # for final evidence-grounded answer synthesis to stay fast on CPU hosts).
+        # Do not run a local LLM on the default Auto/quick path just because Ollama
+        # happens to be installed. CPU inference can exceed the synchronous API
+        # budget; an explicit model selection or deep/agent run opts in to it.
+        default_model = get_settings().OLLAMA_MODEL
+        wants_local_model = (
+            bool(request.ollama_model and request.ollama_model != default_model)
+            or request.mode == ASKMode.AGENT
+            or request.depth.value == "deep"
+        )
+        resolved_model = self.ollama.resolve_model(request.ollama_model) if wants_local_model else None
+        if (
+            resolved_model
+            and request.policy_mode in ("local_only", "auto_local_first")
+            and (request.mode == ASKMode.AGENT or request.depth.value == "deep")
+        ):
             try:
                 tracker.charge_step(1)
                 llm_res = self.ollama.chat_with_tools(
@@ -251,15 +269,17 @@ class ASKOrchestrator:
                         }
                     ],
                     model=resolved_model,
-                    max_tokens=200,
+                    max_tokens=160,
                 )
                 provider_used = f"ollama:{llm_res['model']}"
                 tokens = int(llm_res.get("eval_count", 0)) + int(llm_res.get("prompt_eval_count", 0))
                 if tokens > 0:
                     tracker.charge_tokens(tokens)
-            except (AskBudgetExceededError, RuntimeError, ValueError, OSError) as exc:
+            except (AskBudgetExceededError, httpx.HTTPError, TimeoutError, RuntimeError, ValueError, OSError) as exc:
                 degraded = True
-                limitations.append(f"Local Ollama unavailable or timed out ({type(exc).__name__}); deterministic planner executed.")
+                limitations.append(f"Local Ollama tool-call unavailable ({type(exc).__name__}); deterministic planner executed.")
+        elif resolved_model and request.policy_mode in ("local_only", "auto_local_first"):
+            provider_used = f"ollama:{resolved_model}"
         else:
             degraded = True
             limitations.append("Running in zero-key deterministic mode (no external API keys required).")
@@ -455,6 +475,49 @@ class ASKOrchestrator:
             if limitations:
                 answer_lines.append(f"- **Coverage & Limitations:** {'; '.join(limitations)}")
 
+            synthesized_prose = ""
+            if (
+                resolved_model
+                and request.policy_mode in ("local_only", "auto_local_first")
+                and status == "completed"
+                and selected_mode in (ASKMode.AUTO, ASKMode.AGENT, ASKMode.RESEARCH, ASKMode.DATASETS)
+            ):
+                try:
+                    evidence_bullets: list[str] = [
+                        f"Commodity={plan['commodity'] or 'Agriculture'}, HS={plan['hs_code'] or 'N/A'}, TargetCountry={plan['target_country'] or 'Global'}",
+                        "Search Sources:",
+                    ]
+                    for sr in search_results[:6]:
+                        evidence_bullets.append(f"- {sr.title} ({sr.url}): {sr.snippet[:180]}")
+                    if fetch_results:
+                        evidence_bullets.append("Fetched Excerpts:")
+                        for fr in fetch_results[:3]:
+                            evidence_bullets.append(f"- {fr.url}: {(fr.content_markdown or '')[:450]}")
+                    if discovered:
+                        evidence_bullets.append("Discovered Companies:")
+                        for comp in discovered[:6]:
+                            evidence_bullets.append(
+                                f"- {comp.legal_name} ({comp.country_code}, {comp.role}, status={comp.verification_state.value}, hs={','.join(comp.hs_codes)})"
+                            )
+                    tracker.charge_step(1)
+                    synthesized_prose, synth_model, synth_tokens = self.ollama.synthesize_answer(
+                        goal=request.goal,
+                        evidence_context="\n".join(evidence_bullets),
+                        model=resolved_model,
+                        max_tokens=260,
+                    )
+                    provider_used = f"ollama:{synth_model}"
+                    if synth_tokens > 0:
+                        tracker.charge_tokens(synth_tokens)
+                except (AskBudgetExceededError, httpx.HTTPError, TimeoutError, RuntimeError, ValueError, OSError) as exc:
+                    limitations.append(f"Ollama answer synthesis skipped ({type(exc).__name__}); showing structured summary.")
+
+            full_answer_markdown = (
+                f"{synthesized_prose}\n\n---\n" + "\n".join(answer_lines)
+                if synthesized_prose
+                else "\n".join(answer_lines)
+            )
+
             emit("completed", ASKRuntimeRole.MATCHING_REPORTING_OUTREACH, {"companies": len(discovered), "status": status})
             return ASKRunResult(
                 goal=request.goal,
@@ -465,7 +528,7 @@ class ASKOrchestrator:
                 provider_used=provider_used,
                 degraded=degraded,
                 plan_steps=plan_steps,
-                answer_markdown="\n".join(answer_lines),
+                answer_markdown=full_answer_markdown,
                 search_results=search_results,
                 fetch_results=fetch_results,
                 discovered_companies=discovered,
