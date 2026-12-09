@@ -9,6 +9,8 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.trade_execution import TRADE_EXECUTION_DISCLAIMER
+
 
 class RFQCreate(BaseModel):
     title: str = Field(min_length=4, max_length=220)
@@ -155,6 +157,16 @@ class OrderStatusPatch(BaseModel):
     )
 
 
+class TradeExecutionIntegrationOut(BaseModel):
+    key: str
+    name: str
+    status: str = "not_connected"
+    enabled: bool = False
+    legal_review_required: bool = True
+    provider_review_required: bool = True
+    description: str
+
+
 class ShipmentStatusCreate(BaseModel):
     record_type: str = Field(pattern="^(shipment|document)$")
     doc_or_milestone_name: str = Field(min_length=2, max_length=160)
@@ -199,10 +211,7 @@ class OrderOut(BaseModel):
     payment_terms_note: str
     status: str
     is_live_payment_enabled: bool = False
-    disclaimer: str = (
-        "AGROVERSE AI tracks agreed order records and manual document/shipment milestones only. "
-        "Live payments, escrow, customs, and freight APIs are not active."
-    )
+    disclaimer: str = TRADE_EXECUTION_DISCLAIMER
     is_demo: bool
     created_at: datetime
     shipment_statuses: list[ShipmentStatusOut] = Field(default_factory=list)

@@ -246,7 +246,7 @@ export function AskDrawers({
               <p className="mt-1 text-[#4b5548]">
                 Status:{" "}
                 <strong className={providerStatus?.ollama?.available ? "text-[#254b35]" : "text-[#83561a]"}>
-                  {providerStatus?.ollama?.available ? "Connected" : "Not available (Deterministic fallback active)"}
+                  {providerStatus?.ollama?.available ? "Connected (explicit runs)" : "AI unavailable — deterministic fallback active"}
                 </strong>
               </p>
               <p className="mt-0.5 font-mono text-[11px] text-[#4b5548]">

@@ -1,9 +1,9 @@
 import { test, expect } from '@playwright/test';
-import { API_BASE, authHeaders, loginUser } from '../helpers/api';
+import { API_BASE, DEMO_PASSWORD, authHeaders, loginUser } from '../helpers/api';
 
 test.describe('End-to-End Trade Workflow: RFQ -> Quotation -> Messaging -> Order -> Shipment', () => {
   test('agriculture-only enforcement rejects non-ag goods & HS codes with 422', async ({ request }) => {
-    const buyer = await loginUser(request, 'buyer.demo@agroverse.example', 'DemoPass#2026!');
+    const buyer = await loginUser(request, 'buyer.demo@agroverse.example', DEMO_PASSWORD);
 
     const badCategoryRes = await request.post(`${API_BASE}/rfqs`, {
       headers: authHeaders(buyer.access_token),
@@ -33,8 +33,8 @@ test.describe('End-to-End Trade Workflow: RFQ -> Quotation -> Messaging -> Order
   });
 
   test('full lifecycle: buyer RFQ -> supplier quote -> inquiry message -> order -> shipment disclaimer', async ({ request }) => {
-    const buyer = await loginUser(request, 'buyer.demo@agroverse.example', 'DemoPass#2026!');
-    const supplier = await loginUser(request, 'supplier.demo@agroverse.example', 'DemoPass#2026!');
+    const buyer = await loginUser(request, 'buyer.demo@agroverse.example', DEMO_PASSWORD);
+    const supplier = await loginUser(request, 'supplier.demo@agroverse.example', DEMO_PASSWORD);
 
     // 1. Buyer creates valid rice RFQ
     const rfqRes = await request.post(`${API_BASE}/rfqs`, {

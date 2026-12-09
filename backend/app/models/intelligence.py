@@ -86,7 +86,11 @@ class TradeObservation(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    # Durable provenance fields.  These deliberately live beside the observation
+    # rather than only in raw_payload so scheduled imports can be audited/queryable.
+    source_id: Mapped[str] = mapped_column(String(40), nullable=False, index=True, default="unknown")
     source_name: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    dataset_id: Mapped[str] = mapped_column(String(180), nullable=False, index=True, default="unknown")
     observation_type: Mapped[str] = mapped_column(String(40), nullable=False, default="aggregate_trade_flow")
     commodity_name: Mapped[str] = mapped_column(String(200), nullable=False)
     category_slug: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
@@ -95,10 +99,15 @@ class TradeObservation(Base):
     partner_country: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
     trade_value_usd: Mapped[Optional[Decimal]] = mapped_column(Numeric(16, 2), nullable=True)
     quantity_mt: Mapped[Optional[Decimal]] = mapped_column(Numeric(16, 3), nullable=True)
+    quantity_unit: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     period_label: Mapped[str] = mapped_column(String(40), nullable=False)
+    trade_flow: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     license_terms: Mapped[str] = mapped_column(String(255), nullable=False)
+    license_name: Mapped[Optional[str]] = mapped_column(String(180), nullable=True)
     provenance_url: Mapped[str] = mapped_column(String(300), nullable=False)
     is_public_aggregate: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    is_demo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     organization_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True
     )

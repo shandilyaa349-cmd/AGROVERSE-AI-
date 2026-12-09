@@ -9,6 +9,7 @@ import { useAuth } from "@/lib/auth";
 import type { ProductOut } from "@/lib/types";
 import { DemoBadge, StatusPill, VerificationBadge } from "@/components/StatusBadges";
 import { ErrorBanner, LoadingSkeleton } from "@/components/StateFeedback";
+import { MarketplaceListingBadge, TrustBoundaryNotice } from "@/components/TrustBoundaryNotice";
 
 import { CommodityImage } from "@/components/CommodityImage";
 
@@ -140,8 +141,9 @@ export default function ProductDetailPage() {
               HS {product.hs_code}
             </span>
             <DemoBadge isDemo={product.is_demo} />
+            <MarketplaceListingBadge />
             {product.supplier_verification_status && (
-              <VerificationBadge status={product.supplier_verification_status} />
+              <VerificationBadge status={product.supplier_verification_status} scope="Supplier" />
             )}
           </div>
 
@@ -154,6 +156,14 @@ export default function ProductDetailPage() {
           <p className="mt-3 text-sm leading-relaxed text-slate-300">
             {product.description || "Bulk agricultural commodity specification."}
           </p>
+
+          <div className="mt-4">
+            <TrustBoundaryNotice title="Listing disclosure">
+              This is a marketplace listing. Availability, price, quantity, certifications, and shipping ability are
+              supplier-declared until confirmed through evidence, a quote, and an agreed order. Government trade
+              statistics describe market activity; they do not verify this product.
+            </TrustBoundaryNotice>
+          </div>
 
           <dl className="mt-6 grid grid-cols-2 gap-4 rounded-xl bg-[#0a0f1e]/70 p-4 text-sm sm:grid-cols-3">
             <div>

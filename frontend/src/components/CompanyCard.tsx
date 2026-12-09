@@ -24,7 +24,7 @@ export function CompanyCard({
             />
             <DemoBadge isDemo={company.is_demo} />
           </div>
-          <VerificationBadge status={company.verification_status} />
+          <VerificationBadge status={company.verification_status} scope="Company" />
         </div>
 
         <div className="mt-4 flex items-center gap-3">

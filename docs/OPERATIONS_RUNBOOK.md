@@ -8,7 +8,7 @@
 | Environment | Frontend URL | Backend API URL | PostgreSQL | Object Storage | AI Provider |
 |---|---|---|---|---|---|
 | Local Dev (Verified Host) | `http://127.0.0.1:3001` | `http://127.0.0.1:8001/api/v1` | Local PG 16 (`127.0.0.1:5439`, data: `d:\AGO AI\.local-pgdata`) | `./backend/storage_data` | Deterministic fallback (or local Ollama) |
-| Docker Compose (Standard) | `http://localhost:3000` | `http://localhost:8000/api/v1` | `postgres:16-alpine` service (`5439:5432`) | `agroverse_storage` volume | Configured via `.env` |
+| Docker Compose (Standard) | `http://localhost:3000` | `http://localhost:8000/api/v1` | `postgres:16-alpine` service (`5432:5432`) | `agroverse_storage` volume | Configured via `.env` |
 | Public Production | Unprovisioned (`BLOCKED`) | Unprovisioned (`BLOCKED`) | Managed PostgreSQL (TBD) | Private S3 / R2 (TBD) | Configured via secrets |
 
 > Note: On the verification workstation, host ports `3000` and `8000` were occupied by an unrelated process (`D:\AGG\`), so local live verification ran on `:3001` and `:8001`.
@@ -40,8 +40,8 @@
 ## 3. Backup & Restore Procedures (`scripts/backup_restore.ps1`)
 
 - **Database backups:** Logical dump (`pg_dump -Fc`) stored outside the Git repository (`d:\AGO AI\.local-backups\`).
-- **Object storage backups:** Independent copy + SHA-256 manifest of `backend/storage_data` (private verification evidence & email inbox are NOT inside PostgreSQL dumps).
-- **Secrets/Config:** Managed outside Git in `.env` or deployment secret manager.
+- **Object storage backups:** Development uses an independent copy + SHA-256 manifest of `backend/storage_data` (private verification evidence & email inbox are NOT inside PostgreSQL dumps). Production S3/R2/MinIO buckets require provider versioning, lifecycle/retention, and an independent backup policy; never rely on the app server filesystem.
+- **Secrets/Config:** Managed outside Git in `.env` or deployment secret manager. For public production, set `APP_ENV=production`, provide `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, and confirm `/api/v1/security/posture` reports `turnstile_mode=live`, `turnstile_enforce=true`, and `turnstile_fail_closed=true`.
 - **RPO / RTO Targets:**
   - **RPO:** 24 hours (daily scheduled backup + mandatory pre-migration snapshot).
   - **RTO:** 60 minutes (isolated PG restore + object directory restore + app restart + `/ready` check).
@@ -60,7 +60,10 @@
 
 ## 4. Health, Monitoring & Incident Response
 
-- **Endpoints:** `GET /health` (`{"status":"ok","service":"AGROVERSE AI"}`) and `GET /ready` (`{"status":"ready","database":"connected"}`).
+- **Endpoints:** `GET /health` (`{"status":"ok","service":"AGROVERSE AI"}`) is process health only. `GET /ready` (`{"status":"ready","database":"connected"}`) verifies PostgreSQL connectivity and confirms the runtime role is a non-superuser with `NOBYPASSRLS`; it returns `503` when either dependency check fails.
+- **Local startup:** Run `scripts\start_local.ps1` from the repository root. It starts PostgreSQL on `5439`, waits for `pg_isready`, applies migrations, and then starts FastAPI on `8001`.
+- **Docker startup:** `docker compose up --build` waits for the PostgreSQL healthcheck before starting the backend. The backend container is considered healthy only when `/ready` succeeds, so the frontend does not start against an unavailable database.
+- **Runtime role:** Docker runs `backend/scripts/ensure_runtime_role.py` before migrations. It creates or hardens the configured application role as `NOSUPERUSER NOBYPASSRLS`, then grants only database/schema access needed by the application.
 - **Structured Logs:** JSON format with `X-Request-ID`, `duration_ms`, and automatic redaction of JWTs, DB passwords, provider keys, and PII.
 - **Incident Triage:**
   1. Correlate errors via `X-Request-ID` in structured backend logs.

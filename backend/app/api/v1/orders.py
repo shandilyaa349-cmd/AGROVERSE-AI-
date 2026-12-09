@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import set_rls_context
 from app.core.security import AuthContext, get_current_auth, get_rls_db
+from app.core.trade_execution import TRADE_EXECUTION_INTEGRATIONS
 from app.models import RFQ, OrderRecord, Quote, ShipmentDocumentStatus
 from app.schemas.trade import (
     OrderCreateFromQuote,
@@ -19,11 +20,20 @@ from app.schemas.trade import (
     OrderStatusPatch,
     ShipmentStatusCreate,
     ShipmentStatusOut,
+    TradeExecutionIntegrationOut,
 )
 from app.services.audit import record_audit_log
 from app.services.notifications import notify_organization
 
 router = APIRouter(prefix="/orders", tags=["orders"])
+
+
+@router.get("/integrations", response_model=list[TradeExecutionIntegrationOut])
+def list_trade_execution_integrations(
+    _auth: AuthContext = Depends(get_current_auth),
+) -> list[TradeExecutionIntegrationOut]:
+    """Return capability readiness without exposing any execution action."""
+    return [TradeExecutionIntegrationOut.model_validate(item) for item in TRADE_EXECUTION_INTEGRATIONS]
 
 
 def _get_party_order(db: Session, order_id: uuid.UUID, auth: AuthContext) -> OrderRecord:

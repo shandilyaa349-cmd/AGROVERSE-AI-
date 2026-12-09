@@ -109,6 +109,13 @@ export interface ProductOut {
   is_demo: boolean;
   supplier_name?: string | null;
   supplier_verification_status?: string | null;
+  disclosure?: {
+    listing_type: "marketplace_listing" | string;
+    availability_basis: string;
+    price_basis: string;
+    government_record_status: string;
+    claims_note: string;
+  };
   created_at?: string;
 }
 
@@ -206,6 +213,16 @@ export interface OrderOut {
   is_demo?: boolean;
   shipment_statuses?: ShipmentStatusOut[];
   created_at?: string;
+}
+
+export interface TradeExecutionIntegrationOut {
+  key: string;
+  name: string;
+  status: "not_connected" | string;
+  enabled: boolean;
+  legal_review_required: boolean;
+  provider_review_required: boolean;
+  description: string;
 }
 
 export interface VerificationEvidenceOut {

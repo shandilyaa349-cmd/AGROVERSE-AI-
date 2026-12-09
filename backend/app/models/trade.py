@@ -206,7 +206,7 @@ class OrderRecord(Base):
     payment_terms_note: Mapped[str] = mapped_column(
         Text,
         nullable=False,
-        default="Offline bank-to-bank settlement (no live escrow/payment processing on platform)",
+        default="Offline bank-to-bank settlement (no live payment, escrow, or trade-finance execution on platform)",
     )
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="agreed", index=True)
     is_live_payment_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

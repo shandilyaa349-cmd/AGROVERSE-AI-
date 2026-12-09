@@ -1,6 +1,6 @@
 # AGROVERSE AI — V2.5 ASK & Extensible Integrations Architecture Contract
 
-**Version:** 2.5 Extension Contract | **Date:** 2026-12-08 | **Owner:** Role 1 (Research & Product)  
+**Version:** 2.5 Extension Contract | **Date:** 2026-12-09 | **Owner:** Role 1 (Research & Product)
 **Consumers:** `@backend`, `@trade-ai`, `@frontend`, `@security`, `@qa`  
 **Superseding Baseline:** `AGROVERSE_AI_FINAL_FREEZE_REPORT_V2_5_EXTENSIBLE_ASK.md` (Sections 0, 0A, 5, 6, 7)
 
@@ -9,7 +9,7 @@
 ## 1. Non-Negotiable Principles & Compatibility Rules
 
 1. **Strict UI/UX Freeze (Section 0):**
-   - Existing marketplace routes, theme tokens (`#0a0f1e`, `#141d2e`, `#00d084`, `#f59e0b`), navigation, and component geometry are frozen.
+   - Existing marketplace routes, warm light theme tokens (`#f7f6f1`, `#fffefa`, `#254b35`, `#c18328`), navigation, and component geometry are frozen.
    - ASK lives on **one persistent route: `/ask`** inside the existing website shell (plus one existing-style nav link if absent), with tabs/drawers for History, Schema, Sources, Monitors, Datasets, Vault, Browser Profiles, and Integrations/Plugins.
 2. **Local-First Zero-Key Default (Section 0A & 6):**
    - Core marketplace and ASK local tools (`Search`, `Fetch`, `Browser`, `Agent`, `Monitor`, `Research`, `Datasets`) MUST operate with **zero external API keys**.

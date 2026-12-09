@@ -1,9 +1,9 @@
 import { test, expect } from '@playwright/test';
-import { API_BASE, authHeaders, loginUser } from '../helpers/api';
+import { API_BASE, DEMO_PASSWORD, authHeaders, loginUser } from '../helpers/api';
 
 test.describe('Trade Intelligence, Zero-Key AI Fallback & Outreach Approval Gate', () => {
   test('zero-key deterministic matching, research job, and manual outreach approval gate', async ({ request }) => {
-    const supplier = await loginUser(request, 'spices.demo@agroverse.example', 'DemoPass#2026!');
+    const supplier = await loginUser(request, 'spices.demo@agroverse.example', DEMO_PASSWORD);
 
     // Authorized sources list distinguishes aggregate stats vs contacts
     const srcRes = await request.get(`${API_BASE}/trade-ai/sources`, {

@@ -11,6 +11,7 @@ import type { PaginatedResponse, RFQOut } from "@/lib/types";
 import { DemoBadge, StatusPill } from "@/components/StatusBadges";
 import { EmptyState, ErrorBanner, LoadingSkeleton } from "@/components/StateFeedback";
 import { TurnstileField } from "@/components/TurnstileField";
+import { TrustBoundaryNotice } from "@/components/TrustBoundaryNotice";
 
 export default function RfqsPage() {
   const { isAuthenticated, role } = useAuth();
@@ -148,6 +149,13 @@ export default function RfqsPage() {
             <Plus className="h-4 w-4" /> New Agricultural RFQ
           </button>
         )}
+      </div>
+
+      <div className="mt-4">
+        <TrustBoundaryNotice title="An RFQ is buyer demand, not an order">
+          An RFQ records a buyer request. A supplier quote is still a proposal; only an accepted quote creates an
+          agreed order record. Neither proves that a buyer or supplier can complete the trade.
+        </TrustBoundaryNotice>
       </div>
 
       {showForm && (

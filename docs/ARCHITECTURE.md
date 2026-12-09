@@ -1,6 +1,6 @@
 # AGROVERSE AI — Architecture, Data Model, RBAC & REST API Contract
 
-**Version:** 1.0 Baseline Contract | **Date:** 2026-12-08 | **Owner:** Role 1 (Research & Product)  
+**Version:** 1.0 Baseline Contract | **Date:** 2026-12-09 | **Owner:** Role 1 (Research & Product)
 **Consumers:** `@backend`, `@trade-ai`, `@frontend`, `@security`, `@qa`
 
 ---
@@ -12,8 +12,8 @@ AGROVERSE AI is an independent, international **agriculture-only B2B bulk trade 
 ```
 +-------------------------------------------------------------------+
 | Frontend Web / Installable PWA (Next.js + TypeScript)             |
-| Origin: http://localhost:3000                                     |
-| Palette: #0a0f1e bg | #141d2e panels | #00d084 primary | #f59e0b  |
+| Origin: http://127.0.0.1:3001                                   |
+| Palette: #f7f6f1 canvas | #fffefa paper | #254b35 primary | #c18328 accent |
 | - Public Catalog, Buyer/Supplier Finders, Product Search, CSV     |
 | - Auth, RFQ/Quotes/Messaging, Order & Shipment Milestones         |
 | - Dashboards, Trade Intelligence, Verification Upload, Moderation |
@@ -23,7 +23,7 @@ AGROVERSE AI is an independent, international **agriculture-only B2B bulk trade 
                                   v
 +-------------------------------------------------------------------+
 | Trusted Backend API (FastAPI + Python 3.12)                       |
-| Base URL: http://localhost:8000/api/v1                            |
+| Base URL: http://127.0.0.1:8001/api/v1                           |
 | +-------------------+  +-------------------+  +-----------------+ |
 | | Core Marketplace  |  | @trade-ai Module  |  | @security Module| |
 | | Auth, Catalog,    |  | /api/v1/trade-ai/ |  | Rate Limit, RLS | |
@@ -46,6 +46,7 @@ AGROVERSE AI is an independent, international **agriculture-only B2B bulk trade 
 ### Non-Goals & Explicit Scope Disclaimers (Must Be Surfaced in UI & API)
 - **No live payments or escrow:** Order records (`orders`) track agreed trade terms only; payment/escrow is explicitly marked `not_implemented`.
 - **No live customs/freight APIs:** Shipment/document records (`shipment_statuses`) track manual milestone updates and uploaded trade documents only.
+- **Trade execution integrations are disabled:** Payment, escrow/trade finance, freight booking, customs/document filing, cargo insurance, and carrier tracking are exposed only as read-only readiness descriptors at `GET /api/v1/orders/integrations` until provider onboarding and legal review are complete.
 - **No automated outbound calls or unsolicited mass emails:** Outreach drafts require explicit per-draft human approval (`approved_by`, `approved_at`) before any manual export or approved single send.
 - **Demo data isolation:** Demo records MUST carry `is_demo = true`, display a visible `DEMO` badge in UI/API, and be filterable/isolatable from production/staging records.
 

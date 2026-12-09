@@ -14,33 +14,34 @@ export function DemoBadge({ isDemo }: { isDemo?: boolean }) {
   );
 }
 
-export function VerificationBadge({ status }: { status?: string }) {
+export function VerificationBadge({ status, scope }: { status?: string; scope?: string }) {
+  const prefix = scope ? `${scope} ` : "";
   switch (status) {
     case "verified":
       return (
         <span className="inline-flex items-center gap-1 border border-[#8fbd77]/40 bg-[#8fbd77]/10 px-2 py-0.5 text-xs font-medium text-[#a9cf91]">
           <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-          Verified
+          {prefix}Verified
         </span>
       );
     case "pending":
       return (
         <span className="inline-flex items-center gap-1 border border-[#d6a84f]/40 bg-[#d6a84f]/10 px-2 py-0.5 text-xs font-medium text-[#d6a84f]">
           <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-          Pending Review
+          {prefix}Pending Review
         </span>
       );
     case "rejected":
       return (
         <span className="inline-flex items-center gap-1 border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 text-xs font-medium text-rose-300">
           <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
-          Rejected
+          {prefix}Rejected
         </span>
       );
     default:
       return (
         <span className="inline-flex items-center gap-1 border border-[#3a4439] bg-[#202620] px-2 py-0.5 text-xs font-medium text-slate-300">
-          Unverified
+          {prefix}Unverified
         </span>
       );
   }

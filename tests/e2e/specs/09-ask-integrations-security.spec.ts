@@ -1,10 +1,10 @@
 import { test, expect } from '@playwright/test';
-import { API_BASE, BACKEND_URL, authHeaders, loginUser } from '../helpers/api';
+import { API_BASE, BACKEND_URL, DEMO_PASSWORD, authHeaders, loginUser } from '../helpers/api';
 
 test.describe('V2.5 ASK Security, SSRF, Tenant Isolation & Section 7 Integrations', () => {
   test('blocks SSRF targets on browser/fetch & isolates ASK resources across tenants', async ({ request }) => {
-    const buyer = await loginUser(request, 'buyer.demo@agroverse.example', 'DemoPass#2026!');
-    const supplier = await loginUser(request, 'supplier.demo@agroverse.example', 'DemoPass#2026!');
+    const buyer = await loginUser(request, 'buyer.demo@agroverse.example', DEMO_PASSWORD);
+    const supplier = await loginUser(request, 'supplier.demo@agroverse.example', DEMO_PASSWORD);
     const buyerHeaders = authHeaders(buyer.access_token);
     const supplierHeaders = authHeaders(supplier.access_token);
 
@@ -62,7 +62,7 @@ test.describe('V2.5 ASK Security, SSRF, Tenant Isolation & Section 7 Integration
   });
 
   test('Section 7 integrations catalog lists items disabled/not_configured by default with zero fake connected states', async ({ request }) => {
-    const admin = await loginUser(request, 'admin.demo@agroverse.example', 'DemoPass#2026!');
+    const admin = await loginUser(request, 'admin.demo@agroverse.example', DEMO_PASSWORD);
     const headers = authHeaders(admin.access_token);
 
     const catRes = await request.get(`${API_BASE}/integrations/catalog`, { headers });

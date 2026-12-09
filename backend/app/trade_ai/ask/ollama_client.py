@@ -9,9 +9,13 @@ Empirical host benchmark (2026-12-08, 7.82 GB RAM host):
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+import threading
+import time
+from collections import OrderedDict
 from typing import Any
 
 import httpx
@@ -21,6 +25,13 @@ from .schemas import ASKDepth, ASKMode
 
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_ASK_OLLAMA_MODEL = "llama3.2:3b"
+DEFAULT_OLLAMA_TIMEOUT_SECONDS = 12.0
+DEFAULT_SYNTHESIS_TIMEOUT_SECONDS = 8.0
+SYNTHESIS_CACHE_TTL_SECONDS = 300.0
+SYNTHESIS_CACHE_MAX_ENTRIES = 64
+
+_SYNTHESIS_CACHE: OrderedDict[str, tuple[float, str, str, int]] = OrderedDict()
+_SYNTHESIS_CACHE_LOCK = threading.Lock()
 
 # Multilingual agricultural intent keywords (English, Hindi Devanagari, Hinglish).
 BUYER_INTENT_HINTS = (
@@ -257,11 +268,13 @@ class OllamaChatClient:
         *,
         base_url: str | None = None,
         default_model: str | None = None,
-        timeout_seconds: float = 45.0,
+        timeout_seconds: float = DEFAULT_OLLAMA_TIMEOUT_SECONDS,
+        synthesis_timeout_seconds: float = DEFAULT_SYNTHESIS_TIMEOUT_SECONDS,
     ) -> None:
         self.base_url = (base_url or os.getenv("OLLAMA_BASE_URL", DEFAULT_OLLAMA_URL)).rstrip("/")
         self.default_model = default_model or os.getenv("OLLAMA_MODEL", DEFAULT_ASK_OLLAMA_MODEL)
-        self.timeout_seconds = timeout_seconds
+        self.timeout_seconds = max(1.0, min(float(timeout_seconds), 30.0))
+        self.synthesis_timeout_seconds = max(1.0, min(float(synthesis_timeout_seconds), 15.0))
 
     def is_disabled(self) -> bool:
         return os.getenv("AGROVERSE_DISABLE_OLLAMA", "").strip().lower() in {"1", "true", "yes"}
@@ -340,6 +353,17 @@ class OllamaChatClient:
         resolved = self.resolve_model(model)
         if not resolved:
             raise RuntimeError("No local Ollama model available")
+        cache_key = hashlib.sha256(
+            f"{resolved}\0{goal.strip()}\0{evidence_context.strip()}\0{max_tokens}".encode("utf-8")
+        ).hexdigest()
+        now = time.monotonic()
+        with _SYNTHESIS_CACHE_LOCK:
+            cached = _SYNTHESIS_CACHE.get(cache_key)
+            if cached and cached[0] > now:
+                _SYNTHESIS_CACHE.move_to_end(cache_key)
+                return cached[1], cached[2], 0
+            if cached:
+                _SYNTHESIS_CACHE.pop(cache_key, None)
         payload: dict[str, Any] = {
             "model": resolved,
             "messages": [
@@ -362,13 +386,27 @@ class OllamaChatClient:
         }
         if resolved.startswith(("qwen3", "glm")):
             payload["think"] = False
-        resp = httpx.post(f"{self.base_url}/api/chat", json=payload, timeout=self.timeout_seconds)
+        resp = httpx.post(
+            f"{self.base_url}/api/chat",
+            json=payload,
+            timeout=self.synthesis_timeout_seconds,
+        )
         resp.raise_for_status()
         data = resp.json()
         text = str(data.get("message", {}).get("content", "")).strip()
         tokens = int(data.get("eval_count", 0)) + int(data.get("prompt_eval_count", 0))
         if not text:
             raise ValueError("Empty synthesis response from Ollama")
+        with _SYNTHESIS_CACHE_LOCK:
+            _SYNTHESIS_CACHE[cache_key] = (
+                time.monotonic() + SYNTHESIS_CACHE_TTL_SECONDS,
+                text,
+                resolved,
+                tokens,
+            )
+            _SYNTHESIS_CACHE.move_to_end(cache_key)
+            while len(_SYNTHESIS_CACHE) > SYNTHESIS_CACHE_MAX_ENTRIES:
+                _SYNTHESIS_CACHE.popitem(last=False)
         return text, resolved, tokens
 
     def chat_structured_json(

@@ -31,7 +31,9 @@ def _env_float(name: str, default: float) -> float:
 class SecuritySettings:
     """Central configuration for rate limits, Turnstile, quotas, uploads, and logging."""
 
-    environment: str = field(default_factory=lambda: os.getenv("ENVIRONMENT", "development"))
+    environment: str = field(
+        default_factory=lambda: os.getenv("APP_ENV", os.getenv("ENVIRONMENT", "development"))
+    )
     log_level: str = field(default_factory=lambda: os.getenv("LOG_LEVEL", "INFO"))
     redact_pii_in_logs: bool = field(default_factory=lambda: _env_bool("SECURITY_REDACT_PII", True))
 
@@ -44,9 +46,16 @@ class SecuritySettings:
         default_factory=lambda: _env_int("MAX_CONCURRENT_AI_JOBS_PER_TENANT", 3)
     )
 
-    # Cloudflare Turnstile (local test mode active when secret key is empty or 'test-mode')
+    # Cloudflare Turnstile. Production defaults to live verification; local
+    # development remains deterministic and offline.
     turnstile_mode: str = field(
-        default_factory=lambda: os.getenv("TURNSTILE_MODE", "local_test")
+        default_factory=lambda: os.getenv(
+            "TURNSTILE_MODE",
+            "live"
+            if os.getenv("APP_ENV", os.getenv("ENVIRONMENT", "development")).strip().lower()
+            == "production"
+            else "local_test",
+        )
     )  # "local_test", "live", "off"
     turnstile_secret_key: str = field(
         default_factory=lambda: os.getenv("TURNSTILE_SECRET_KEY", "")
@@ -61,8 +70,12 @@ class SecuritySettings:
         default_factory=lambda: _env_float("TURNSTILE_TIMEOUT_SECONDS", 5.0)
     )
     turnstile_fail_closed: bool = field(
-        default_factory=lambda: _env_bool("TURNSTILE_FAIL_CLOSED", True)
+        default_factory=lambda: True
+        if os.getenv("APP_ENV", os.getenv("ENVIRONMENT", "development")).strip().lower()
+        == "production"
+        else _env_bool("TURNSTILE_FAIL_CLOSED", True)
     )
+    turnstile_enforce: bool = field(default_factory=lambda: _env_bool("TURNSTILE_ENFORCE", False))
 
     # Per-tenant hard quotas & soft alert thresholds
     default_daily_api_requests_cap: int = field(
@@ -95,4 +108,23 @@ class SecuritySettings:
     @classmethod
     def from_env(cls) -> "SecuritySettings":
         """Build a fresh SecuritySettings instance from current environment variables."""
-        return cls()
+        settings = cls()
+        # Settings also reads the repository .env file. Mirror the shared
+        # application values so security cannot accidentally use a different
+        # environment or Turnstile secret than the API routes.
+        try:
+            from app.core.config import get_settings
+
+            app_settings = get_settings()
+            settings.environment = app_settings.APP_ENV
+            settings.turnstile_secret_key = app_settings.TURNSTILE_SECRET_KEY
+            settings.turnstile_enforce = app_settings.TURNSTILE_ENFORCE
+            if settings.environment.strip().lower() == "production":
+                # Never allow local_test/off to weaken a public deployment.
+                settings.turnstile_mode = "live"
+                settings.turnstile_fail_closed = True
+                settings.turnstile_enforce = True
+        except Exception:
+            # Keep the standalone security package usable in isolated tests.
+            pass
+        return settings

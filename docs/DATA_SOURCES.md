@@ -45,6 +45,25 @@ AGROVERSE AI enforces a **hard separation** across three distinct intelligence l
 | `EU_VIES` | `https://ec.europa.eu/taxation_customs/vies/` | `HTTP 200 OK` | **Registry (EU VAT):** VAT number validity, member state, trader name/address (varies by state) | Free official EU Commission SOAP/REST check (no key required) | EU Commission VIES terms; validation only, not commercial directory harvesting | Strict per-member-state concurrency caps (`MS_MAX_CONCURRENT_REQ` / `MS_UNAVAILABLE`) | **`live_public_check` (with backoff & manual fallback).** |
 | `OPT_IN_DIR` | Tenant-supplied / official company contact pages | N/A | **Opt-In Business Contacts:** Business inquiry email, phone, website, HS focus | Explicit tenant consent / provenance URL | DPDP Act 2023, GDPR, CAN-SPAM / PECR; explicit opt-out suppression | Subject to `org_quotas` & human approval gates | **`manual_import` + `fetch_public`.** No guessed emails; manual approval required before send. |
 
+### C. Problem 5 implementation status
+
+The application now has a single durable aggregate-flow ingestion path. The adapter result is not considered durable until `persist_aggregate_flows` upserts it into `trade_observations`. The database migration adds explicit `source_id`, `dataset_id`, `retrieved_at`, `quantity_unit`, `trade_flow`, `license_name`, and `is_demo` fields; existing fixture rows are backfilled as `unknown`/demo-safe values by migration defaults.
+
+Live access remains source-specific and honest:
+
+- **UN Comtrade:** opt-in public preview without a key, or full API with `UN_COMTRADE_SUBSCRIPTION_KEY`; country inputs are normalized to current UN Comtrade reporter/partner codes (India `IN` -> `699`, while `356` is historical).
+- **FAOSTAT:** opt-in production API adapter using `https://faostatservices.fao.org/api/v1/en` and the `TM` trade domain. Bulk ZIP remains the preferred large historical backfill because it is more reliable than request-time pulls.
+- **APEDA:** AgriExchange reports are public, but no documented open REST JSON endpoint is assumed. Configure only an approved operator endpoint with `APEDA_API_BASE_URL`, `APEDA_API_PATH`, and `APEDA_API_KEY`; otherwise use report export/manual import with provenance.
+- **DGFT:** TradeStat/API Setu access is onboarding/permission based. Configure only an approved operator endpoint with `DGFT_API_BASE_URL`, `DGFT_API_PATH`, and `DGFT_API_KEY`; otherwise the adapter remains restricted/manual.
+
+Scheduled target:
+
+```text
+python -m scripts.sync_trade_data --source all --hs-code 100630 --reporter IN --partner AE --year 2025
+```
+
+The target reads server-side environment variables, rate-limits each adapter, persists only aggregate flows, and never writes contacts. It does not claim that a provider is live when credentials or approval are missing.
+
 ---
 
 ## 3. Clean-Room Reference Observations (Alibaba, TinyFish, Ollama, SearXNG, MCP)

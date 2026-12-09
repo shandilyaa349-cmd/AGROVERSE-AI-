@@ -26,7 +26,7 @@ AGROVERSE AI handles multi-tenant agricultural B2B trade workflows (RFQs, quotat
   - Presenting a previously rotated/revoked refresh token triggers **token family invalidation** and returns HTTP `401`.
 - **Password Hashing:** Argon2 (`argon2-cffi`) with per-user salts; plaintext passwords are never logged or returned.
 - **Account Recovery:** `POST /api/v1/auth/recovery/request` returns a constant `202` response regardless of account existence (anti-enumeration). Recovery tokens are stored as `SHA-256` digests in `recovery_tokens` with short TTL and single-use `used_at` enforcement.
-- **Phone / SMS Verification Note:** SMS/OTP verification is **not** assumed free or unlimited and is omitted from the initial baseline; email-based recovery uses the abstracted transactional email adapter (`local_inbox` locally, optional Resend when configured).
+- **Phone / SMS Verification Note:** SMS/OTP verification is **not** assumed free or unlimited and is omitted from the initial baseline; email-based recovery uses the abstracted transactional email adapter (`local_inbox` locally, Resend only after production readiness checks pass).
 
 ---
 
@@ -64,6 +64,7 @@ Implemented in `backend/app/security/`:
   - Supports `local_test` (deterministic verification for CI/offline tests), `live` (POST `https://challenges.cloudflare.com/turnstile/v0/siteverify`), and `off`.
   - Enforces **single-use replay protection** (`SHA-256` token digest cache with TTL matching Cloudflare's 5-minute single-use window).
   - Fails closed (`503 verifier_outage`) by default when `turnstile_fail_closed=True` and never executes retry storms on outage.
+  - Production (`APP_ENV=production`) automatically selects live verification, requires both `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, and rejects missing configuration with `503`; local test mode is never used as a production fallback.
   - Turnstile does **not** replace server-side authentication, RBAC, or quota checks.
 
 ---
@@ -108,8 +109,9 @@ Implemented in `backend/app/security/sanitization.py` and backend storage servic
 
 ### Subprocessors & Data Flows
 - **Primary Database:** PostgreSQL 16 (local isolated instance in dev; Supabase/managed PostgreSQL if hosted).
-- **Private Object Storage:** Local quarantined filesystem (`./storage_data`) or Cloudflare R2 (when configured).
-- **Transactional Email:** Local test inbox (`./storage_data/email_inbox`) by default; optional Resend API when configured.
+- **Private Object Storage:** Local quarantined filesystem (`./storage_data`) only in development; production requires a private S3-compatible bucket (Cloudflare R2, AWS S3, or MinIO) with short-lived presigned download redirects. See `docs/OBJECT_STORAGE.md`.
+- **Transactional Email:** Local test inbox (`./storage_data/email_inbox`) in development; production requires Resend (or a future approved adapter), a real verified sender domain, webhook secret, unsubscribe URL, and suppression handling. See `docs/TRANSACTIONAL_EMAIL.md`.
+- **Demo Accounts:** Demo fixtures and credentials are local/staging-only. Production skips demo seeding, rejects reserved demo identities, and denies existing demo sessions. See `docs/DEMO_DATA.md`.
 - **Bot Protection:** Local deterministic mode by default; optional Cloudflare Turnstile `siteverify`.
 - **Optional AI:** Local Ollama (`127.0.0.1:11434`) or deterministic zero-key fallback; optional OpenAI-compatible provider only when explicitly configured by operator.
 

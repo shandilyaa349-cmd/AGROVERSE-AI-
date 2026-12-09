@@ -1007,6 +1007,8 @@ def get_ask_providers_status(
         pw_status = "not_installed"
 
     return {
+        "active_provider": "deterministic",
+        "ollama_available": ollama_available,
         "ollama": {
             "available": ollama_available,
             "active_model": active_model,

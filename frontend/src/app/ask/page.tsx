@@ -407,6 +407,20 @@ function AskWorkspaceInner() {
         </div>
       )}
       {error ? <div className="mb-4"><ErrorBanner error={error} /></div> : null}
+      {providerStatus && (
+        <div
+          role="status"
+          className={`mb-4 rounded-lg border px-4 py-2 text-xs font-medium ${
+            providerStatus.ollama?.available
+              ? "border-[#b7cbb3] bg-[#dce9d8] text-[#254b35]"
+              : "border-[#e4c98d] bg-[#fff7df] text-[#76551c]"
+          }`}
+        >
+          {providerStatus.ollama?.available
+            ? `Fast deterministic mode is ready. Ollama ${providerStatus.ollama?.active_model || "local model"} is available for explicit AI runs.`
+            : "AI unavailable — using the fast deterministic fallback. Results remain evidence-backed; natural-language synthesis is skipped until Ollama is available."}
+        </div>
+      )}
 
       <AskDrawers
         openDrawer={openDrawer}

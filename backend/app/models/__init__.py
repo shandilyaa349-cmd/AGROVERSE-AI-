@@ -26,6 +26,7 @@ from app.models.ask import (
 from app.models.compliance import (
     AuditLog,
     DataRequest,
+    EmailSuppression,
     Notification,
     OrgQuota,
     StoredFile,
@@ -74,6 +75,7 @@ __all__ = [
     "CompanyMatch",
     "ContactObservation",
     "DataRequest",
+    "EmailSuppression",
     "DatasetDefinition",
     "DatasetRow",
     "DiscoveredCompany",

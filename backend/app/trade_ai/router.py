@@ -81,6 +81,7 @@ class TradeAIDependencies:
     candidate_provider: Callable[[], list[MatchCandidate]] = list
     auth_dependency: Callable[..., TradeAIContext] = default_auth_dependency
     quota_check: Callable[[TradeAIContext, str], None] | None = None
+    observation_persister: Callable[[list[AggregateTradeFlow]], int] | None = None
 
     def __post_init__(self) -> None:
         if self.outreach_service is None:
@@ -142,12 +143,15 @@ def create_trade_ai_router(
         payload: ManualFlowImportRequest,
         _ctx: AdminCtx,
     ) -> AdapterFetchResult:
-        return container.registry.import_flows(
+        result = container.registry.import_flows(
             payload.source_id,
             payload.records,
             dataset_id=payload.dataset_id,
             is_demo=payload.is_demo,
         )
+        if result.flows and container.observation_persister is not None:
+            result.persisted_count = container.observation_persister(result.flows)
+        return result
 
     @router.post("/adapters/fetch-live", response_model=AdapterFetchResult)
     def fetch_live_flows(
@@ -156,13 +160,16 @@ def create_trade_ai_router(
     ) -> AdapterFetchResult:
         if container.quota_check is not None:
             container.quota_check(ctx, "trade_data_live_fetch")
-        return container.registry.fetch_live_flows(
+        result = container.registry.fetch_live_flows(
             source_id=payload.source_id,
             hs_code=payload.hs_code,
             reporter_country=payload.reporter_country,
             partner_country=payload.partner_country,
             period_year=payload.period_year,
         )
+        if result.flows and container.observation_persister is not None:
+            result.persisted_count = container.observation_persister(result.flows)
+        return result
 
     @router.get("/observations", response_model=list[AggregateTradeFlow])
     @router.get("/trade-flows", response_model=list[AggregateTradeFlow])

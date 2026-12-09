@@ -271,6 +271,8 @@ export interface DatasetDefinition {
 }
 
 export interface ProviderStatusResponse {
+  active_provider?: "ollama" | "deterministic";
+  ollama_available?: boolean;
   local_only_ready?: boolean;
   ollama?: {
     available: boolean;

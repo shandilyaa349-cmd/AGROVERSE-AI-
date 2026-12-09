@@ -118,6 +118,55 @@ def test_ollama_chat_client_tool_calling_and_structured_json(monkeypatch: pytest
     assert parsed["hs_code"] == "091030"
 
 
+def test_ollama_synthesis_has_short_timeout_and_reuses_cached_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("AGROVERSE_DISABLE_OLLAMA", raising=False)
+    post_calls: list[dict] = []
+
+    def fake_get(url: str, **kwargs):
+        class Resp:
+            def raise_for_status(self) -> None:
+                return None
+
+            def json(self) -> dict:
+                return {"models": [{"name": "llama3.2:3b"}]}
+
+        return Resp()
+
+    def fake_post(url: str, json: dict, **kwargs):
+        post_calls.append(kwargs)
+
+        class Resp:
+            def raise_for_status(self) -> None:
+                return None
+
+            def json(self) -> dict:
+                return {
+                    "message": {"content": "Evidence-backed local summary."},
+                    "eval_count": 12,
+                    "prompt_eval_count": 20,
+                }
+
+        return Resp()
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    monkeypatch.setattr(httpx, "post", fake_post)
+    client = OllamaChatClient(default_model="llama3.2:3b", synthesis_timeout_seconds=4)
+
+    first = client.synthesize_answer(
+        goal="unique cache test for basmati rice buyers",
+        evidence_context="Official source: https://example.test/rice",
+    )
+    second = client.synthesize_answer(
+        goal="unique cache test for basmati rice buyers",
+        evidence_context="Official source: https://example.test/rice",
+    )
+
+    assert first[0] == second[0] == "Evidence-backed local summary."
+    assert second[2] == 0  # cache hit does not charge generated tokens again
+    assert len(post_calls) == 1
+    assert post_calls[0]["timeout"] == 4
+
+
 def test_search_provider_searxng_and_curated_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     # 1. Without SearXNG, uses curated Section 5.7 registry cleanly (zero fake leads)
     sp = SearchProvider(searxng_base_url="")

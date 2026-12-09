@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { API_BASE, FRONTEND_URL, authHeaders, loginUser, registerUser, uniqueEmail } from '../helpers/api';
+import { API_BASE, DEMO_PASSWORD, FRONTEND_URL, authHeaders, loginUser, registerUser, uniqueEmail } from '../helpers/api';
 
 test.describe('Authentication, Onboarding & Session Lifecycle', () => {
   test('register buyer, login, refresh token rotation, logout revocation & /auth/me', async ({ request, page }) => {
@@ -61,7 +61,7 @@ test.describe('Authentication, Onboarding & Session Lifecycle', () => {
     await expect(page.locator('body')).toContainText(/Local Dev Mode — no challenge required/i);
     await expect(page.locator('input[type="email"]')).toBeVisible();
     await page.fill('input[type="email"]', 'buyer.demo@agroverse.example');
-    await page.fill('input[type="password"]', 'DemoPass#2026!');
+    await page.fill('input[type="password"]', DEMO_PASSWORD);
     await page.click('button[type="submit"]');
     await page.waitForURL(/\/dashboard/, { timeout: 15_000 });
     await expect(page.locator('body')).toContainText(/Dashboard|Al-Noor|Tariq/i);

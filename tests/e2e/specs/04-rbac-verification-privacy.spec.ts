@@ -1,10 +1,10 @@
 import { test, expect } from '@playwright/test';
-import { API_BASE, authHeaders, loginUser } from '../helpers/api';
+import { API_BASE, DEMO_PASSWORD, authHeaders, loginUser } from '../helpers/api';
 
 test.describe('RBAC, Admin Approval/Denial, Verification Evidence Privacy & Tenant Isolation', () => {
   test('anonymous, buyer, and supplier are denied admin/moderation endpoints', async ({ request }) => {
-    const buyer = await loginUser(request, 'buyer.demo@agroverse.example', 'DemoPass#2026!');
-    const supplier = await loginUser(request, 'supplier.demo@agroverse.example', 'DemoPass#2026!');
+    const buyer = await loginUser(request, 'buyer.demo@agroverse.example', DEMO_PASSWORD);
+    const supplier = await loginUser(request, 'supplier.demo@agroverse.example', DEMO_PASSWORD);
 
     // Anonymous -> 401
     const anonMod = await request.get(`${API_BASE}/admin/moderation/queue`);
@@ -34,9 +34,9 @@ test.describe('RBAC, Admin Approval/Denial, Verification Evidence Privacy & Tena
   });
 
   test('verification evidence upload stays private, denies cross-tenant download, and admin can verify', async ({ request }) => {
-    const supplierA = await loginUser(request, 'supplier.demo@agroverse.example', 'DemoPass#2026!');
-    const supplierB = await loginUser(request, 'spices.demo@agroverse.example', 'DemoPass#2026!');
-    const admin = await loginUser(request, 'admin.demo@agroverse.example', 'DemoPass#2026!');
+    const supplierA = await loginUser(request, 'supplier.demo@agroverse.example', DEMO_PASSWORD);
+    const supplierB = await loginUser(request, 'spices.demo@agroverse.example', DEMO_PASSWORD);
+    const admin = await loginUser(request, 'admin.demo@agroverse.example', DEMO_PASSWORD);
 
     // Create verification record
     const verRes = await request.post(`${API_BASE}/verifications`, {

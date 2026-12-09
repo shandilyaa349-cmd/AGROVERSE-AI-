@@ -2,11 +2,11 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Truck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Truck } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { TRADE_DISCLAIMER } from "@/lib/constants";
-import type { OrderOut, PaginatedResponse } from "@/lib/types";
+import type { OrderOut, PaginatedResponse, TradeExecutionIntegrationOut } from "@/lib/types";
 import { EmptyState, ErrorBanner, LoadingSkeleton } from "@/components/StateFeedback";
 import { StatusPill } from "@/components/StatusBadges";
 
@@ -22,6 +22,7 @@ const MILESTONE_STATUSES = [
 export default function OrdersPage() {
   const { isAuthenticated } = useAuth();
   const [orders, setOrders] = useState<OrderOut[]>([]);
+  const [executionIntegrations, setExecutionIntegrations] = useState<TradeExecutionIntegrationOut[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
   const [recordTypeMap, setRecordTypeMap] = useState<Record<string, "shipment" | "document">>({});
@@ -38,6 +39,8 @@ export default function OrdersPage() {
     try {
       const res = await apiFetch<PaginatedResponse<OrderOut> | OrderOut[]>("/orders");
       setOrders(Array.isArray(res) ? res : res.items || []);
+      const integrationRes = await apiFetch<TradeExecutionIntegrationOut[]>("/orders/integrations").catch(() => []);
+      setExecutionIntegrations(Array.isArray(integrationRes) ? integrationRes : []);
       setError(null);
     } catch (err) {
       setError(err);
@@ -115,6 +118,36 @@ export default function OrdersPage() {
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#f59e0b]" />
         <p>{TRADE_DISCLAIMER}</p>
       </div>
+
+      {executionIntegrations.length > 0 && (
+        <section className="panel mt-6 p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-white">Trade execution integrations</h2>
+              <p className="mt-1 text-xs text-slate-400">
+                Capability readiness only. Each provider requires separate onboarding, legal review, and an explicit enablement decision.
+              </p>
+            </div>
+            <span className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-200">
+              Execution disabled
+            </span>
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {executionIntegrations.map((integration) => (
+              <article key={integration.key} className="rounded-lg border border-[#25334d] bg-[#0a0f1e] p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="text-xs font-semibold text-white">{integration.name}</h3>
+                  <span className="inline-flex items-center gap-1 rounded border border-slate-500/40 bg-slate-500/10 px-1.5 py-0.5 text-[10px] text-slate-300">
+                    <CheckCircle2 className="h-3 w-3 text-slate-500" aria-hidden="true" /> Not connected
+                  </span>
+                </div>
+                <p className="mt-2 text-[11px] leading-relaxed text-slate-400">{integration.description}</p>
+                <p className="mt-2 text-[10px] text-amber-200/80">Provider and legal review required</p>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
       {notice && (
         <div className="mt-4 rounded-lg border border-[#00d084]/40 bg-[#00d084]/10 px-4 py-2 text-xs text-[#00d084]">

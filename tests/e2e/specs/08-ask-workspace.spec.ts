@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { BACKEND_URL, FRONTEND_URL, authHeaders, loginUser } from '../helpers/api';
+import { BACKEND_URL, DEMO_PASSWORD, FRONTEND_URL, authHeaders, loginUser } from '../helpers/api';
 
 const ASK_VIEWPORTS = [
   { name: 'mobile-375', width: 375, height: 812 },
@@ -39,7 +39,7 @@ test.describe('V2.5 ASK Workspace (/ask) & Local-First Execution', () => {
   });
 
   test('ASK conversation, Hinglish Auto job, SSE Last-Event-ID, datasets & monitors work zero-key', async ({ request }) => {
-    const buyer = await loginUser(request, 'buyer.demo@agroverse.example', 'DemoPass#2026!');
+    const buyer = await loginUser(request, 'buyer.demo@agroverse.example', DEMO_PASSWORD);
     const headers = authHeaders(buyer.access_token);
 
     // 1. Provider status reports feature flags OFF & deterministic fallback ready

@@ -199,7 +199,7 @@ def test_refresh_rotation_reuse_logout_and_recovery_flow(client: TestClient) -> 
     assert rec_real.json() == rec_fake.json()
 
     # Read token from local dev inbox using admin demo user
-    admin_login = _login(client, "admin.demo@agroverse.example", "DemoPass#2026!")
+    admin_login = _login(client, "admin.demo@agroverse.example", os.environ["DEMO_SEED_PASSWORD"])
     inbox = client.get("/api/v1/auth/dev-inbox", headers=_auth_header(admin_login["access_token"]))
     assert inbox.status_code == 200
     matching_msgs = [m for m in inbox.json()["items"] if m.get("to") == email]
@@ -586,7 +586,7 @@ def test_http_rate_limit_turnstile_and_quota_enforcement(
     monkeypatch.setattr(settings, "TURNSTILE_ENFORCE", False)
 
     # 3. Hard quota enforcement on research jobs via admin quota cap = 1
-    admin_login = _login(client, "admin.demo@agroverse.example", "DemoPass#2026!")
+    admin_login = _login(client, "admin.demo@agroverse.example", os.environ["DEMO_SEED_PASSWORD"])
     sup = _register(client, org_type="supplier", prefix="quotalim")
     sup_org_id = sup["org"]["id"]
     sup_hdr = _auth_header(sup["access_token"])

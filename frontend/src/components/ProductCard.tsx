@@ -6,6 +6,7 @@ import { CommodityImage } from "./CommodityImage";
 import { MapPin, Package, Bookmark } from "lucide-react";
 import type { ProductOut } from "@/lib/types";
 import { DemoBadge, StatusPill, VerificationBadge } from "./StatusBadges";
+import { MarketplaceListingBadge } from "./TrustBoundaryNotice";
 
 export function ProductCard({
   product,
@@ -23,6 +24,7 @@ export function ProductCard({
       <Link href={`/products/${product.id}`} className="commodity-link" aria-label={`View ${product.title}`}>
         <CommodityImage title={product.title} />
       </Link>
+      <p className="mt-2 text-[11px] text-slate-500">Illustrative commodity image — not batch evidence.</p>
       <div className="flex-1">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -31,6 +33,7 @@ export function ProductCard({
               HS {product.hs_code}
             </span>
             <DemoBadge isDemo={product.is_demo} />
+            <MarketplaceListingBadge />
           </div>
           {onToggleSelect && (
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-slate-300">
@@ -88,7 +91,7 @@ export function ProductCard({
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#25334d] pt-3">
         <div className="flex items-center gap-2">
           {product.supplier_verification_status ? (
-            <VerificationBadge status={product.supplier_verification_status} />
+            <VerificationBadge status={product.supplier_verification_status} scope="Supplier" />
           ) : null}
           {product.supplier_name ? (
             <Link

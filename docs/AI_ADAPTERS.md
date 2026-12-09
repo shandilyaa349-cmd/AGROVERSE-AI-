@@ -14,6 +14,7 @@ The `app.trade_ai` package isolates trade-data adapters, agricultural HS taxonom
 |---|---|---|
 | `taxonomy.py` | Strict agriculture-only categories & HS validation | `AgricultureTaxonomy`, `validate_agricultural_item`, `resolve_hs_suggestions` |
 | `adapters.py` | Authorized trade data adapters + rate limits + provenance | `APEDAAdapter`, `DGFTAdapter`, `UNComtradeAdapter`, `FAOSTATAdapter`, `OptInDirectoryAdapter`, `TradeDataAdapterRegistry` |
+| `ingestion.py` | Durable aggregate-flow upsert with audit metadata | `persist_aggregate_flows`, `IngestionSummary` |
 | `matching.py` | Explainable RFQ / buyer / supplier multi-factor scoring | `MatchingEngine`, `matching_service` |
 | `research_runner.py` | Tenant-isolated queued research job execution | `ResearchJobRunner`, `ResearchJobStore`, `InMemoryResearchJobStore` |
 | `ai_adapter.py` | Optional Ollama / OpenAI-compatible + zero-key fallback | `AIAdapterManager`, `OllamaAIAdapter`, `OpenAICompatibleAIAdapter`, `DeterministicFallbackAIAdapter` |
@@ -80,3 +81,23 @@ ASK_MCP_SERVER_ENABLED=false
 
 - Legacy/V1 router (`backend/app/main.py`): `create_trade_ai_router(TradeAIDependencies(...))` at `/api/v1/trade-ai` + `matching_service.match_for_rfq(rfq, candidates)`.
 - ASK V2.5 & Section 7 packages (`app.trade_ai.ask`): import `ASKOrchestrator`, `SearchProvider`, `FetchProvider`, `RegistryProvider`, `DatasetRunner`, `MonitorEvaluator`, `OllamaChatClient`, `IntegrationService`, `PluginLifecycleManager`, `ASKMCPServer`, `ASKMCPClient`.
+
+---
+
+## 6. Official aggregate-data sync (Problem 5)
+
+The live path is now explicit and auditable:
+
+1. `UN_COMTRADE_PUBLIC_PREVIEW_ENABLED=true` enables the official no-key preview. A subscription key can be supplied for the full API through `UN_COMTRADE_SUBSCRIPTION_KEY`. ISO country inputs are normalized to current UN Comtrade reporter/partner codes (for example, India `IN` -> `699`).
+2. `FAOSTAT_LIVE_ENABLED=true` enables the documented production API base in `FAOSTAT_API_BASE_URL`; the trade domain defaults to `TM`.
+3. APEDA and DGFT stay `not_configured` until an authorized operator provides the approved endpoint path, base URL, and credential. The code does not invent a public `/trade-flows` or `/exim` endpoint.
+4. `persist_aggregate_flows` writes only aggregate flows to `trade_observations`. Each row stores `source_id`, `source_name`, `source_url`, `dataset_id`, retrieval timestamp, HS code, reporter/partner country, unit, license name/terms, and `is_demo`.
+5. The opt-in directory remains a separate adapter and table path; aggregate statistics are never used as buyer contacts.
+
+Run a scheduled sync from `backend`:
+
+```text
+python -m scripts.sync_trade_data --source all --hs-code 100630 --reporter IN --partner AE --year 2025
+```
+
+Use Windows Task Scheduler or cron to invoke that command on the desired cadence. It exits `2` when every requested source is unconfigured, `1` on provider errors, and `0` when at least one source completes successfully. Use `--dry-run` to verify provider responses without writing rows.

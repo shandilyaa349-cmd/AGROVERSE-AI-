@@ -112,6 +112,19 @@ class ProductUpdate(BaseModel):
     certifications: Optional[list[str]] = None
 
 
+class ProductDisclosureOut(BaseModel):
+    """Explicitly describes what a marketplace product listing does not prove."""
+
+    listing_type: str = "marketplace_listing"
+    availability_basis: str = "supplier_declared"
+    price_basis: str = "supplier_indicative_or_quote"
+    government_record_status: str = "not_automatically_verified"
+    claims_note: str = (
+        "Listing details are marketplace/supplier claims. Supplier verification, government statistics, "
+        "manual evidence, buyer demand, and agreed orders are separate records."
+    )
+
+
 class ProductOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -139,4 +152,5 @@ class ProductOut(BaseModel):
     is_demo: bool
     supplier_name: Optional[str] = None
     supplier_verification_status: Optional[str] = None
+    disclosure: ProductDisclosureOut = Field(default_factory=ProductDisclosureOut)
     created_at: datetime

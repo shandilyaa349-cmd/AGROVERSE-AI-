@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import secrets
 from datetime import datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.database import set_rls_context
 from app.core.security import hash_password
 from app.models import (
@@ -29,13 +31,25 @@ from app.models import (
 
 def seed_demo_data(db: Session) -> dict[str, int]:
     """Populate clearly isolated is_demo=True marketplace fixtures if not already present."""
+    settings = get_settings()
+    if settings.APP_ENV.strip().lower() == "production":
+        return {"status": 0, "seeded_orgs": 0}
+
+    demo_password = settings.DEMO_SEED_PASSWORD.strip() or secrets.token_urlsafe(24)
+    if len(demo_password) < 16:
+        raise RuntimeError("DEMO_SEED_PASSWORD must be at least 16 characters in local/staging environments.")
+
     set_rls_context(db, bypass=True)
 
     existing_demo = db.query(Organization).filter(Organization.slug == "deccan-agro-exports-demo").first()
     if existing_demo is not None:
+        db.query(User).filter(User.is_demo.is_(True)).update(
+            {User.password_hash: hash_password(demo_password)}, synchronize_session=False
+        )
+        db.commit()
         return {"status": 0, "seeded_orgs": 0}
 
-    demo_pw = hash_password("DemoPass#2026!")
+    demo_pw = hash_password(demo_password)
 
     # 1. Demo India Supplier 1: Basmati & Grains
     org_sup1 = Organization(
@@ -451,7 +465,9 @@ def seed_demo_data(db: Session) -> dict[str, int]:
     db.add_all(
         [
             TradeObservation(
+                source_id="un_comtrade",
                 source_name="UN_COMTRADE",
+                dataset_id="demo-seed-uncomtrade",
                 observation_type="aggregate_trade_flow",
                 commodity_name="Semi-milled or wholly milled rice (HS 100630)",
                 category_slug="rice",
@@ -460,14 +476,20 @@ def seed_demo_data(db: Session) -> dict[str, int]:
                 partner_country="AE",
                 trade_value_usd=Decimal("425000000.00"),
                 quantity_mt=Decimal("410000.000"),
+                quantity_unit="MT",
                 period_label="2025",
+                trade_flow="export",
                 license_terms="UN Comtrade public aggregate preview (statistical flow only; not company leads)",
+                license_name="UN Comtrade Terms of Use (Public Data / API Subscription Key)",
                 provenance_url="https://comtradeplus.un.org/",
                 is_public_aggregate=True,
+                is_demo=True,
                 raw_payload={"is_demo_reference": True},
             ),
             TradeObservation(
+                source_id="faostat",
                 source_name="FAOSTAT",
+                dataset_id="demo-seed-faostat",
                 observation_type="aggregate_trade_flow",
                 commodity_name="Cumin & Spices aggregate export benchmark (HS 090931)",
                 category_slug="spices",
@@ -476,10 +498,14 @@ def seed_demo_data(db: Session) -> dict[str, int]:
                 partner_country="WORLD",
                 trade_value_usd=Decimal("560000000.00"),
                 quantity_mt=Decimal("185000.000"),
+                quantity_unit="MT",
                 period_label="2024",
+                trade_flow="export",
                 license_terms="FAOSTAT Open Data CC BY-NC-SA 3.0 IGO (aggregate statistics only)",
+                license_name="CC BY-NC-SA 3.0 IGO (FAO Statistical Data License)",
                 provenance_url="https://www.fao.org/faostat/",
                 is_public_aggregate=True,
+                is_demo=True,
                 raw_payload={"is_demo_reference": True},
             ),
         ]

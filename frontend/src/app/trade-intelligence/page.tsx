@@ -24,6 +24,7 @@ import type {
 } from "@/lib/types";
 import { DemoBadge, StatusPill, VerificationBadge } from "@/components/StatusBadges";
 import { EmptyState, ErrorBanner, LoadingSkeleton } from "@/components/StateFeedback";
+import { TrustBoundaryNotice } from "@/components/TrustBoundaryNotice";
 
 export default function TradeIntelligencePage() {
   const { isAuthenticated } = useAuth();
@@ -260,6 +261,13 @@ export default function TradeIntelligencePage() {
           />
         </div>
 
+        <div className="mt-4">
+          <TrustBoundaryNotice title="Aggregate market data, not counterparties">
+            These records are government or authorized aggregate statistics by HS code and country. They do not
+            identify a buyer or supplier, prove a product listing, or create evidence of current demand.
+          </TrustBoundaryNotice>
+        </div>
+
         <div className="mt-4 overflow-x-auto">
           {observations.length === 0 ? (
             <EmptyState
@@ -417,7 +425,7 @@ export default function TradeIntelligencePage() {
                       </div>
                       <p className="text-slate-400">
                         {m.product_name || m.product_title} · HS {m.hs_code} ·{" "}
-                        <VerificationBadge status={m.verification_tier} />
+                        <VerificationBadge status={m.verification_tier} scope="Supplier" />
                       </p>
                     </div>
                   ))}
