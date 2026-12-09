@@ -27,6 +27,7 @@ from app.schemas.catalog import (
     CompanyPrivateOut,
     CompanyPublicOut,
     ProductCreate,
+    ProductDisclosureOut,
     ProductOut,
     ProductUpdate,
 )
@@ -91,6 +92,7 @@ def _to_product_out(product: Product, company: Optional[Company] = None) -> Prod
         is_demo=product.is_demo,
         supplier_name=comp.display_name if comp else None,
         supplier_verification_status=comp.verification_status if comp else None,
+        disclosure=ProductDisclosureOut(),
         created_at=product.created_at,
     )
 

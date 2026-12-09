@@ -197,6 +197,9 @@ def _resolve_auth_from_token(token: str, request: Request, db: Session) -> AuthC
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Organization membership not found.",
         )
+    if get_settings().APP_ENV.strip().lower() == "production" and (user.is_demo or org.is_demo):
+        set_rls_context(db, role="anonymous", bypass=False)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Demo accounts are disabled.")
 
     # Bind PostgreSQL RLS to authoritative DB membership role (not trusting client claims blindly)
     role = membership.role

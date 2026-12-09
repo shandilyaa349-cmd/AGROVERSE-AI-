@@ -11,19 +11,38 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.v1 import admin, auth, catalog, health, leads, messaging, orders, platform, rfqs, verification
-from app.core.config import get_settings
-from app.core.database import SessionLocal, set_rls_context
+from app.api.ask import router as ask_router
+from app.api.v1 import (
+    admin,
+    auth,
+    catalog,
+    email,
+    health,
+    integrations,
+    leads,
+    messaging,
+    orders,
+    platform,
+    rfqs,
+    verification,
+)
+from app.core.config import get_settings, validate_production_configuration
+from app.core.database import AdminSessionLocal, SessionLocal, set_rls_context
 from app.core.security import AuthContext, get_current_auth
 from app.models import Company, OrgQuota, Product
 from app.services.email import get_email_adapter
 from app.services.seed import seed_demo_data
 
 try:
-    from app.security import configure_structured_logging, register_security_middleware
+    from app.security import (
+        configure_structured_logging,
+        register_security_middleware,
+        security_router,
+    )
 except ImportError:  # pragma: no cover
     configure_structured_logging = None
     register_security_middleware = None
+    security_router = None
 
 logger = logging.getLogger("agroverse.main")
 
@@ -31,6 +50,7 @@ logger = logging.getLogger("agroverse.main")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
+    validate_production_configuration(settings)
     if configure_structured_logging is not None:
         configure_structured_logging()
     if settings.APP_ENV in {"development", "test", "staging"}:
@@ -47,6 +67,7 @@ async def lifespan(app: FastAPI):
 
 def _build_trade_ai_router(app: FastAPI):
     from app.trade_ai import OutreachDraftService, TradeAIContext, TradeAIDependencies, create_trade_ai_router
+    from app.trade_ai.ingestion import persist_aggregate_flows
     from app.trade_ai.schemas import MatchCandidate
 
     def trade_ai_auth(auth: AuthContext = Depends(get_current_auth)) -> TradeAIContext:
@@ -122,6 +143,17 @@ def _build_trade_ai_router(app: FastAPI):
             finally:
                 db.close()
 
+    def persist_trade_observations(flows: list) -> int:
+        db = AdminSessionLocal()
+        try:
+            result = persist_aggregate_flows(db, flows)
+            return result.written
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
     class _BackendEmailTransport:
         def send_single(
             self,
@@ -143,6 +175,7 @@ def _build_trade_ai_router(app: FastAPI):
         auth_dependency=trade_ai_auth,
         candidate_provider=candidate_provider,
         quota_check=quota_check,
+        observation_persister=persist_trade_observations,
         outreach_service=OutreachDraftService(transport=_BackendEmailTransport()),
     )
     return create_trade_ai_router(deps, prefix="/api/v1/trade-ai")
@@ -219,6 +252,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router, prefix=prefix)
     app.include_router(auth.router, prefix=prefix)
     app.include_router(catalog.router, prefix=prefix)
+    app.include_router(email.router, prefix=prefix)
     app.include_router(rfqs.router, prefix=prefix)
     app.include_router(messaging.router, prefix=prefix)
     app.include_router(orders.router, prefix=prefix)
@@ -226,6 +260,10 @@ def create_app() -> FastAPI:
     app.include_router(leads.router, prefix=prefix)
     app.include_router(admin.router, prefix=prefix)
     app.include_router(platform.router, prefix=prefix)
+    app.include_router(integrations.router, prefix=prefix)
+    if security_router is not None:
+        app.include_router(security_router, prefix=f"{prefix}/security")
+    app.include_router(ask_router)
 
     # Mount @trade-ai extension router
     app.include_router(_build_trade_ai_router(app))

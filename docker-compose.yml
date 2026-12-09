@@ -2,12 +2,13 @@ services:
   postgres:
     image: postgres:16-alpine
     container_name: agroverse-postgres
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_ADMIN_USER:-agro_admin}
       POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:-agroverse_admin_pass}
       POSTGRES_DB: ${POSTGRES_DB:-agroverse_db}
     ports:
-      - "${POSTGRES_PORT:-5439}:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - agroverse_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -21,35 +22,57 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: agroverse-backend
+    restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
     environment:
       APP_ENV: ${APP_ENV:-development}
+      DEBUG: ${DEBUG:-false}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_APP_USER:-agroverse}:${POSTGRES_APP_PASSWORD:-agroverse_dev_pass}@postgres:5432/${POSTGRES_DB:-agroverse_db}
       DATABASE_ADMIN_URL: postgresql+psycopg2://${POSTGRES_ADMIN_USER:-agro_admin}:${POSTGRES_ADMIN_PASSWORD:-agroverse_admin_pass}@postgres:5432/${POSTGRES_DB:-agroverse_db}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-me-local-dev-only-jwt-secret-key-minimum-32-bytes}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
       STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
       LOCAL_STORAGE_PATH: /app/storage_data
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}
+      S3_BUCKET_NAME: ${S3_BUCKET_NAME:-agroverse-private}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_PRESIGNED_URL_TTL_SECONDS: ${S3_PRESIGNED_URL_TTL_SECONDS:-120}
       EMAIL_BACKEND: ${EMAIL_BACKEND:-local_inbox}
       LOCAL_EMAIL_INBOX_PATH: /app/storage_data/email_inbox
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-no-reply@agroverse.example}
+      EMAIL_REPLY_TO: ${EMAIL_REPLY_TO:-}
+      EMAIL_DOMAIN_VERIFIED: ${EMAIL_DOMAIN_VERIFIED:-false}
+      EMAIL_WEBHOOK_SECRET: ${EMAIL_WEBHOOK_SECRET:-}
+      EMAIL_UNSUBSCRIBE_URL: ${EMAIL_UNSUBSCRIBE_URL:-}
       AI_PROVIDER: ${AI_PROVIDER:-fallback}
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+      TURNSTILE_ENFORCE: ${TURNSTILE_ENFORCE:-false}
+      TURNSTILE_MODE: ${TURNSTILE_MODE:-local_test}
+      TURNSTILE_FAIL_CLOSED: ${TURNSTILE_FAIL_CLOSED:-true}
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     volumes:
       - agroverse_storage:/app/storage_data
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\""]
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready')\""]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 20s
 
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
     container_name: agroverse-frontend
+    restart: unless-stopped
     depends_on:
       backend:
         condition: service_healthy
@@ -58,6 +81,19 @@ services:
     ports:
       - "${FRONTEND_PORT:-3000}:3000"
 
+  searxng:
+    image: searxng/searxng:latest
+    container_name: agroverse-searxng
+    profiles:
+      - ask-search
+    ports:
+      - "${SEARXNG_PORT:-8888}:8080"
+    environment:
+      SEARXNG_BASE_URL: http://127.0.0.1:${SEARXNG_PORT:-8888}/
+    volumes:
+      - agroverse_searxng:/etc/searxng
+
 volumes:
   agroverse_pgdata:
   agroverse_storage:
+  agroverse_searxng:

@@ -13,6 +13,7 @@ import type {
 } from "@/lib/types";
 import { VerificationBadge } from "@/components/StatusBadges";
 import { EmptyState, ErrorBanner, LoadingSkeleton } from "@/components/StateFeedback";
+import { TrustBoundaryNotice } from "@/components/TrustBoundaryNotice";
 
 const REGISTRIES = [
   { value: "IEC_DGFT", label: "IEC / DGFT (India Import-Export Code)" },
@@ -156,6 +157,13 @@ export default function VerificationPage() {
       <p className="mt-1 text-xs text-slate-400">
         Only independently substantiated checks are marked verified. Uploaded certificates stay in private tenant-isolated storage and are never exposed publicly.
       </p>
+
+      <div className="mt-4">
+        <TrustBoundaryNotice title="Evidence has a defined scope">
+          A verified record confirms the submitted company evidence for its stated scope and validity period. It does
+          not automatically verify product stock, price, buyer legitimacy, or shipment capacity.
+        </TrustBoundaryNotice>
+      </div>
 
       {notice && (
         <div className="mt-4 rounded-lg border border-[#00d084]/40 bg-[#00d084]/10 px-4 py-2 text-xs text-[#00d084]">

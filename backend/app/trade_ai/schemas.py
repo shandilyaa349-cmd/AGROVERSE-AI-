@@ -143,6 +143,7 @@ class AdapterFetchResult(BaseModel):
     contacts: list[PermittedContactRecord] = Field(default_factory=list)
     rejected_count: int = 0
     errors: list[str] = Field(default_factory=list)
+    persisted_count: int = 0
 
 
 class ManualFlowImportRequest(BaseModel):

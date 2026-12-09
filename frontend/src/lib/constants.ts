@@ -8,7 +8,7 @@ function resolveApiBaseUrl(): string {
 export const API_BASE_URL = resolveApiBaseUrl();
 
 export const TRADE_DISCLAIMER =
-  "AGROVERSE AI tracks agreed order records and manual document/shipment milestones only. Live payments, escrow, customs, and freight APIs are not active.";
+  "An agreed order records the parties' accepted terms; it is not proof that goods, funds, customs clearance, or freight are complete. Payment processing, escrow, trade finance, customs filing, freight booking, carrier tracking, insurance, and document automation are not active or connected.";
 
 export const OUTREACH_DISCLAIMER =
   "Outreach drafts require explicit per-draft human approval before any manual export or individual send. Automated bulk outreach and cold calling are disabled.";

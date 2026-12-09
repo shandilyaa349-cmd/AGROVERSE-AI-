@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.database import set_rls_context
 from app.core.security import (
     AuthContext,
@@ -217,11 +220,13 @@ def get_evidence_download_token(
     if ev.organization_id != auth.org_id and auth.role not in {"admin", "moderator"}:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-tenant download token denied.")
 
+    settings = get_settings()
     token, ttl = create_file_download_token(
         file_id=ev.file_id,
         org_id=ev.organization_id,
         user_id=auth.user_id,
         role=auth.role,
+        expires_seconds=min(settings.DOWNLOAD_TOKEN_EXPIRE_SECONDS, settings.S3_PRESIGNED_URL_TTL_SECONDS),
     )
     record_audit_log(
         db,
@@ -264,7 +269,11 @@ def download_private_file(
     if stored.quarantine_status != "clean":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="File is quarantined.")
 
-    data = get_storage().read_private_bytes(stored.storage_key)
+    storage = get_storage()
+    presigned_url = storage.create_presigned_download_url(
+        storage_key=stored.storage_key,
+        expires_seconds=int(claims.get("exp", 0)) - int(datetime.now(timezone.utc).timestamp()),
+    )
     record_audit_log(
         db,
         action="file.downloaded",
@@ -275,6 +284,9 @@ def download_private_file(
         request=request,
     )
     db.commit()
+    if presigned_url:
+        return RedirectResponse(url=presigned_url, status_code=status.HTTP_307_TEMPORARY_REDIRECT)
+    data = storage.read_private_bytes(stored.storage_key)
     return Response(
         content=data,
         media_type=stored.content_type,

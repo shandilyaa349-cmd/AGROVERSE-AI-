@@ -1,0 +1,761 @@
+"use client";
+
+import React, { useState } from "react";
+import {
+  Play,
+  Square,
+  RotateCcw,
+  Sparkles,
+  Paperclip,
+  SlidersHorizontal,
+} from "lucide-react";
+import { AG_CATEGORIES, COMMON_COUNTRIES } from "@/lib/constants";
+import type {
+  AskDepth,
+  AskJob,
+  AskMode,
+  BrowserProfileMeta,
+  VaultSecretMeta,
+} from "@/lib/ask-types";
+
+const MODES: Array<{ id: AskMode; label: string }> = [
+  { id: "auto", label: "Auto" },
+  { id: "agent", label: "Agent" },
+  { id: "search", label: "Search" },
+  { id: "fetch", label: "Fetch" },
+  { id: "browser", label: "Browser" },
+  { id: "monitor", label: "Monitor" },
+  { id: "research", label: "Research" },
+  { id: "datasets", label: "Datasets" },
+];
+
+const SUGGESTED_PROMPTS = [
+  "Find genuine basmati rice buyers in UAE, check published contacts and import context, shortlist 10",
+  "भारत से हल्दी और जीरा निर्यातकों की सूची बनाएं (HS 0910/0909) और APEDA/DGFT स्थिति जांचें",
+  "India se sesame seeds (HS 120740) ke verified suppliers aur MOQ compare karo",
+  "Check FAOSTAT and UN Comtrade export flows for Indian pulses (HS 0713)",
+];
+
+export interface ComposerSubmitPayload {
+  goal: string;
+  mode: AskMode;
+  depth: AskDepth;
+  filters: Record<string, unknown>;
+  maxRecords: number;
+  budget: { max_seconds: number; max_cost_usd: number; max_urls: number };
+  outputSchema: Record<string, unknown> | null;
+  vaultSecretRefs: string[];
+  browserProfileId: string | null;
+  attachments: Array<{ name: string; url?: string; kind?: string }>;
+  extraParams: Record<string, unknown>;
+}
+
+export function AskComposer({
+  mode,
+  setMode,
+  depth,
+  setDepth,
+  activeJob,
+  submitting,
+  vaultSecrets,
+  browserProfiles,
+  installedModels = [],
+  onSubmit,
+  onCancel,
+  onRetry,
+  onQuickAction,
+}: {
+  mode: AskMode;
+  setMode: (m: AskMode) => void;
+  depth: AskDepth;
+  setDepth: (d: AskDepth) => void;
+  activeJob: AskJob | null;
+  submitting: boolean;
+  vaultSecrets: VaultSecretMeta[];
+  browserProfiles: BrowserProfileMeta[];
+  installedModels?: string[];
+  onSubmit: (payload: ComposerSubmitPayload) => void;
+  onCancel: (jobId: string) => void;
+  onRetry: (jobId: string) => void;
+  onQuickAction?: (kind: "start_browser" | "create_monitor" | "create_dataset", params: Record<string, unknown>) => void;
+}) {
+  const [goal, setGoal] = useState("");
+  const [selectedModel, setSelectedModel] = useState("");
+  const [country, setCountry] = useState("AE");
+  const [category, setCategory] = useState("rice");
+  const [hsCode, setHsCode] = useState("");
+  const [maxRecords, setMaxRecords] = useState(10);
+  const [maxSeconds, setMaxSeconds] = useState(60);
+  const [maxCostUsd, setMaxCostUsd] = useState(0);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+
+  // Mode-specific inputs
+  const [allowedDomains, setAllowedDomains] = useState("");
+  const [blockedDomains, setBlockedDomains] = useState("");
+  const [fetchUrls, setFetchUrls] = useState("");
+  const [fetchFormat, setFetchFormat] = useState<"markdown" | "text" | "structured">("markdown");
+  const [cachePref, setCachePref] = useState<"prefer_fresh" | "allow_cached">("prefer_fresh");
+  const [includeSelector, setIncludeSelector] = useState("");
+  const [excludeSelector, setExcludeSelector] = useState("");
+  const [extractLinks, setExtractLinks] = useState(true);
+  const [extractImages, setExtractImages] = useState(false);
+  const [extractMetadata, setExtractMetadata] = useState(true);
+
+  const [browserUrl, setBrowserUrl] = useState("https://apeda.gov.in/");
+  const [browserTimeout, setBrowserTimeout] = useState<5 | 15 | 30 | 60>(15);
+  const [browserProfileId, setBrowserProfileId] = useState<string>("");
+
+  const [monitorName, setMonitorName] = useState("");
+  const [monitorTarget, setMonitorTarget] = useState("");
+  const [monitorCadence, setMonitorCadence] = useState(60);
+
+  const [datasetName, setDatasetName] = useState("");
+  const [datasetColumns, setDatasetColumns] = useState(
+    "company_name, country, website, contact_email, verification_state, source_url"
+  );
+
+  const [schemaText, setSchemaText] = useState("");
+  const [selectedVaultRefs, setSelectedVaultRefs] = useState<string[]>([]);
+  const [attachmentUrl, setAttachmentUrl] = useState("");
+  const [attachments, setAttachments] = useState<
+    Array<{ name: string; url?: string; kind?: string }>
+  >([]);
+
+  const isRunning =
+    activeJob && (activeJob.status === "queued" || activeJob.status === "running");
+
+  const handleAddAttachment = () => {
+    const trimmed = attachmentUrl.trim();
+    if (!trimmed) return;
+    setAttachments((prev) => [
+      ...prev,
+      { name: trimmed.split("/").pop() || "source-link", url: trimmed, kind: "url" },
+    ]);
+    setAttachmentUrl("");
+  };
+
+  const handleFileAttachment = (file: File | null) => {
+    if (!file) return;
+    setAttachments((prev) => [
+      ...prev,
+      { name: file.name, kind: file.type || "document" },
+    ]);
+  };
+
+  const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (mode === "browser" && onQuickAction && !goal.trim()) {
+      onQuickAction("start_browser", {
+        start_url: browserUrl.trim(),
+        timeout_minutes: browserTimeout,
+        profile_id: browserProfileId || null,
+      });
+      return;
+    }
+
+    if (mode === "monitor" && onQuickAction && monitorTarget.trim()) {
+      onQuickAction("create_monitor", {
+        name: monitorName.trim() || `Watch: ${monitorTarget.trim().slice(0, 40)}`,
+        target_type: monitorTarget.startsWith("http") ? "url" : "topic",
+        target_value: monitorTarget.trim(),
+        condition_prompt: goal.trim() || "Alert on meaningful agricultural trade changes",
+        cadence_minutes: monitorCadence,
+        notify_in_app: true,
+      });
+      return;
+    }
+
+    if (mode === "datasets" && onQuickAction && datasetName.trim()) {
+      const cols = datasetColumns
+        .split(",")
+        .map((c) => c.trim())
+        .filter(Boolean)
+        .map((name) => ({ name, type: "string" }));
+      onQuickAction("create_dataset", {
+        name: datasetName.trim(),
+        prompt: goal.trim() || datasetName.trim(),
+        schema_json: cols,
+        filters_json: { country, category, hs_code: hsCode.trim() || undefined },
+        target_count: maxRecords,
+      });
+      return;
+    }
+
+    let parsedSchema: Record<string, unknown> | null = null;
+    if (schemaText.trim()) {
+      try {
+        parsedSchema = JSON.parse(schemaText) as Record<string, unknown>;
+      } catch {
+        parsedSchema = { raw_schema_prompt: schemaText.trim() };
+      }
+    }
+
+    const extraParams: Record<string, unknown> = {};
+    if (selectedModel) {
+      extraParams.ollama_model = selectedModel;
+    }
+    if (mode === "search") {
+      extraParams.allowed_domains = allowedDomains
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      extraParams.blocked_domains = blockedDomains
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      extraParams.limit = maxRecords;
+    } else if (mode === "fetch") {
+      extraParams.urls = fetchUrls
+        .split(/\r?\n|,/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 10);
+      extraParams.format = fetchFormat;
+      extraParams.cache_preference = cachePref;
+      extraParams.include_selectors = includeSelector
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      extraParams.exclude_selectors = excludeSelector
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      extraParams.extract_links = extractLinks;
+      extraParams.extract_images = extractImages;
+      extraParams.extract_metadata = extractMetadata;
+    } else if (mode === "browser") {
+      extraParams.start_url = browserUrl.trim();
+      extraParams.timeout_minutes = browserTimeout;
+    } else if (mode === "datasets") {
+      extraParams.schema_fields = datasetColumns
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+
+    const resolvedGoal =
+      goal.trim() ||
+      (mode === "fetch"
+        ? `Fetch ${fetchUrls.split(/\r?\n|,/)[0] || "selected URLs"}`
+        : mode === "browser"
+        ? `Browse ${browserUrl}`
+        : "");
+
+    if (!resolvedGoal) return;
+
+    onSubmit({
+      goal: resolvedGoal,
+      mode,
+      depth,
+      filters: {
+        country: country || undefined,
+        category: category || undefined,
+        hs_code: hsCode.trim() || undefined,
+      },
+      maxRecords,
+      budget: {
+        max_seconds: maxSeconds,
+        max_cost_usd: maxCostUsd,
+        max_urls: 10,
+      },
+      outputSchema: parsedSchema,
+      vaultSecretRefs: selectedVaultRefs,
+      browserProfileId: browserProfileId || null,
+      attachments,
+      extraParams,
+    });
+  };
+
+  return (
+    <form onSubmit={handleFormSubmit} className="panel space-y-4 p-4 sm:p-5">
+      {/* Mode Switcher */}
+      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="ASK tool modes">
+        {MODES.map((m) => {
+          const active = mode === m.id;
+          return (
+            <button
+              key={m.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setMode(m.id)}
+              className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                active
+                  ? "border-[#254b35] bg-[#254b35] text-white"
+                  : "border-[#dedfd4] bg-[#fffefa] text-[#4b5548] hover:bg-[#f1f0e8]"
+              }`}
+            >
+              {m.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Goal / Prompt Composer */}
+      <div>
+        <label htmlFor="ask-goal" className="mb-1 block text-xs font-semibold text-[#20291f]">
+          Research Goal (English, Hindi, or Hinglish)
+        </label>
+        <textarea
+          id="ask-goal"
+          rows={3}
+          value={goal}
+          onChange={(e) => setGoal(e.target.value)}
+          placeholder="Ask anything about agricultural buyers, India-first suppliers, HS codes, registries, or bulk trade flows..."
+          className="input-dark text-sm"
+        />
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {SUGGESTED_PROMPTS.map((p, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => setGoal(p)}
+              className="rounded-full border border-[#dedfd4] bg-[#f7f6f1] px-2.5 py-1 text-left text-[11px] text-[#4b5548] hover:border-[#254b35] hover:text-[#254b35]"
+            >
+              <Sparkles className="mr-1 inline h-3 w-3 text-[#254b35]" aria-hidden="true" />
+              {p.length > 64 ? `${p.slice(0, 64)}…` : p}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Mode-Specific Controls */}
+      {mode === "search" && (
+        <div className="grid gap-2.5 rounded-lg border border-[#dedfd4] bg-[#f7f6f1] p-3 text-xs sm:grid-cols-2">
+          <div>
+            <label htmlFor="ask-allow-dom" className="mb-1 block text-[#4b5548]">
+              Allowed Domains (comma-separated)
+            </label>
+            <input
+              id="ask-allow-dom"
+              value={allowedDomains}
+              onChange={(e) => setAllowedDomains(e.target.value)}
+              placeholder="apeda.gov.in, dgft.gov.in"
+              className="input-dark text-xs"
+            />
+          </div>
+          <div>
+            <label htmlFor="ask-block-dom" className="mb-1 block text-[#4b5548]">
+              Blocked Domains
+            </label>
+            <input
+              id="ask-block-dom"
+              value={blockedDomains}
+              onChange={(e) => setBlockedDomains(e.target.value)}
+              placeholder="spam-domain.example"
+              className="input-dark text-xs"
+            />
+          </div>
+        </div>
+      )}
+
+      {mode === "fetch" && (
+        <div className="space-y-2.5 rounded-lg border border-[#dedfd4] bg-[#f7f6f1] p-3 text-xs">
+          <div>
+            <label htmlFor="ask-fetch-urls" className="mb-1 block font-medium text-[#20291f]">
+              Public HTTP(S) URLs (one per line, max 10)
+            </label>
+            <textarea
+              id="ask-fetch-urls"
+              rows={2}
+              value={fetchUrls}
+              onChange={(e) => setFetchUrls(e.target.value)}
+              placeholder="https://apeda.gov.in/"
+              className="input-dark font-mono text-xs"
+            />
+          </div>
+          <div className="grid gap-2 sm:grid-cols-4">
+            <select
+              aria-label="Fetch output format"
+              value={fetchFormat}
+              onChange={(e) => setFetchFormat(e.target.value as "markdown" | "text" | "structured")}
+              className="input-dark text-xs"
+            >
+              <option value="markdown">Markdown</option>
+              <option value="text">Plain Text</option>
+              <option value="structured">Structured JSON</option>
+            </select>
+            <select
+              aria-label="Cache preference"
+              value={cachePref}
+              onChange={(e) => setCachePref(e.target.value as "prefer_fresh" | "allow_cached")}
+              className="input-dark text-xs"
+            >
+              <option value="prefer_fresh">Prefer Fresh</option>
+              <option value="allow_cached">Allow Cached</option>
+            </select>
+            <input
+              type="text"
+              placeholder="Include CSS selector"
+              value={includeSelector}
+              onChange={(e) => setIncludeSelector(e.target.value)}
+              className="input-dark text-xs"
+            />
+            <input
+              type="text"
+              placeholder="Exclude CSS selector"
+              value={excludeSelector}
+              onChange={(e) => setExcludeSelector(e.target.value)}
+              className="input-dark text-xs"
+            />
+          </div>
+          <div className="flex flex-wrap gap-4 text-[11px] text-[#4b5548]">
+            <label className="flex items-center gap-1.5">
+              <input type="checkbox" checked={extractLinks} onChange={(e) => setExtractLinks(e.target.checked)} />
+              Extract Links
+            </label>
+            <label className="flex items-center gap-1.5">
+              <input type="checkbox" checked={extractImages} onChange={(e) => setExtractImages(e.target.checked)} />
+              Extract Images
+            </label>
+            <label className="flex items-center gap-1.5">
+              <input type="checkbox" checked={extractMetadata} onChange={(e) => setExtractMetadata(e.target.checked)} />
+              Extract Metadata
+            </label>
+          </div>
+        </div>
+      )}
+
+      {mode === "browser" && (
+        <div className="grid gap-2.5 rounded-lg border border-[#dedfd4] bg-[#f7f6f1] p-3 text-xs sm:grid-cols-3">
+          <div className="sm:col-span-2">
+            <label htmlFor="ask-browser-url" className="mb-1 block text-[#4b5548]">
+              Start URL (SSRF-checked public HTTPS/HTTP)
+            </label>
+            <input
+              id="ask-browser-url"
+              type="url"
+              value={browserUrl}
+              onChange={(e) => setBrowserUrl(e.target.value)}
+              className="input-dark font-mono text-xs"
+            />
+          </div>
+          <div>
+            <label htmlFor="ask-browser-timeout" className="mb-1 block text-[#4b5548]">
+              Session Timeout
+            </label>
+            <select
+              id="ask-browser-timeout"
+              value={browserTimeout}
+              onChange={(e) => setBrowserTimeout(Number(e.target.value) as 5 | 15 | 30 | 60)}
+              className="input-dark text-xs"
+            >
+              <option value={5}>5 min</option>
+              <option value={15}>15 min</option>
+              <option value={30}>30 min</option>
+              <option value={60}>60 min</option>
+            </select>
+          </div>
+        </div>
+      )}
+
+      {mode === "monitor" && (
+        <div className="grid gap-2.5 rounded-lg border border-[#dedfd4] bg-[#f7f6f1] p-3 text-xs sm:grid-cols-3">
+          <input
+            type="text"
+            placeholder="Monitor Rule Name"
+            value={monitorName}
+            onChange={(e) => setMonitorName(e.target.value)}
+            className="input-dark text-xs"
+          />
+          <input
+            type="text"
+            placeholder="URL or Topic (e.g. https://apeda.gov.in/)"
+            value={monitorTarget}
+            onChange={(e) => setMonitorTarget(e.target.value)}
+            className="input-dark text-xs"
+          />
+          <select
+            aria-label="Monitor cadence"
+            value={monitorCadence}
+            onChange={(e) => setMonitorCadence(Number(e.target.value))}
+            className="input-dark text-xs"
+          >
+            <option value={15}>Every 15 min</option>
+            <option value={60}>Hourly</option>
+            <option value={360}>Every 6 hours</option>
+            <option value={1440}>Daily</option>
+          </select>
+        </div>
+      )}
+
+      {mode === "datasets" && (
+        <div className="grid gap-2.5 rounded-lg border border-[#dedfd4] bg-[#f7f6f1] p-3 text-xs sm:grid-cols-2">
+          <input
+            type="text"
+            placeholder="Dataset Name (e.g. UAE Basmati Buyers)"
+            value={datasetName}
+            onChange={(e) => setDatasetName(e.target.value)}
+            className="input-dark text-xs"
+          />
+          <input
+            type="text"
+            placeholder="Columns (comma-separated)"
+            value={datasetColumns}
+            onChange={(e) => setDatasetColumns(e.target.value)}
+            className="input-dark font-mono text-xs"
+          />
+        </div>
+      )}
+
+      {/* Common Filters, Brain & Depth */}
+      <div className="grid gap-2.5 sm:grid-cols-5">
+        <select
+          aria-label="Local AI brain"
+          value={selectedModel}
+          onChange={(e) => setSelectedModel(e.target.value)}
+          className="input-dark text-xs"
+        >
+          <option value="">Brain: Auto (Llama 3.2)</option>
+          {installedModels
+            .filter((m) => !m.startsWith("nomic-embed"))
+            .map((m) => (
+              <option key={m} value={m}>
+                Brain: {m}
+              </option>
+            ))}
+        </select>
+        <select
+          aria-label="Research depth"
+          value={depth}
+          onChange={(e) => setDepth(e.target.value as AskDepth)}
+          className="input-dark text-xs"
+        >
+          <option value="quick">Depth: Quick</option>
+          <option value="standard">Depth: Standard</option>
+          <option value="deep">Depth: Deep</option>
+        </select>
+        <select
+          aria-label="Target country"
+          value={country}
+          onChange={(e) => setCountry(e.target.value)}
+          className="input-dark text-xs"
+        >
+          <option value="">All Countries</option>
+          {COMMON_COUNTRIES.map((c) => (
+            <option key={c.code} value={c.code}>
+              {c.code} · {c.name}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Agricultural category"
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
+          className="input-dark text-xs"
+        >
+          <option value="">All Ag Categories</option>
+          {AG_CATEGORIES.map((c) => (
+            <option key={c.slug} value={c.slug}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        <input
+          type="text"
+          aria-label="HS code filter"
+          placeholder="HS Code (e.g. 100630)"
+          value={hsCode}
+          onChange={(e) => setHsCode(e.target.value)}
+          className="input-dark font-mono text-xs"
+        />
+      </div>
+
+      {/* Advanced Controls Toggle (Schema, Budgets, Vault, Profiles, Attachments) */}
+      <div>
+        <button
+          type="button"
+          onClick={() => setShowAdvanced((v) => !v)}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#254b35] hover:underline"
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+          {showAdvanced ? "Hide Schema, Budgets, Vault & Attachments" : "Schema, Budgets, Vault & Attachments"}
+        </button>
+
+        {showAdvanced && (
+          <div className="mt-3 space-y-3 rounded-lg border border-[#dedfd4] bg-[#f7f6f1] p-3 text-xs">
+            <div className="grid gap-2.5 sm:grid-cols-3">
+              <div>
+                <label htmlFor="ask-max-rec" className="mb-1 block text-[#4b5548]">
+                  Max Records
+                </label>
+                <input
+                  id="ask-max-rec"
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={maxRecords}
+                  onChange={(e) => setMaxRecords(Number(e.target.value))}
+                  className="input-dark text-xs"
+                />
+              </div>
+              <div>
+                <label htmlFor="ask-max-sec" className="mb-1 block text-[#4b5548]">
+                  Time Cap (sec)
+                </label>
+                <input
+                  id="ask-max-sec"
+                  type="number"
+                  min={10}
+                  max={300}
+                  value={maxSeconds}
+                  onChange={(e) => setMaxSeconds(Number(e.target.value))}
+                  className="input-dark text-xs"
+                />
+              </div>
+              <div>
+                <label htmlFor="ask-max-usd" className="mb-1 block text-[#4b5548]">
+                  External Spend Cap ($0 = Local Free)
+                </label>
+                <input
+                  id="ask-max-usd"
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={maxCostUsd}
+                  onChange={(e) => setMaxCostUsd(Number(e.target.value))}
+                  className="input-dark text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              <div>
+                <label htmlFor="ask-profile-sel" className="mb-1 block text-[#4b5548]">
+                  Browser Profile (Optional)
+                </label>
+                <select
+                  id="ask-profile-sel"
+                  value={browserProfileId}
+                  onChange={(e) => setBrowserProfileId(e.target.value)}
+                  className="input-dark text-xs"
+                >
+                  <option value="">Ephemeral Isolated Context</option>
+                  {browserProfiles.map((bp) => (
+                    <option key={bp.id} value={bp.id}>
+                      {bp.name} ({bp.domain_scope})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <span className="mb-1 block text-[#4b5548]">Vault Credential Refs</span>
+                {vaultSecrets.length === 0 ? (
+                  <p className="text-[11px] text-[#737c6d]">No Vault secret refs configured</p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {vaultSecrets.map((vs) => (
+                      <label key={vs.id} className="inline-flex items-center gap-1 text-[11px]">
+                        <input
+                          type="checkbox"
+                          checked={selectedVaultRefs.includes(vs.id)}
+                          onChange={() =>
+                            setSelectedVaultRefs((prev) =>
+                              prev.includes(vs.id)
+                                ? prev.filter((x) => x !== vs.id)
+                                : [...prev, vs.id]
+                            )
+                          }
+                        />
+                        {vs.name}
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="ask-schema-json" className="mb-1 block text-[#4b5548]">
+                Structured Output Schema (optional JSON)
+              </label>
+              <textarea
+                id="ask-schema-json"
+                rows={2}
+                value={schemaText}
+                onChange={(e) => setSchemaText(e.target.value)}
+                placeholder='{"company_name": "string", "hs_code": "string"}'
+                className="input-dark font-mono text-xs"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="url"
+                placeholder="Attach permitted URL (https://...)"
+                value={attachmentUrl}
+                onChange={(e) => setAttachmentUrl(e.target.value)}
+                className="input-dark flex-1 text-xs"
+              />
+              <button
+                type="button"
+                onClick={handleAddAttachment}
+                className="btn-secondary px-3 py-1.5 text-xs"
+              >
+                Add URL
+              </button>
+              <label className="btn-secondary inline-flex cursor-pointer items-center gap-1 px-3 py-1.5 text-xs">
+                <Paperclip className="h-3.5 w-3.5" />
+                Attach PDF/CSV/XLSX
+                <input
+                  type="file"
+                  accept=".pdf,.csv,.xlsx,.txt"
+                  className="sr-only"
+                  onChange={(e) => handleFileAttachment(e.target.files?.[0] || null)}
+                />
+              </label>
+            </div>
+            {attachments.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {attachments.map((att, idx) => (
+                  <span
+                    key={idx}
+                    className="rounded border border-[#dedfd4] bg-[#fffefa] px-2 py-0.5 text-[11px] text-[#20291f]"
+                  >
+                    {att.name}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Action Buttons */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#dedfd4] pt-3">
+        <span className="text-[11px] text-[#4b5548]">
+          Read-only research default · Zero fake leads · External sends require manual approval
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {isRunning && activeJob && (
+            <button
+              type="button"
+              onClick={() => onCancel(activeJob.id)}
+              className="btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs text-[#a52d35]"
+            >
+              <Square className="h-3.5 w-3.5" /> Cancel Job
+            </button>
+          )}
+          {activeJob && (activeJob.status === "failed" || activeJob.status === "cancelled") && (
+            <button
+              type="button"
+              onClick={() => onRetry(activeJob.id)}
+              className="btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs"
+            >
+              <RotateCcw className="h-3.5 w-3.5" /> Retry
+            </button>
+          )}
+          <button
+            type="submit"
+            disabled={submitting}
+            className="btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs"
+          >
+            <Play className="h-3.5 w-3.5" />
+            {submitting ? "Running..." : `Run ${mode.toUpperCase()}`}
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}

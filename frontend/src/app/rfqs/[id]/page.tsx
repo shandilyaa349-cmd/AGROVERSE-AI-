@@ -418,7 +418,7 @@ export default function RfqDetailPage() {
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-2">
                       <DemoBadge isDemo={m.is_demo} />
-                      <VerificationBadge status={m.verification_tier} />
+                      <VerificationBadge status={m.verification_tier} scope="Supplier" />
                       {m.hs_code && <span className="font-mono text-slate-400">HS {m.hs_code}</span>}
                     </div>
                     {m.reasons && m.reasons.length > 0 && (

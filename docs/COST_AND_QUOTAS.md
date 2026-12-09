@@ -87,3 +87,24 @@ Verified in `backend/tests/test_security_controls.py::test_tenant_quota_hard_cap
 | Scenario | Local / Self-Hosted Stack | Managed Free-Tier Stack | Early Production Paid Baseline |
 |---|---|---|---|
 | **Monthly Infrastructure Cost** | **$0 / mo** (Docker / Local PG16 + Local Storage + Ollama) | **$0 / mo** (within Supabase Free, R2 Free, Turnstile Free, Resend Free, Public GH Actions; subject to 7-day Supabase pause & 100 emails/day cap) | **~$45–$65 / mo** (Supabase Pro $25 + Resend Pro $20 + R2 Free/low overage + VPS/App host ~$5–$20; Turnstile Free $0) |
+
+---
+
+## 6. V2.5 ASK Runtime, Local Inference & Optional Provider Quotas
+
+### A. Local ASK Compute & Resource Budget ($0 External API Cost)
+| Runtime Component | Local Cost | Host / Resource Limits Observed (`2026-12-08`) | Hard Application Caps (`ask_guards.py`) | Reference URL |
+|---|---|---|---|---|
+| **Ollama Local LLM** (`llama3.2:3b` default, `qwen3:4b` selectable) | **$0** | `llama3.2:3b` Q4_K_M uses ~2.57 GB RAM (~37.15s tool-call / ~7.02s JSON on CPU); `qwen3:4b` uses ~3.19 GB RAM (timed out at 120s on tool-calls on 7.82 GB host) | Max `3` concurrent ASK jobs/org; depth token caps (`quick=8k`, `standard=25k`, `deep=60k`); deterministic zero-key fallback if Ollama unavailable | https://docs.ollama.com/capabilities/tool-calling |
+| **Playwright Chromium** (Local isolated browser sessions) | **$0** | ~150–400 MB RAM per active Chromium context; cached locally | Allowed timeouts `5|15|30|60` min only; max `2` concurrent browser sessions/org; automatic expiry teardown; SSRF-checked URLs | https://playwright.dev/python/docs/intro |
+| **Private SearXNG JSON** (Optional Docker profile) | **$0** | Local container (~128–256 MB RAM); falls back to direct public HTTP + curated source registry if absent | Rate-limited per org (`ai_job` bucket); domain allow/block lists; result count capped | https://docs.searxng.org/dev/search_api.html |
+| **Direct Fetch (`httpx` + `trafilatura`)** | **$0** | Bandwidth-bound | Max `10` URLs per fetch batch (`MAX_FETCH_URLS_PER_BATCH=10`), `5 MiB` max payload per document, SSRF IP/DNS blocklist | Local runtime |
+| **Optional Cloud LLM / Search / Remote MCP** | Metered (disabled by default) | Disabled (`ASK_OPTIONAL_INTEGRATIONS_ENABLED=false`, `ASK_MCP_CLIENT_ENABLED=false`, `ASK_MCP_SERVER_ENABLED=false`) | Hard per-job `max_estimated_cost_usd` (`$0.50` default) + `usage_records` tracking + explicit `integration_grants` budget caps | https://modelcontextprotocol.io/docs/2026-07-28/getting-started/intro |
+
+### B. V2.5 ASK Billing & Abuse Risks
+1. **Monitor Rule Polling Loops:** Unbounded 1-minute monitor schedules can hammer target government portals or trigger external search/LLM spend.
+   - *Mitigation:* Enforce minimum cadence bounds, `expires_at` support, deduplicated `alert_dedupe_key` notifications, and per-tenant daily job caps.
+2. **Zombie Chromium Browser Contexts:** Unclosed browser sessions can exhaust host RAM (especially on 8 GB hosts).
+   - *Mitigation:* Hard cap of `2` concurrent browser sessions per org, strict `5|15|30|60` min expiry, and manual `POST /api/ask/browser/sessions/{id}/stop` teardown.
+3. **Dataset Extraction & Cloud LLM Token Overruns:** Deep research across 30+ URLs with optional paid OpenAI-compatible keys can multiply token cost.
+   - *Mitigation:* `AskBudgetTracker` enforces atomic step, URL, record, token, and `max_estimated_cost_usd` caps before each model/fetch call and persists partial verified results instead of retrying endlessly.

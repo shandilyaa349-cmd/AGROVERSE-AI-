@@ -17,7 +17,7 @@ International **agriculture-only B2B bulk trade marketplace** (India-first suppl
 - Node.js 20+ (for `frontend/`)
 - Optional: Ollama (`ollama serve`) for local LLM enrichment (all core flows work with zero API keys via deterministic fallback).
 
-### 2. PostgreSQL 16 (Isolated Local Cluster on Port 5439)
+### 2. PostgreSQL 16 (Local Development Cluster on Port 5439)
 
 ```powershell
 D:\pgsql16\bin\initdb.exe -D "d:\AGO AI\.local-pgdata" -U agro_admin -A trust -E UTF8 --locale=C
@@ -33,20 +33,40 @@ D:\pgsql16\bin\psql.exe -h 127.0.0.1 -p 5439 -U agro_admin -d postgres -c "CREAT
 D:\pgsql16\bin\psql.exe -h 127.0.0.1 -p 5439 -U agro_admin -d agroverse_db -c "GRANT ALL PRIVILEGES ON DATABASE agroverse_db TO agroverse; GRANT USAGE, CREATE ON SCHEMA public TO agroverse;"
 ```
 
-### 3. Backend (FastAPI + Alembic)
+### 3. Backend (FastAPI + Alembic, Local Port 8001)
 
 ```powershell
 cd "d:\AGO AI\Aggro-AI\backend"
 python -m venv .venv
 .\.venv\Scripts\pip.exe install -r requirements.txt
-Copy-Item ..\.env.example .env
+Copy-Item ..\.env.local.example .env
 .\.venv\Scripts\alembic.exe upgrade head
 .\.venv\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8001
 ```
 
-> Note: Default Docker Compose port is `8000`; use `--port 8001` locally if `8000` is occupied on your workstation.
+> Local development uses `8001` and Docker Compose uses `8000`. Keep the matching frontend API URL for the environment you start.
 
-### 4. Backend Tests & Linting
+For a PostgreSQL-first local startup, use the helper from the repository root:
+
+```powershell
+cd "d:\AGO AI\Aggro-AI"
+.\scripts\start_local.ps1
+```
+
+It starts PostgreSQL if it is stopped, waits for port `5439` to accept connections, applies migrations, and only then starts FastAPI on `8001`. If PostgreSQL is unavailable, the script stops before starting FastAPI.
+
+### 4. Frontend (Next.js, Local Port 3001)
+
+```powershell
+cd "d:\AGO AI\Aggro-AI\frontend"
+npm ci
+Copy-Item .env.local.example .env.local
+npm run dev -- -p 3001
+```
+
+Open `http://localhost:3001`. The local frontend calls `http://127.0.0.1:8001/api/v1`.
+
+### 5. Backend Tests & Linting
 
 ```powershell
 cd "d:\AGO AI\Aggro-AI\backend"
@@ -54,16 +74,26 @@ cd "d:\AGO AI\Aggro-AI\backend"
 .\.venv\Scripts\pytest.exe -v tests/test_backend_api.py
 ```
 
-### 5. Docker Compose (When Docker Daemon is Running)
+### 6. Docker Compose (Standard Ports: 3000 / 8000 / 5432)
 
 ```powershell
 Copy-Item .env.example .env
 docker compose up --build
 ```
 
-## Demo Accounts (`is_demo = true`, Password: `DemoPass#2026!`)
+Docker initializes or hardens the configured application role as a non-superuser with `NOBYPASSRLS` before migrations run. The backend waits for PostgreSQL and is not marked healthy until `/ready` confirms the database and runtime-role checks.
 
-- Buyer (UAE): `buyer.demo@agroverse.example`
-- Supplier (India - Rice/Pulses): `supplier.demo@agroverse.example`
-- Supplier (India - Spices/Nuts): `spices.demo@agroverse.example`
-- Admin / Moderator: `admin.demo@agroverse.example`
+Optional ASK private SearXNG search profile:
+
+```powershell
+docker compose --profile ask-search up --build
+```
+
+### 7. V2.5 ASK Workspace & Section 7 Integrations
+
+- **Local-First Zero-Key Default:** Core marketplace and `/ask` workspace (`Auto`, `Agent`, `Search`, `Fetch`, `Browser`, `Monitor`, `Research`, `Datasets`) run locally with zero external API keys using `OLLAMA_MODEL=llama3.2:3b` (when Ollama is running) or deterministic fallback.
+- **Disabled-by-Default Extensions:** `ASK_OPTIONAL_INTEGRATIONS_ENABLED=false`, `ASK_MCP_CLIENT_ENABLED=false`, and `ASK_MCP_SERVER_ENABLED=false` by default in `.env.example`.
+
+## Local / staging demo fixtures
+
+Development and staging may seed clearly marked `is_demo = true` records when `DEMO_SEED_PASSWORD` is provided through a private environment or secret store. Demo credentials are intentionally not published in this repository and are never seeded or accepted in production. Use a separate staging-only password and rotate it when sharing access.

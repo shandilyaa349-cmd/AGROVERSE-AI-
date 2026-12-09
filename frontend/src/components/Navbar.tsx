@@ -23,6 +23,7 @@ const NAV_LINKS = [
   { href: "/buyers", label: "Buyers" },
   { href: "/rfqs", label: "RFQs" },
   { href: "/trade-intelligence", label: "Trade Intel" },
+  { href: "/ask", label: "ASK" },
 ];
 
 export function Navbar() {

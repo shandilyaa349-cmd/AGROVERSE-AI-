@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import secrets
 import uuid
 
@@ -18,6 +19,9 @@ from app.services.email import LocalInboxEmailAdapter
 
 @pytest.fixture(scope="module")
 def client() -> TestClient:
+    sec = getattr(app.state, "security_runtime", None)
+    if sec is not None:
+        sec.rate_limiter.reset()
     with TestClient(app) as c:
         yield c
 
@@ -43,10 +47,22 @@ def _register_user(client: TestClient, *, org_type: str, country: str = "IN") ->
 def _login_demo(client: TestClient, email: str) -> dict:
     resp = client.post(
         "/api/v1/auth/login",
-        json={"email": email, "password": "DemoPass#2026!"},
+        json={"email": email, "password": os.environ["DEMO_SEED_PASSWORD"]},
     )
     assert resp.status_code == 200, resp.text
     return resp.json()
+
+
+def test_blank_turnstile_token_allowed_when_not_enforced(client: TestClient) -> None:
+    resp = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "buyer.demo@agroverse.example",
+            "password": os.environ["DEMO_SEED_PASSWORD"],
+            "turnstile_token": "   ",
+        },
+    )
+    assert resp.status_code == 200, resp.text
 
 
 def test_health_and_readiness(client: TestClient) -> None:
@@ -174,6 +190,10 @@ def test_catalog_search_non_ag_enforcement_and_safe_csv(client: TestClient) -> N
         headers=sup_headers,
     )
     assert good_prod.status_code == 201, good_prod.text
+    product_payload = good_prod.json()
+    assert product_payload["disclosure"]["listing_type"] == "marketplace_listing"
+    assert product_payload["disclosure"]["availability_basis"] == "supplier_declared"
+    assert product_payload["disclosure"]["government_record_status"] == "not_automatically_verified"
 
     # Search with filters
     search = client.get(
@@ -283,6 +303,13 @@ def test_full_trade_workflow_and_cross_tenant_isolation(client: TestClient) -> N
     )
     assert acc.status_code == 200
     assert acc.json()["status"] == "accepted"
+
+    execution_integrations = client.get("/api/v1/orders/integrations", headers=buyer_h)
+    assert execution_integrations.status_code == 200
+    integration_rows = execution_integrations.json()
+    assert len(integration_rows) == 6
+    assert all(row["enabled"] is False for row in integration_rows)
+    assert all(row["status"] == "not_connected" for row in integration_rows)
 
     order_resp = client.post(
         "/api/v1/orders",

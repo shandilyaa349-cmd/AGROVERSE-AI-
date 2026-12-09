@@ -1,5 +1,6 @@
 from functools import lru_cache
 from typing import List
+from urllib.parse import urlparse
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -15,9 +16,10 @@ class Settings(BaseSettings):
     APP_ENV: str = "development"
     DEBUG: bool = False
     API_V1_PREFIX: str = "/api/v1"
-    BACKEND_PORT: int = 8000
-    FRONTEND_URL: str = "http://localhost:3000"
-    CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001"
+    # Local verification defaults. Docker overrides these through compose env vars.
+    BACKEND_PORT: int = 8001
+    FRONTEND_URL: str = "http://localhost:3001"
+    CORS_ORIGINS: str = "http://localhost:3001,http://127.0.0.1:3001"
 
     DATABASE_URL: str = (
         "postgresql+psycopg2://agroverse:agroverse_dev_pass@127.0.0.1:5439/agroverse_db"
@@ -40,26 +42,56 @@ class Settings(BaseSettings):
     S3_BUCKET_NAME: str = "agroverse-private"
     S3_ACCESS_KEY_ID: str = ""
     S3_SECRET_ACCESS_KEY: str = ""
+    S3_REGION: str = "auto"
+    S3_PRESIGNED_URL_TTL_SECONDS: int = 120
     MAX_UPLOAD_BYTES: int = 10 * 1024 * 1024  # 10 MB
 
     EMAIL_BACKEND: str = "local_inbox"
     LOCAL_EMAIL_INBOX_PATH: str = "./storage_data/email_inbox"
     RESEND_API_KEY: str = ""
     EMAIL_FROM: str = "no-reply@agroverse.example"
+    EMAIL_REPLY_TO: str = ""
+    EMAIL_DOMAIN_VERIFIED: bool = False
+    EMAIL_WEBHOOK_SECRET: str = ""
+    EMAIL_UNSUBSCRIBE_URL: str = ""
 
     TURNSTILE_SITE_KEY: str = ""
     TURNSTILE_SECRET_KEY: str = ""
     TURNSTILE_ENFORCE: bool = False
+    DEMO_SEED_PASSWORD: str = ""
 
     AI_PROVIDER: str = "fallback"
     OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
-    OLLAMA_MODEL: str = "llama3.2"
+    OLLAMA_MODEL: str = "llama3.2:3b"
+    SEARXNG_BASE_URL: str = ""
     OPENAI_COMPAT_BASE_URL: str = ""
     OPENAI_COMPAT_API_KEY: str = ""
     OPENAI_COMPAT_MODEL: str = ""
 
+    # Section 7 Optional Integrations, Plugins & MCP (disabled by default)
+    ASK_OPTIONAL_INTEGRATIONS_ENABLED: bool = False
+    ASK_MCP_CLIENT_ENABLED: bool = False
+    ASK_MCP_SERVER_ENABLED: bool = False
+    VAULT_MASTER_KEY: str = ""
+    ASK_BROWSER_MAX_TIMEOUT_MINUTES: int = 60
+    ASK_FETCH_MAX_URLS: int = 10
+
+    # Official aggregate-data connectors.  Preview access is opt-in so local
+    # startup never makes an external request unexpectedly.
     UN_COMTRADE_API_KEY: str = ""
-    FAOSTAT_API_BASE_URL: str = "https://fenixservices.fao.org/faostat/api/v1/en"
+    UN_COMTRADE_SUBSCRIPTION_KEY: str = ""
+    UN_COMTRADE_PUBLIC_PREVIEW_ENABLED: bool = False
+    UN_COMTRADE_API_URL: str = "https://comtradeapi.un.org/data/v1/get/C/A/HS"
+    UN_COMTRADE_PREVIEW_URL: str = "https://comtradeapi.un.org/public/v1/preview/C/A/HS"
+    FAOSTAT_LIVE_ENABLED: bool = False
+    FAOSTAT_API_BASE_URL: str = "https://faostatservices.fao.org/api/v1/en"
+    FAOSTAT_TRADE_DOMAIN: str = "TM"
+    APEDA_API_BASE_URL: str = ""
+    APEDA_API_KEY: str = ""
+    APEDA_API_PATH: str = ""
+    DGFT_API_BASE_URL: str = ""
+    DGFT_API_KEY: str = ""
+    DGFT_API_PATH: str = ""
 
     DEFAULT_ORG_AI_DAILY_BUDGET: int = 50
     DEFAULT_ORG_UPLOAD_BYTES_CAP: int = 100 * 1024 * 1024  # 100 MB
@@ -67,6 +99,59 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> List[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
+
+def validate_production_configuration(settings: Settings) -> None:
+    """Refuse startup when a public deployment still contains local-only defaults."""
+    if settings.APP_ENV.strip().lower() != "production":
+        return
+
+    errors: list[str] = []
+    if settings.DEMO_SEED_PASSWORD.strip():
+        errors.append("DEMO_SEED_PASSWORD must be empty in production")
+    if settings.DEBUG:
+        errors.append("DEBUG must be false")
+    if len(settings.JWT_SECRET_KEY) < 32 or settings.JWT_SECRET_KEY.startswith("change-me-local-dev-only"):
+        errors.append("JWT_SECRET_KEY must be a strong production secret")
+
+    frontend = urlparse(settings.FRONTEND_URL)
+    if frontend.scheme != "https" or not frontend.netloc:
+        errors.append("FRONTEND_URL must be an HTTPS public origin")
+    origins = settings.cors_origin_list
+    if not origins or "*" in origins:
+        errors.append("CORS_ORIGINS must list explicit HTTPS frontend origins")
+    elif any(urlparse(origin).scheme != "https" or not urlparse(origin).netloc for origin in origins):
+        errors.append("CORS_ORIGINS may not contain localhost, HTTP, or malformed origins in production")
+
+    for name, database_url in (("DATABASE_URL", settings.DATABASE_URL), ("DATABASE_ADMIN_URL", settings.DATABASE_ADMIN_URL)):
+        hostname = (urlparse(database_url).hostname or "").lower()
+        if hostname in {"", "localhost", "127.0.0.1", "::1"}:
+            errors.append(f"{name} must point to managed/private production PostgreSQL")
+
+    storage_backend = settings.STORAGE_BACKEND.strip().lower()
+    if storage_backend not in {"s3", "r2", "minio"}:
+        errors.append("STORAGE_BACKEND must be s3, r2, or minio in production")
+    if not settings.S3_BUCKET_NAME.strip() or not settings.S3_ACCESS_KEY_ID.strip() or not settings.S3_SECRET_ACCESS_KEY.strip():
+        errors.append("S3_BUCKET_NAME, S3_ACCESS_KEY_ID, and S3_SECRET_ACCESS_KEY are required")
+
+    if settings.EMAIL_BACKEND.strip().lower() == "local_inbox":
+        errors.append("EMAIL_BACKEND=local_inbox is development-only")
+    email_from = settings.EMAIL_FROM.strip().lower()
+    email_domain = email_from.rsplit("@", 1)[-1] if "@" in email_from else ""
+    if not settings.RESEND_API_KEY.strip() or not settings.EMAIL_DOMAIN_VERIFIED:
+        errors.append("Transactional email provider and verified sender domain are required")
+    if not email_domain or email_domain.endswith(".example") or "." not in email_domain:
+        errors.append("EMAIL_FROM must use a real production sending domain")
+    if not settings.EMAIL_WEBHOOK_SECRET.strip() or not settings.EMAIL_UNSUBSCRIBE_URL.strip():
+        errors.append("Email webhook and unsubscribe configuration are required")
+
+    if not settings.TURNSTILE_SITE_KEY.strip() or not settings.TURNSTILE_SECRET_KEY.strip():
+        errors.append("TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY are required")
+    if not settings.TURNSTILE_ENFORCE:
+        errors.append("TURNSTILE_ENFORCE must be true")
+
+    if errors:
+        raise RuntimeError("Production configuration is incomplete: " + "; ".join(errors))
 
 
 @lru_cache

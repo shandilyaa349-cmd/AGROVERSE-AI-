@@ -31,6 +31,9 @@ def get_security_posture(request: Request) -> dict[str, Any]:
         "environment": runtime.settings.environment,
         "rate_limit_enabled": runtime.settings.rate_limit_enabled,
         "turnstile_mode": runtime.settings.turnstile_mode,
+        "turnstile_enforce": runtime.settings.turnstile_enforce
+        or runtime.settings.environment.lower() == "production",
+        "turnstile_fail_closed": runtime.settings.turnstile_fail_closed,
         "max_upload_bytes": runtime.settings.max_upload_bytes,
         "max_concurrent_requests_per_client": runtime.settings.max_concurrent_requests_per_client,
         "request_id": get_request_id(),

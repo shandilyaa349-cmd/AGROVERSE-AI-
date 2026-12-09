@@ -47,6 +47,7 @@ from app.schemas.auth import (
     TokenPairResponse,
     UserOut,
 )
+from app.security import TurnstileResult, TurnstileVerificationError
 from app.services.audit import record_audit_log
 from app.services.email import LocalInboxEmailAdapter, get_email_adapter
 
@@ -59,13 +60,35 @@ def _slugify(value: str) -> str:
 
 
 def check_turnstile_if_applicable(request: Request, token: str | None) -> None:
+    settings = get_settings()
+    is_production = settings.APP_ENV.strip().lower() == "production"
     sec = getattr(request.app.state, "security_runtime", None)
     if sec is None:
+        if is_production or settings.TURNSTILE_ENFORCE:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Bot protection is not initialized.",
+            )
         return
     header_token = request.headers.get("x-turnstile-token")
-    effective_token = token if token is not None else header_token
-    settings = get_settings()
-    if settings.TURNSTILE_ENFORCE or effective_token is not None:
+    raw_token = token if token is not None else header_token
+    effective_token = (raw_token or "").strip() or None
+    if is_production and (not settings.TURNSTILE_SITE_KEY.strip() or not settings.TURNSTILE_SECRET_KEY.strip()):
+        missing = []
+        if not settings.TURNSTILE_SITE_KEY.strip():
+            missing.append("TURNSTILE_SITE_KEY")
+        if not settings.TURNSTILE_SECRET_KEY.strip():
+            missing.append("TURNSTILE_SECRET_KEY")
+        raise TurnstileVerificationError(
+            TurnstileResult(
+                success=False,
+                reason="missing_configuration",
+                mode="live",
+                error_codes=tuple(f"missing-{name.lower()}" for name in missing),
+            ),
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    if settings.TURNSTILE_ENFORCE or is_production or effective_token is not None:
         remote_ip = request.client.host if request.client else None
         sec.turnstile.require(effective_token, remote_ip=remote_ip)
 
@@ -102,6 +125,13 @@ def register(
 
     set_rls_context(db, bypass=True)
     email = payload.email.strip().lower()
+    if get_settings().APP_ENV.strip().lower() == "production" and (
+        email.endswith("@agroverse.example") or ".demo@" in email
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Demo accounts and reserved demo domains are disabled in production.",
+        )
     existing = db.query(User).filter(User.email == email).first()
     if existing:
         raise HTTPException(
@@ -218,6 +248,8 @@ def login(
     org = db.get(Organization, membership.organization_id)
     if not org:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization not found.")
+    if get_settings().APP_ENV.strip().lower() == "production" and (user.is_demo or org.is_demo):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password.")
 
     access_token, refresh_token = _issue_session_tokens(
         db, user_id=user.id, org_id=org.id, role=membership.role
@@ -279,8 +311,11 @@ def refresh_session(
         .filter(Membership.user_id == user_id, Membership.organization_id == org_id)
         .first()
     )
-    if not user or not user.is_active or user.deleted_at is not None or not membership:
+    org = db.get(Organization, org_id)
+    if not user or not user.is_active or user.deleted_at is not None or not membership or not org:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account inactive or missing.")
+    if get_settings().APP_ENV.strip().lower() == "production" and (user.is_demo or org.is_demo):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Demo accounts are disabled.")
 
     stored.revoked_at = now
     access_token, new_refresh_token = _issue_session_tokens(
@@ -372,6 +407,8 @@ def request_account_recovery(
     set_rls_context(db, bypass=True)
     email = payload.email.strip().lower()
     user = db.query(User).filter(User.email == email, User.is_active.is_(True)).first()
+    if user and get_settings().APP_ENV.strip().lower() == "production" and user.is_demo:
+        user = None
     if user and user.deleted_at is None:
         raw_token = secrets.token_urlsafe(32)
         reset = PasswordResetToken(

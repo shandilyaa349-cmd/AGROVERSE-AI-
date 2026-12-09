@@ -31,11 +31,15 @@ class ResearchJob(Base):
     __tablename__ = "research_jobs"
     __table_args__ = (
         CheckConstraint(
-            "job_type IN ('buyer_discovery', 'supplier_discovery', 'trade_flow_sync', 'rfq_matching')",
+            "job_type IN ("
+            "'buyer_discovery', 'supplier_discovery', 'trade_flow_sync', 'rfq_matching', "
+            "'ask_auto', 'ask_agent', 'ask_search', 'ask_fetch', 'ask_browser', "
+            "'ask_monitor', 'ask_research', 'ask_datasets'"
+            ")",
             name="ck_research_job_type",
         ),
         CheckConstraint(
-            "status IN ('queued', 'running', 'completed', 'failed')",
+            "status IN ('queued', 'running', 'completed', 'failed', 'cancelled', 'partial')",
             name="ck_research_job_status",
         ),
         Index("ix_research_jobs_org_status", "organization_id", "status"),
@@ -48,13 +52,26 @@ class ResearchJob(Base):
     requested_by_user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
+    conversation_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("ask_conversations.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     job_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    mode: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    depth: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     query_params: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    budget_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSONB, nullable=True)
+    usage_summary_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSONB, nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="queued")
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    idempotency_key: Mapped[Optional[str]] = mapped_column(String(120), nullable=True, index=True)
     provider_used: Mapped[str] = mapped_column(String(60), nullable=False, default="fallback")
     result_summary: Mapped[Optional[dict[str, Any]]] = mapped_column(JSONB, nullable=True)
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
     completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
@@ -69,7 +86,11 @@ class TradeObservation(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    # Durable provenance fields.  These deliberately live beside the observation
+    # rather than only in raw_payload so scheduled imports can be audited/queryable.
+    source_id: Mapped[str] = mapped_column(String(40), nullable=False, index=True, default="unknown")
     source_name: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    dataset_id: Mapped[str] = mapped_column(String(180), nullable=False, index=True, default="unknown")
     observation_type: Mapped[str] = mapped_column(String(40), nullable=False, default="aggregate_trade_flow")
     commodity_name: Mapped[str] = mapped_column(String(200), nullable=False)
     category_slug: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
@@ -78,10 +99,15 @@ class TradeObservation(Base):
     partner_country: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
     trade_value_usd: Mapped[Optional[Decimal]] = mapped_column(Numeric(16, 2), nullable=True)
     quantity_mt: Mapped[Optional[Decimal]] = mapped_column(Numeric(16, 3), nullable=True)
+    quantity_unit: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     period_label: Mapped[str] = mapped_column(String(40), nullable=False)
+    trade_flow: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     license_terms: Mapped[str] = mapped_column(String(255), nullable=False)
+    license_name: Mapped[Optional[str]] = mapped_column(String(180), nullable=True)
     provenance_url: Mapped[str] = mapped_column(String(300), nullable=False)
     is_public_aggregate: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    is_demo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     organization_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True
     )

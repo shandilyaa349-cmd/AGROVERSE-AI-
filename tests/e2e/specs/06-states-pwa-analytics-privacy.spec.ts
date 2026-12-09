@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { API_BASE, FRONTEND_URL, authHeaders, registerUser, uniqueEmail } from '../helpers/api';
+import { API_BASE, DEMO_PASSWORD, FRONTEND_URL, authHeaders, registerUser, uniqueEmail } from '../helpers/api';
 
 test.describe('Empty/Error/Loading States, PWA Manifest/SW, Analytics & Privacy Deletion', () => {
   test('PWA manifest, service worker registration/file, offline shell, and 404 handling', async ({ page, request }) => {
@@ -79,7 +79,7 @@ test.describe('Empty/Error/Loading States, PWA Manifest/SW, Analytics & Privacy 
 
     await page.goto(`${FRONTEND_URL}/auth/login`, { waitUntil: 'domcontentloaded' });
     await page.fill('input[type="email"]', 'buyer.demo@agroverse.example');
-    await page.fill('input[type="password"]', 'DemoPass#2026!');
+    await page.fill('input[type="password"]', DEMO_PASSWORD);
     await page.click('button[type="submit"]');
     await page.waitForURL(/\/dashboard/, { timeout: 15_000 });
 

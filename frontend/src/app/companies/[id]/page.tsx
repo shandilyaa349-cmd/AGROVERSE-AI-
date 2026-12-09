@@ -10,6 +10,7 @@ import type { CompanyPublicOut, PaginatedResponse, ProductOut } from "@/lib/type
 import { DemoBadge, StatusPill, VerificationBadge } from "@/components/StatusBadges";
 import { ProductCard } from "@/components/ProductCard";
 import { EmptyState, ErrorBanner, LoadingSkeleton } from "@/components/StateFeedback";
+import { TrustBoundaryNotice } from "@/components/TrustBoundaryNotice";
 
 export default function CompanyProfilePage() {
   const { id } = useParams<{ id: string }>();
@@ -86,7 +87,7 @@ export default function CompanyProfilePage() {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill label={company.company_type} tone="emerald" />
-              <VerificationBadge status={company.verification_status} />
+              <VerificationBadge status={company.verification_status} scope="Company" />
               <DemoBadge isDemo={company.is_demo} />
             </div>
             <h1 className="mt-3 flex items-center gap-2.5 text-2xl font-bold text-white">
@@ -121,6 +122,13 @@ export default function CompanyProfilePage() {
             {company.description}
           </p>
         )}
+
+        <div className="mt-4">
+          <TrustBoundaryNotice title="Company verification scope">
+            Verification covers the company record and submitted evidence for its stated scope and date. It does not
+            confirm every product listing, current stock, price, buyer demand, or shipping capability.
+          </TrustBoundaryNotice>
+        </div>
 
         <div className="mt-5 grid gap-3 border-t border-[#25334d] pt-4 text-xs sm:grid-cols-3">
           <div>

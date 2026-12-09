@@ -21,6 +21,7 @@ import type {
 } from "@/lib/types";
 import { ApprovalBadge, DemoBadge, StatusPill } from "@/components/StatusBadges";
 import { EmptyState, ErrorBanner, LoadingSkeleton } from "@/components/StateFeedback";
+import { TrustBoundaryNotice } from "@/components/TrustBoundaryNotice";
 
 export default function DashboardPage() {
   const { isAuthenticated, user, org, role, quota, refreshSession } = useAuth();
@@ -347,6 +348,12 @@ export default function DashboardPage() {
           <p className="mt-1 text-xs text-slate-400">
             Server validates agricultural category & matching HS code prefix (`422` if non-agricultural).
           </p>
+          <div className="mt-3">
+            <TrustBoundaryNotice title="Publishing creates a marketplace listing">
+              Stock, price, quantity, certifications, and shipping ability remain supplier-declared until separately
+              supported by evidence, a quote, and an agreed order. Government statistics do not verify this listing.
+            </TrustBoundaryNotice>
+          </div>
           <form onSubmit={handleCreateProduct} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <input
               type="text"

@@ -33,6 +33,29 @@ from .taxonomy import (
     validate_agricultural_item,
 )
 
+# UN Comtrade's v1 endpoints use its reporter/partner numeric codes.  These are
+# usually ISO numeric values, but some current statistical territories differ
+# (notably India=699 while 356 is the expired pre-1975 territory).  The product
+# accepts ISO-2/ISO-3 input, so normalize the common corridors here. Numeric
+# values are passed through; unknown alpha codes fail safely at the provider.
+_COMTRADE_CODE_BY_ISO = {
+    "AE": "784", "ARE": "784", "DE": "276", "DEU": "276",
+    "GB": "826", "GBR": "826", "IN": "699", "IND": "699",
+    "NL": "528", "NLD": "528", "US": "842", "USA": "842",
+    "CN": "156", "CHN": "156", "SG": "702", "SGP": "702",
+    "SA": "682", "SAU": "682", "JP": "392", "JPN": "392",
+    "WORLD": "0", "WLD": "0",
+}
+
+
+def _comtrade_country_code(value: str | None) -> str | None:
+    if not value:
+        return None
+    normalized = value.strip().upper()
+    if normalized.isdigit():
+        return normalized
+    return _COMTRADE_CODE_BY_ISO.get(normalized, normalized)
+
 
 class SlidingWindowRateLimiter:
     """Thread-safe per-minute and per-day sliding window rate limiter."""
@@ -265,7 +288,7 @@ class APEDAAdapter(BaseTradeDataAdapter):
 
     source_id = DataSourceId.APEDA
     source_name = "APEDA AgriXchange (India)"
-    source_url = "https://agriexchange.apeda.gov.in/"
+    source_url = "https://agriexchange.apeda.gov.in/India/Home/QuickReports"
     data_category = DataCategory.AGGREGATE_TRADE_FLOW
     provides_contact_data = False
     supports_live_api = True
@@ -282,7 +305,14 @@ class APEDAAdapter(BaseTradeDataAdapter):
     )
 
     def is_live_configured(self) -> bool:
-        return bool(os.getenv("APEDA_API_BASE_URL", "").strip() and os.getenv("APEDA_API_KEY", "").strip())
+        # APEDA publishes AgriExchange reports, not a documented open JSON
+        # endpoint.  A live request is therefore allowed only when an
+        # authorized operator supplies the endpoint path as well as credentials.
+        return bool(
+            os.getenv("APEDA_API_BASE_URL", "").strip()
+            and os.getenv("APEDA_API_KEY", "").strip()
+            and os.getenv("APEDA_API_PATH", "").strip()
+        )
 
     def _perform_live_fetch(
         self,
@@ -296,9 +326,10 @@ class APEDAAdapter(BaseTradeDataAdapter):
 
         base_url = os.environ["APEDA_API_BASE_URL"].rstrip("/")
         api_key = os.environ["APEDA_API_KEY"]
+        api_path = os.environ["APEDA_API_PATH"].strip().lstrip("/")
         try:
             resp = httpx.get(
-                f"{base_url}/trade-flows",
+                f"{base_url}/{api_path}",
                 params={
                     "hs_code": hs_code,
                     "reporter": reporter_country,
@@ -348,7 +379,14 @@ class DGFTAdapter(BaseTradeDataAdapter):
     )
 
     def is_live_configured(self) -> bool:
-        return bool(os.getenv("DGFT_API_BASE_URL", "").strip() and os.getenv("DGFT_API_KEY", "").strip())
+        # TradeStat/API Setu access is onboarding/permission based.  Do not
+        # pretend that a public /exim route exists without an operator-supplied
+        # path and credentials.
+        return bool(
+            os.getenv("DGFT_API_BASE_URL", "").strip()
+            and os.getenv("DGFT_API_KEY", "").strip()
+            and os.getenv("DGFT_API_PATH", "").strip()
+        )
 
     def _perform_live_fetch(
         self,
@@ -362,9 +400,10 @@ class DGFTAdapter(BaseTradeDataAdapter):
 
         base_url = os.environ["DGFT_API_BASE_URL"].rstrip("/")
         api_key = os.environ["DGFT_API_KEY"]
+        api_path = os.environ["DGFT_API_PATH"].strip().lstrip("/")
         try:
             resp = httpx.get(
-                f"{base_url}/exim",
+                f"{base_url}/{api_path}",
                 params={
                     "hs_code": hs_code,
                     "reporter": reporter_country,
@@ -445,10 +484,10 @@ class UNComtradeAdapter(BaseTradeDataAdapter):
             params: dict[str, Any] = {
                 "cmdCode": hs_code,
                 "period": str(period_year),
-                "reporterCode": reporter_country,
+                "reporterCode": _comtrade_country_code(reporter_country),
             }
             if partner_country:
-                params["partnerCode"] = partner_country
+                params["partnerCode"] = _comtrade_country_code(partner_country)
             resp = httpx.get(
                 base_url,
                 params=params,
@@ -526,12 +565,18 @@ class FAOSTATAdapter(BaseTradeDataAdapter):
 
         base_url = os.getenv(
             "FAOSTAT_API_BASE_URL",
-            "https://fenixservices.fao.org/faostat/api/v1/en/data/TM",
+            "https://faostatservices.fao.org/api/v1/en",
         ).rstrip("/")
+        domain = os.getenv("FAOSTAT_TRADE_DOMAIN", "TM").strip() or "TM"
+        endpoint = base_url if "/data/" in base_url else f"{base_url}/data/{domain}"
         try:
             resp = httpx.get(
-                base_url,
-                params={"year": period_year, "output_type": "json"},
+                endpoint,
+                params={
+                    "year": period_year,
+                    "area": reporter_country,
+                    "output_type": "json",
+                },
                 timeout=12.0,
             )
             resp.raise_for_status()

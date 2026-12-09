@@ -5,10 +5,20 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from fastapi import HTTPException, status
 
 from app.core.config import get_settings
+
+try:
+    import boto3
+    from botocore.client import Config as BotoConfig
+    from botocore.exceptions import ClientError
+except ImportError:  # pragma: no cover - production dependencies install boto3
+    boto3 = None
+    BotoConfig = None
+    ClientError = None
 
 try:
     from app.security.sanitization import AllowedUploadPolicy, UploadValidationError, validate_upload
@@ -26,6 +36,54 @@ class StoredObjectResult:
     size_bytes: int
     sha256_hex: str
     quarantine_status: str
+
+
+def _validate_upload_data(
+    *,
+    filename: str,
+    content_type: str,
+    data: bytes,
+    limit: int,
+) -> tuple[str, str, int, str]:
+    if validate_upload is not None and AllowedUploadPolicy is not None:
+        policy = AllowedUploadPolicy(
+            max_bytes=limit,
+            allowed_extensions=frozenset({".pdf", ".png", ".jpg", ".jpeg", ".webp", ".csv", ".txt"}),
+        )
+        try:
+            validated = validate_upload(
+                filename=filename,
+                content_type=content_type,
+                data=data,
+                policy=policy,
+            )
+        except UploadValidationError as exc:
+            http_code = (
+                status.HTTP_413_CONTENT_TOO_LARGE
+                if exc.code in {"file_too_large", "oversize_upload"}
+                else status.HTTP_422_UNPROCESSABLE_ENTITY
+            )
+            raise HTTPException(status_code=http_code, detail=str(exc)) from exc
+        return validated.safe_filename, validated.content_type, validated.size_bytes, validated.sha256
+
+    if not data or len(data) > limit:
+        raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="Invalid upload size.")
+    safe_filename = Path(filename).name
+    import hashlib
+
+    return safe_filename, content_type, len(data), hashlib.sha256(data).hexdigest()
+
+
+def _private_storage_key(storage_key: str) -> str:
+    """Reject keys that could escape the private namespace in an S3-compatible bucket."""
+    if (
+        not storage_key.startswith("private/")
+        or ".." in storage_key
+        or "\\" in storage_key
+        or not storage_key.strip()
+    ):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid private storage key.")
+    return storage_key
 
 
 class LocalPrivateStorage:
@@ -48,44 +106,17 @@ class LocalPrivateStorage:
         settings = get_settings()
         limit = max_bytes or settings.MAX_UPLOAD_BYTES
 
-        if validate_upload is not None and AllowedUploadPolicy is not None:
-            policy = AllowedUploadPolicy(
-                max_bytes=limit,
-                allowed_extensions=frozenset({".pdf", ".png", ".jpg", ".jpeg", ".webp", ".csv", ".txt"}),
-            )
-            try:
-                validated = validate_upload(
-                    filename=filename,
-                    content_type=content_type,
-                    data=data,
-                    policy=policy,
-                )
-            except UploadValidationError as exc:
-                http_code = (
-                    status.HTTP_413_CONTENT_TOO_LARGE
-                    if exc.code in {"file_too_large", "oversize_upload"}
-                    else status.HTTP_422_UNPROCESSABLE_ENTITY
-                )
-                raise HTTPException(status_code=http_code, detail=str(exc)) from exc
-
-            safe_filename = validated.safe_filename
-            resolved_ct = validated.content_type
-            size_bytes = validated.size_bytes
-            sha_hex = validated.sha256
-        else:
-            if not data or len(data) > limit:
-                raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="Invalid upload size.")
-            safe_filename = Path(filename).name
-            resolved_ct = content_type
-            size_bytes = len(data)
-            import hashlib
-
-            sha_hex = hashlib.sha256(data).hexdigest()
+        safe_filename, resolved_ct, size_bytes, sha_hex = _validate_upload_data(
+            filename=filename,
+            content_type=content_type,
+            data=data,
+            limit=limit,
+        )
 
         object_id = uuid.uuid4().hex
         storage_key = f"private/{org_id}/{purpose}/{object_id}_{safe_filename}"
         dest_path = (self.root / storage_key).resolve()
-        if not str(dest_path).startswith(str(self.root)):
+        if not dest_path.is_relative_to(self.root):
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid storage key.")
         dest_path.parent.mkdir(parents=True, exist_ok=True)
         dest_path.write_bytes(data)
@@ -100,17 +131,159 @@ class LocalPrivateStorage:
         )
 
     def read_private_bytes(self, storage_key: str) -> bytes:
+        _private_storage_key(storage_key)
         target = (self.root / storage_key).resolve()
-        if not str(target).startswith(str(self.root)) or not target.is_file():
+        if not target.is_relative_to(self.root) or not target.is_file():
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Stored object not found.")
         return target.read_bytes()
 
     def delete_private_object(self, storage_key: str) -> None:
+        _private_storage_key(storage_key)
         target = (self.root / storage_key).resolve()
-        if str(target).startswith(str(self.root)) and target.is_file():
+        if target.is_relative_to(self.root) and target.is_file():
             target.unlink()
 
+    def create_presigned_download_url(self, *, storage_key: str, expires_seconds: int) -> str | None:
+        return None
 
-def get_storage() -> LocalPrivateStorage:
+
+class S3PrivateStorage:
+    """Private S3-compatible storage for AWS S3, Cloudflare R2, or MinIO."""
+
+    def __init__(self, settings: Any) -> None:
+        if boto3 is None or BotoConfig is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="S3 storage is configured but the boto3 dependency is unavailable.",
+            )
+        if not settings.S3_BUCKET_NAME.strip() or not settings.S3_ACCESS_KEY_ID.strip() or not settings.S3_SECRET_ACCESS_KEY.strip():
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="S3 storage requires bucket, access key, and secret key configuration.",
+            )
+        self.bucket = settings.S3_BUCKET_NAME.strip()
+        self.presigned_ttl = max(1, min(int(settings.S3_PRESIGNED_URL_TTL_SECONDS), 300))
+        client_kwargs: dict[str, Any] = {
+            "service_name": "s3",
+            "region_name": settings.S3_REGION.strip() or "auto",
+            "aws_access_key_id": settings.S3_ACCESS_KEY_ID.strip(),
+            "aws_secret_access_key": settings.S3_SECRET_ACCESS_KEY.strip(),
+            "config": BotoConfig(
+                signature_version="s3v4",
+                s3={"addressing_style": "path" if settings.S3_ENDPOINT_URL.strip() else "auto"},
+            ),
+        }
+        if settings.S3_ENDPOINT_URL.strip():
+            client_kwargs["endpoint_url"] = settings.S3_ENDPOINT_URL.strip()
+        try:
+            self.client = boto3.client(**client_kwargs)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"S3 storage client could not be initialized: {exc}",
+            ) from exc
+
+    def save_private_upload(
+        self,
+        *,
+        org_id: uuid.UUID,
+        purpose: str,
+        filename: str,
+        content_type: str,
+        data: bytes,
+        max_bytes: int | None = None,
+    ) -> StoredObjectResult:
+        settings = get_settings()
+        safe_filename, resolved_ct, size_bytes, sha_hex = _validate_upload_data(
+            filename=filename,
+            content_type=content_type,
+            data=data,
+            limit=max_bytes or settings.MAX_UPLOAD_BYTES,
+        )
+        storage_key = _private_storage_key(
+            f"private/{org_id}/{purpose}/{uuid.uuid4().hex}_{safe_filename}"
+        )
+        try:
+            self.client.put_object(
+                Bucket=self.bucket,
+                Key=storage_key,
+                Body=data,
+                ContentType=resolved_ct,
+                Metadata={"sha256": sha_hex, "quarantine-status": "clean"},
+            )
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Private object upload failed: {exc}",
+            ) from exc
+        return StoredObjectResult(
+            storage_key=storage_key,
+            safe_filename=safe_filename,
+            content_type=resolved_ct,
+            size_bytes=size_bytes,
+            sha256_hex=sha_hex,
+            quarantine_status="clean",
+        )
+
+    def read_private_bytes(self, storage_key: str) -> bytes:
+        key = _private_storage_key(storage_key)
+        try:
+            body = self.client.get_object(Bucket=self.bucket, Key=key)["Body"]
+            return body.read()
+        except Exception as exc:
+            if ClientError is not None and isinstance(exc, ClientError):
+                error_code = str(exc.response.get("Error", {}).get("Code", ""))
+                if error_code in {"404", "NoSuchKey", "NotFound"}:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="Stored object not found.",
+                    ) from exc
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Private object storage is unavailable.",
+            ) from exc
+
+    def delete_private_object(self, storage_key: str) -> None:
+        key = _private_storage_key(storage_key)
+        try:
+            self.client.delete_object(Bucket=self.bucket, Key=key)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Private object deletion failed: {exc}",
+            ) from exc
+
+    def create_presigned_download_url(self, *, storage_key: str, expires_seconds: int) -> str:
+        key = _private_storage_key(storage_key)
+        ttl = max(1, min(int(expires_seconds), self.presigned_ttl))
+        try:
+            return str(
+                self.client.generate_presigned_url(
+                    "get_object",
+                    Params={"Bucket": self.bucket, "Key": key},
+                    ExpiresIn=ttl,
+                )
+            )
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Private download URL could not be issued: {exc}",
+            ) from exc
+
+
+def get_storage() -> LocalPrivateStorage | S3PrivateStorage:
     settings = get_settings()
-    return LocalPrivateStorage(settings.LOCAL_STORAGE_PATH)
+    backend = settings.STORAGE_BACKEND.strip().lower()
+    if backend == "local":
+        if settings.APP_ENV.strip().lower() == "production":
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Production requires private S3-compatible object storage; local filesystem storage is disabled.",
+            )
+        return LocalPrivateStorage(settings.LOCAL_STORAGE_PATH)
+    if backend in {"s3", "r2", "minio"}:
+        return S3PrivateStorage(settings)
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail=f"Unsupported STORAGE_BACKEND '{settings.STORAGE_BACKEND}'.",
+    )
