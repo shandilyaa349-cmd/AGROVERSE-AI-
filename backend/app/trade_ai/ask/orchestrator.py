@@ -8,7 +8,6 @@ from typing import Any
 
 import httpx
 
-from app.core.config import get_settings
 from app.security.ask_guards import AskBudgetExceededError, AskBudgetPolicy, AskBudgetTracker
 
 from ..matching import MatchingEngine
@@ -235,9 +234,11 @@ class ASKOrchestrator:
         # Do not run a local LLM on the default Auto/quick path just because Ollama
         # happens to be installed. CPU inference can exceed the synchronous API
         # budget; an explicit model selection or deep/agent run opts in to it.
-        default_model = get_settings().OLLAMA_MODEL
         wants_local_model = (
-            bool(request.ollama_model and request.ollama_model != default_model)
+            # A selected model is explicit even when it matches the configured
+            # default. The UI sends the default model when the user chooses it,
+            # and comparing it away silently disabled the local synthesis path.
+            bool(request.ollama_model)
             or request.mode == ASKMode.AGENT
             or request.depth.value == "deep"
         )
@@ -487,15 +488,15 @@ class ASKOrchestrator:
                         f"Commodity={plan['commodity'] or 'Agriculture'}, HS={plan['hs_code'] or 'N/A'}, TargetCountry={plan['target_country'] or 'Global'}",
                         "Search Sources:",
                     ]
-                    for sr in search_results[:6]:
-                        evidence_bullets.append(f"- {sr.title} ({sr.url}): {sr.snippet[:180]}")
+                    for sr in search_results[:4]:
+                        evidence_bullets.append(f"- {sr.title} ({sr.url}): {sr.snippet[:140]}")
                     if fetch_results:
                         evidence_bullets.append("Fetched Excerpts:")
-                        for fr in fetch_results[:3]:
+                        for fr in fetch_results[:2]:
                             evidence_bullets.append(f"- {fr.url}: {(fr.content_markdown or '')[:450]}")
                     if discovered:
                         evidence_bullets.append("Discovered Companies:")
-                        for comp in discovered[:6]:
+                        for comp in discovered[:4]:
                             evidence_bullets.append(
                                 f"- {comp.legal_name} ({comp.country_code}, {comp.role}, status={comp.verification_state.value}, hs={','.join(comp.hs_codes)})"
                             )
@@ -504,7 +505,7 @@ class ASKOrchestrator:
                         goal=request.goal,
                         evidence_context="\n".join(evidence_bullets),
                         model=resolved_model,
-                        max_tokens=260,
+                        max_tokens=180,
                     )
                     provider_used = f"ollama:{synth_model}"
                     if synth_tokens > 0:

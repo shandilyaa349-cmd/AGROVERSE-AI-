@@ -424,3 +424,32 @@ def test_ask_orchestrator_zero_key_end_to_end_and_cancellation(monkeypatch: pyte
         cancel_check=lambda: True,
     )
     assert cancelled.status == "cancelled"
+
+
+def test_ask_orchestrator_honors_explicit_default_ollama_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("AGROVERSE_DISABLE_OLLAMA", raising=False)
+
+    class FakeOllama:
+        def resolve_model(self, preferred_model: str | None = None) -> str:
+            return preferred_model or "llama3.2:3b"
+
+        def synthesize_answer(self, **kwargs):
+            return "Local AI summary.", "llama3.2:3b", 12
+
+    orch = ASKOrchestrator(
+        search_provider=SearchProvider(searxng_base_url=""),
+        marketplace_candidate_provider=lambda: [],
+    )
+    orch.ollama = FakeOllama()
+
+    res = orch.run(
+        ASKRunRequest(
+            goal="Summarize Indian pulses export opportunities",
+            mode=ASKMode.RESEARCH,
+            depth=ASKDepth.QUICK,
+            ollama_model="llama3.2:3b",
+        )
+    )
+
+    assert "Local AI summary." in res.answer_markdown
+    assert res.provider_used == "ollama:llama3.2:3b"
