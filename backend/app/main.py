@@ -11,7 +11,20 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.v1 import admin, auth, catalog, health, leads, messaging, orders, platform, rfqs, verification
+from app.api.ask import router as ask_router
+from app.api.v1 import (
+    admin,
+    auth,
+    catalog,
+    health,
+    integrations,
+    leads,
+    messaging,
+    orders,
+    platform,
+    rfqs,
+    verification,
+)
 from app.core.config import get_settings
 from app.core.database import SessionLocal, set_rls_context
 from app.core.security import AuthContext, get_current_auth
@@ -226,6 +239,8 @@ def create_app() -> FastAPI:
     app.include_router(leads.router, prefix=prefix)
     app.include_router(admin.router, prefix=prefix)
     app.include_router(platform.router, prefix=prefix)
+    app.include_router(integrations.router, prefix=prefix)
+    app.include_router(ask_router)
 
     # Mount @trade-ai extension router
     app.include_router(_build_trade_ai_router(app))

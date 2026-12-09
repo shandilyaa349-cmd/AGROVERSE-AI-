@@ -52,9 +52,9 @@
     -SourceDb agroverse_db -RestoreDb agroverse_restore_verify `
     -StorageDir "d:\AGO AI\Aggro-AI\backend\storage_data"
   ```
-- **Observed Rehearsal Evidence (`2026-12-08T12:53:06Z`):**
-  - Artifact: `d:\AGO AI\.local-backups\backup_20261208T125244Z\rehearsal_verification.json`
-  - Result: `status: PASS` — **26/26 PostgreSQL tables** row-count matched, **33/33 object storage files (`12,853` bytes)** SHA-256 matched, `0` mismatches.
+- **Observed Post-V2.5 Rehearsal Evidence (`2026-12-09T03:59:31Z`):**
+  - Artifact: `d:\AGO AI\.local-backups\backup_20261209T035931Z\rehearsal_verification.json`
+  - Result: `status: PASS` — **54/54 PostgreSQL tables** row-count matched, **92/92 object storage files (`34,629` bytes)** SHA-256 matched, `0` mismatches.
 
 ---
 

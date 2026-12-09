@@ -18,6 +18,9 @@ from app.services.email import LocalInboxEmailAdapter
 
 @pytest.fixture(scope="module")
 def client() -> TestClient:
+    sec = getattr(app.state, "security_runtime", None)
+    if sec is not None:
+        sec.rate_limiter.reset()
     with TestClient(app) as c:
         yield c
 

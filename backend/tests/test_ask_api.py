@@ -1,0 +1,226 @@
+"""Integration tests for V2.5 ASK (/api/ask/*) and Section 7 Integrations (/api/v1/integrations/*)."""
+
+from __future__ import annotations
+
+import secrets
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+@pytest.fixture(scope="module")
+def client() -> TestClient:
+    sec = getattr(app.state, "security_runtime", None)
+    if sec is not None:
+        sec.rate_limiter.reset()
+    with TestClient(app) as c:
+        yield c
+
+
+def _register(client: TestClient, *, org_type: str = "buyer", country: str = "AE") -> dict:
+    tag = secrets.token_hex(4)
+    resp = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": f"ask_{org_type}_{tag}@agrotest.example",
+            "password": "StrongPassword#2026",
+            "full_name": f"ASK Tester {tag}",
+            "org_name": f"ASK Org {tag}",
+            "org_type": org_type,
+            "country_code": country,
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+def test_ask_conversation_job_sse_and_tenant_isolation(client: TestClient) -> None:
+    u1 = _register(client, org_type="buyer", country="AE")
+    u2 = _register(client, org_type="buyer", country="US")
+    h1 = {"Authorization": f"Bearer {u1['access_token']}"}
+    h2 = {"Authorization": f"Bearer {u2['access_token']}"}
+
+    # Anonymous denied
+    assert client.get("/api/ask/conversations").status_code == 401
+
+    conv = client.post(
+        "/api/ask/conversations",
+        json={"title": "UAE Basmati Buyer Discovery", "default_mode": "auto", "default_depth": "quick"},
+        headers=h1,
+    )
+    assert conv.status_code == 201, conv.text
+    conv_id = conv.json()["id"]
+
+    # Send Hinglish/English message -> executes job and stores assistant reply
+    msg_resp = client.post(
+        f"/api/ask/conversations/{conv_id}/messages",
+        json={
+            "content": "UAE mein genuine basmati rice buyers dhundo",
+            "mode": "auto",
+            "depth": "quick",
+            "filters": {"country": "AE", "commodity": "basmati rice", "hs_code": "100630"},
+            "max_records": 5,
+        },
+        headers=h1,
+    )
+    assert msg_resp.status_code == 201, msg_resp.text
+    job_id = msg_resp.json()["job"]["id"]
+    assert msg_resp.json()["job"]["status"] in {"completed", "partial"}
+
+    # Conversation now has user + assistant messages
+    msgs = client.get(f"/api/ask/conversations/{conv_id}/messages", headers=h1)
+    assert msgs.status_code == 200
+    assert len(msgs.json()) >= 2
+
+    # SSE stream emits events with id: <seq>, and Last-Event-ID=1 replays only >1
+    sse_all = client.get(f"/api/ask/jobs/{job_id}/events", headers=h1)
+    assert sse_all.status_code == 200
+    assert "text/event-stream" in sse_all.headers["content-type"]
+    assert "id: 1\n" in sse_all.text
+
+    sse_resume = client.get(f"/api/ask/jobs/{job_id}/events", headers={**h1, "Last-Event-ID": "1"})
+    assert sse_resume.status_code == 200
+    assert "id: 1\n" not in sse_resume.text
+
+    # Results endpoint returns structured output
+    res = client.get(f"/api/ask/jobs/{job_id}/results", headers=h1)
+    assert res.status_code == 200
+    assert "answer_markdown" in res.json()
+
+    # Cross-tenant Org 2 cannot see Org 1 conversation, job, or SSE
+    assert client.get(f"/api/ask/conversations/{conv_id}/messages", headers=h2).status_code == 404
+    assert client.get(f"/api/ask/jobs/{job_id}", headers=h2).status_code == 404
+    assert client.get(f"/api/ask/jobs/{job_id}/events", headers=h2).status_code == 404
+
+
+def test_ask_datasets_monitors_vault_and_browser_ssrf(client: TestClient) -> None:
+    u1 = _register(client, org_type="supplier", country="IN")
+    u2 = _register(client, org_type="buyer", country="DE")
+    h1 = {"Authorization": f"Bearer {u1['access_token']}"}
+    h2 = {"Authorization": f"Bearer {u2['access_token']}"}
+
+    # Provider status reports feature flags OFF
+    prov = client.get("/api/ask/providers/status", headers=h1)
+    assert prov.status_code == 200
+    flags = prov.json()["feature_flags"]
+    assert flags["ASK_OPTIONAL_INTEGRATIONS_ENABLED"] is False
+    assert flags["ASK_MCP_CLIENT_ENABLED"] is False
+    assert flags["ASK_MCP_SERVER_ENABLED"] is False
+
+    # Browser SSRF blocks metadata endpoint
+    ssrf = client.post(
+        "/api/ask/browser/sessions",
+        json={"start_url": "http://169.254.169.254/latest/meta-data", "timeout_minutes": 15},
+        headers=h1,
+    )
+    assert ssrf.status_code == 422
+
+    # Browser profile CRUD
+    prof = client.post(
+        "/api/ask/browser/profiles",
+        json={"name": "APEDA Public Profile", "domain_scope": "apeda.gov.in", "consent_confirmed": True},
+        headers=h1,
+    )
+    assert prof.status_code == 201
+    prof_id = prof.json()["id"]
+    assert len(client.get("/api/ask/browser/profiles", headers=h1).json()) == 1
+    assert client.delete(f"/api/ask/browser/profiles/{prof_id}", headers=h2).status_code == 404
+
+    # Vault stores secret encrypted and never exposes plaintext
+    v = client.post(
+        "/api/ask/vault",
+        json={"name": "my_test_key", "domain_scope": "example.com", "secret_value": "sk-super-secret-value-999"},
+        headers=h1,
+    )
+    assert v.status_code == 201
+    assert "sk-super-secret-value-999" not in v.text
+    v_list = client.get("/api/ask/vault", headers=h1).json()
+    assert len(v_list) == 1
+    assert "sk-super-secret-value-999" not in str(v_list)
+    assert client.get("/api/ask/vault", headers=h2).json() == []
+
+    # Monitor CRUD & run
+    mon = client.post(
+        "/api/ask/monitors",
+        json={
+            "name": "Rice Tender Watch",
+            "target_type": "topic",
+            "target_value": "HS 100630 UAE Rice Tenders",
+            "condition_prompt": "Alert on new tender updates",
+            "cadence_minutes": 60,
+            "notify_in_app": True,
+        },
+        headers=h1,
+    )
+    assert mon.status_code == 201
+    mon_id = mon.json()["id"]
+    run1 = client.post(f"/api/ask/monitors/{mon_id}/run", headers=h1)
+    assert run1.status_code == 200
+    assert run1.json()["status"] == "unchanged"
+    assert client.patch(f"/api/ask/monitors/{mon_id}", json={"status": "paused"}, headers=h1).json()["status"] == "paused"
+
+    # Dataset create + CSV/XLSX/JSON export + approval submit
+    ds = client.post(
+        "/api/ask/datasets",
+        json={
+            "name": "India Rice Exporters",
+            "prompt": "Find Indian rice exporters",
+            "schema_json": [{"name": "company_name", "type": "string"}, {"name": "country", "type": "string"}],
+            "filters_json": {"country": "IN", "commodity": "rice"},
+            "target_count": 3,
+        },
+        headers=h1,
+    )
+    assert ds.status_code == 201, ds.text
+    ds_id = ds.json()["id"]
+
+    csv_exp = client.get(f"/api/ask/datasets/{ds_id}/export?format=csv", headers=h1)
+    assert csv_exp.status_code == 200
+    assert "text/csv" in csv_exp.headers["content-type"]
+
+    xlsx_exp = client.get(f"/api/ask/datasets/{ds_id}/export?format=xlsx", headers=h1)
+    assert xlsx_exp.status_code == 200
+    assert xlsx_exp.content[:2] == b"PK"  # XLSX zip header
+
+    json_exp = client.get(f"/api/ask/datasets/{ds_id}/export?format=json", headers=h1)
+    assert json_exp.status_code == 200
+
+
+def test_section7_integrations_catalog_lifecycle_and_default_off(client: TestClient) -> None:
+    u1 = _register(client, org_type="supplier", country="IN")
+    h1 = {"Authorization": f"Bearer {u1['access_token']}"}
+
+    cat = client.get("/api/v1/integrations/catalog", headers=h1)
+    assert cat.status_code == 200
+    slugs = {c["slug"] for c in cat.json()}
+    assert "ag-source-apeda-local" in slugs
+
+    # Install built-in read-only plugin, test, enable, disable, rollback, uninstall
+    inst = client.post("/api/v1/integrations/ag-source-apeda-local/install", headers=h1)
+    assert inst.status_code == 201
+    inst_id = inst.json()["id"]
+    assert inst.json()["is_enabled"] is False
+
+    test_res = client.post(f"/api/v1/integrations/{inst_id}/test", headers=h1)
+    assert test_res.status_code == 200
+    assert test_res.json()["status"] == "connected"
+
+    en = client.post(f"/api/v1/integrations/{inst_id}/enable", headers=h1)
+    assert en.status_code == 200
+    assert en.json()["is_enabled"] is True
+
+    tools = client.get(f"/api/v1/integrations/{inst_id}/tools", headers=h1)
+    assert tools.status_code == 200
+    assert len(tools.json()) >= 1
+
+    dis = client.post(f"/api/v1/integrations/{inst_id}/disable", headers=h1)
+    assert dis.status_code == 200
+    assert dis.json()["is_enabled"] is False
+
+    rb = client.post(f"/api/v1/integrations/{inst_id}/rollback", headers=h1)
+    assert rb.status_code == 200
+
+    un = client.post(f"/api/v1/integrations/{inst_id}/uninstall", headers=h1)
+    assert un.status_code == 204

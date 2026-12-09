@@ -53,10 +53,19 @@ class Settings(BaseSettings):
 
     AI_PROVIDER: str = "fallback"
     OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
-    OLLAMA_MODEL: str = "llama3.2"
+    OLLAMA_MODEL: str = "llama3.2:3b"
+    SEARXNG_BASE_URL: str = ""
     OPENAI_COMPAT_BASE_URL: str = ""
     OPENAI_COMPAT_API_KEY: str = ""
     OPENAI_COMPAT_MODEL: str = ""
+
+    # Section 7 Optional Integrations, Plugins & MCP (disabled by default)
+    ASK_OPTIONAL_INTEGRATIONS_ENABLED: bool = False
+    ASK_MCP_CLIENT_ENABLED: bool = False
+    ASK_MCP_SERVER_ENABLED: bool = False
+    VAULT_MASTER_KEY: str = ""
+    ASK_BROWSER_MAX_TIMEOUT_MINUTES: int = 60
+    ASK_FETCH_MAX_URLS: int = 10
 
     UN_COMTRADE_API_KEY: str = ""
     FAOSTAT_API_BASE_URL: str = "https://fenixservices.fao.org/faostat/api/v1/en"

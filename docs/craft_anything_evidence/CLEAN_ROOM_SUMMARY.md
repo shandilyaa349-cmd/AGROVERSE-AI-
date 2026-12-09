@@ -64,3 +64,16 @@ Public pages on `https://www.alibaba.com/` loaded cleanly with **no CAPTCHA or a
   - Cross-industry pollution (e.g., CE/RoHS/packaging vendors ranking in rice searches) -> eliminated via strict 10-category server-side agriculture-only allowlist & HS prefix enforcement.
   - Unit mismatch (`kg` vs `metric ton` pricing distortions) and misconfigured crop attributes -> mitigated via normalized bulk units (`kg`, `MT`, `FCL`), structured crop specs (`moisture %`, `broken %`, `crop year`, `Incoterms`), and agri-native certifications (`Phytosanitary`, `HACCP`, `ISO 22000`, `Organic`, `FSSAI/APEDA`).
   - Login-wall/i18n friction -> mitigated via clean public browsing of approved projections and clear unauthenticated vs authenticated boundaries.
+
+---
+
+## 4. V2.5 ASK & Official Sources Public Verification (2026-12-08)
+
+- **Clean-Room Functional References (`HTTP 200 OK`):**
+  - `https://www.tinyfish.ai/` (`robots.txt` disallows `/admin/`, `/private/`) & `https://docs.tinyfish.ai/` (`HTTP 200 OK`): mapped 7 functional tool concepts (`Agent`, `Search`, `Fetch`, `Browser`, `Monitor`, `Research`, `Datasets`) strictly as capability references; zero branding or private dashboards accessed.
+  - `https://docs.ollama.com/capabilities/tool-calling` (`HTTP 200 OK`): confirmed `POST /api/chat` `tools` and `format` JSON Schema parameters.
+  - `https://docs.searxng.org/dev/search_api.html` (`HTTP 200 OK`): confirmed `/search?q=...&format=json` query contract.
+  - `https://modelcontextprotocol.io/` (`HTTP 200 OK`): confirmed bidirectional MCP protocol references.
+- **Section 5.7 Candidate Sources HTTP Probes (`2026-12-08`):**
+  - `HTTP 200 OK`: `gst.gov.in`, `farmerconnect.apeda.gov.in`, `foscos.fssai.gov.in`, `agmarknet.gov.in`, `trade.gov.in`, `data.gov.in`, `find-and-update.company-information.service.gov.uk`, `ec.europa.eu/taxation_customs/vies/`.
+  - Restricted / Blocked / Timeout under automated UA: `trademap.org` (`HTTP 403`), `mca.gov.in` (`HTTP 000`), `enam.gov.in` (`HTTP 000`). Recorded honestly without circumvention.

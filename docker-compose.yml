@@ -58,6 +58,19 @@ services:
     ports:
       - "${FRONTEND_PORT:-3000}:3000"
 
+  searxng:
+    image: searxng/searxng:latest
+    container_name: agroverse-searxng
+    profiles:
+      - ask-search
+    ports:
+      - "${SEARXNG_PORT:-8888}:8080"
+    environment:
+      SEARXNG_BASE_URL: http://127.0.0.1:${SEARXNG_PORT:-8888}/
+    volumes:
+      - agroverse_searxng:/etc/searxng
+
 volumes:
   agroverse_pgdata:
   agroverse_storage:
+  agroverse_searxng:

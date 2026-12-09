@@ -61,6 +61,17 @@ Copy-Item .env.example .env
 docker compose up --build
 ```
 
+Optional ASK private SearXNG search profile:
+
+```powershell
+docker compose --profile ask-search up --build
+```
+
+### 6. V2.5 ASK Workspace & Section 7 Integrations
+
+- **Local-First Zero-Key Default:** Core marketplace and `/ask` workspace (`Auto`, `Agent`, `Search`, `Fetch`, `Browser`, `Monitor`, `Research`, `Datasets`) run locally with zero external API keys using `OLLAMA_MODEL=llama3.2:3b` (when Ollama is running) or deterministic fallback.
+- **Disabled-by-Default Extensions:** `ASK_OPTIONAL_INTEGRATIONS_ENABLED=false`, `ASK_MCP_CLIENT_ENABLED=false`, and `ASK_MCP_SERVER_ENABLED=false` by default in `.env.example`.
+
 ## Demo Accounts (`is_demo = true`, Password: `DemoPass#2026!`)
 
 - Buyer (UAE): `buyer.demo@agroverse.example`
