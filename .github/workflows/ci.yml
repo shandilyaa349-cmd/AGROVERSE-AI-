@@ -193,6 +193,9 @@ jobs:
       NEXT_PUBLIC_API_URL: http://127.0.0.1:8000
       E2E_FRONTEND_URL: http://127.0.0.1:3000
       E2E_BACKEND_URL: http://127.0.0.1:8000
+      # Test-only fixture credentials. Never reused for staging or production.
+      DEMO_SEED_PASSWORD: ci-demo-password-for-e2e-only-2026
+      E2E_DEMO_PASSWORD: ci-demo-password-for-e2e-only-2026
 
     steps:
       - name: Checkout source
