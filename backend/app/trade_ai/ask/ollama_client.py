@@ -26,7 +26,10 @@ from .schemas import ASKDepth, ASKMode
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_ASK_OLLAMA_MODEL = "llama3.2:3b"
 DEFAULT_OLLAMA_TIMEOUT_SECONDS = 12.0
-DEFAULT_SYNTHESIS_TIMEOUT_SECONDS = 8.0
+# CPU-hosted local models can spend several seconds loading and generating a
+# grounded answer. Keep the bound finite, but leave enough headroom for the
+# first request instead of degrading every cold-start synthesis to fallback.
+DEFAULT_SYNTHESIS_TIMEOUT_SECONDS = 30.0
 SYNTHESIS_CACHE_TTL_SECONDS = 300.0
 SYNTHESIS_CACHE_MAX_ENTRIES = 64
 
@@ -274,7 +277,7 @@ class OllamaChatClient:
         self.base_url = (base_url or os.getenv("OLLAMA_BASE_URL", DEFAULT_OLLAMA_URL)).rstrip("/")
         self.default_model = default_model or os.getenv("OLLAMA_MODEL", DEFAULT_ASK_OLLAMA_MODEL)
         self.timeout_seconds = max(1.0, min(float(timeout_seconds), 30.0))
-        self.synthesis_timeout_seconds = max(1.0, min(float(synthesis_timeout_seconds), 15.0))
+        self.synthesis_timeout_seconds = max(1.0, min(float(synthesis_timeout_seconds), 30.0))
 
     def is_disabled(self) -> bool:
         return os.getenv("AGROVERSE_DISABLE_OLLAMA", "").strip().lower() in {"1", "true", "yes"}
