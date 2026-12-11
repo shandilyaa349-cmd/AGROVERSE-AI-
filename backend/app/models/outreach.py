@@ -349,5 +349,3 @@ __all__ = [
     "OutreachActivity",
     "ApprovalEvent",
 ]
-
-
