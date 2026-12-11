@@ -1,0 +1,110 @@
+"""Claim committed ASK jobs and execute them outside the originating HTTP request."""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import or_
+
+from app.core.database import SessionLocal, get_admin_session, set_rls_context
+from app.models import ResearchJob
+from app.models.organization import Membership
+
+logger = logging.getLogger("agroverse.ask_dispatch")
+MAX_ATTEMPTS = 3
+LEASE_DURATION = timedelta(minutes=8)  # ASK itself is capped at five minutes.
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def claim_next_job() -> tuple[uuid.UUID, uuid.UUID, uuid.UUID, str, uuid.UUID] | None:
+    """Atomically claim one due job; an expired claim is eligible for recovery."""
+    with get_admin_session() as db:
+        now = _now()
+        jobs = (
+            db.query(ResearchJob)
+            .filter(
+                ResearchJob.job_type.like("ask_%"),
+                ResearchJob.query_params["dispatch_mode"].as_string() == "worker_cron",
+                or_(
+                    (ResearchJob.status == "queued") &
+                    (ResearchJob.next_attempt_at.is_(None) | (ResearchJob.next_attempt_at <= now)),
+                    (ResearchJob.status == "running") & (ResearchJob.lease_expires_at < now),
+                ),
+            )
+            .order_by(ResearchJob.created_at)
+            .with_for_update(skip_locked=True)
+            .limit(10)
+            .all()
+        )
+        for job in jobs:
+            if job.cancel_requested or job.execution_attempts >= MAX_ATTEMPTS:
+                job.status = "cancelled" if job.cancel_requested else "failed"
+                job.error_message = None if job.cancel_requested else "Research stopped after repeated interrupted attempts."
+                job.completed_at = now
+                continue
+            membership = db.query(Membership).filter(
+                Membership.user_id == job.requested_by_user_id,
+                Membership.organization_id == job.organization_id,
+            ).first()
+            if membership is None:
+                job.status = "failed"
+                job.error_message = "Requesting user no longer belongs to this organization."
+                job.completed_at = now
+                continue
+            token = uuid.uuid4()
+            job.status = "running"
+            job.started_at = now
+            job.lease_token = token
+            job.lease_expires_at = now + LEASE_DURATION
+            job.execution_attempts += 1
+            db.commit()
+            return job.id, job.organization_id, job.requested_by_user_id, membership.role, token
+        db.commit()
+    return None
+
+
+def run_next_job() -> bool:
+    """Run at most one claimed job; cron repeats and recovers interrupted claims."""
+    claim = claim_next_job()
+    if claim is None:
+        return False
+    job_id, org_id, user_id, role, token = claim
+    try:
+        with SessionLocal() as db:
+            set_rls_context(db, user_id=user_id, org_id=org_id, role=role, bypass=False)
+            job = db.get(ResearchJob, job_id)
+            if job is None or job.lease_token != token or job.status != "running":
+                return True
+            from app.services.tinyfish_research import start_tinyfish_research_job
+            if start_tinyfish_research_job(db, job=job, user_id=user_id, role=role):
+                # Remote research has its own persisted run ID and polling state.
+                # Do not reclaim/restart the non-idempotent provider call.
+                if job.lease_token == token:
+                    job.lease_token = None
+                    job.lease_expires_at = None
+                    db.commit()
+            else:
+                from app.services.ask_store import execute_ask_job
+                execute_ask_job(db, job=job, org_id=org_id, user_id=user_id,
+                                role=role, lease_token=token)
+    except Exception:
+        logger.exception("ASK background execution failed", extra={"job_id": str(job_id)})
+        with get_admin_session() as db:
+            job = db.query(ResearchJob).filter(ResearchJob.id == job_id).with_for_update().first()
+            if job and job.lease_token == token and job.status == "running":
+                job.lease_token = None
+                job.lease_expires_at = None
+                if job.execution_attempts >= MAX_ATTEMPTS:
+                    job.status = "failed"
+                    job.error_message = "Research failed after repeated attempts."
+                    job.completed_at = _now()
+                else:
+                    job.status = "queued"
+                    job.next_attempt_at = _now() + timedelta(minutes=2 ** job.execution_attempts)
+                db.commit()
+    return True

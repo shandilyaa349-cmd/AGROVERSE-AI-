@@ -29,6 +29,34 @@ import { AskComposer, type ComposerSubmitPayload } from "@/components/ask/AskCom
 import { AskResultsPane, type AskResultTab } from "@/components/ask/AskResultsPane";
 import { AskDrawers, type AskDrawerKind } from "@/components/ask/AskDrawers";
 
+const WORKSPACE_RESOURCES = [
+  "conversations",
+  "jobs",
+  "monitors",
+  "datasets",
+  "vault",
+  "browserProfiles",
+  "providerStatus",
+  "integrationCatalog",
+  "integrations",
+] as const;
+
+type WorkspaceResource = (typeof WORKSPACE_RESOURCES)[number] | "messages" | "jobResults";
+
+const WORKSPACE_RESOURCE_LABELS: Record<WorkspaceResource, string> = {
+  conversations: "Conversation history",
+  jobs: "Research jobs",
+  monitors: "Monitors",
+  datasets: "Datasets",
+  vault: "Vault secrets",
+  browserProfiles: "Browser profiles",
+  providerStatus: "Provider status",
+  integrationCatalog: "Integration catalog",
+  integrations: "Installed integrations",
+  messages: "Conversation messages",
+  jobResults: "Job results",
+};
+
 function AskWorkspaceInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -67,60 +95,89 @@ function AskWorkspaceInner() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [resourceErrors, setResourceErrors] = useState<Partial<Record<WorkspaceResource, unknown>>>({});
   const [notice, setNotice] = useState<string | null>(null);
 
   const sseStopRef = useRef<(() => void) | null>(null);
+  const workspaceRequestSequence = useRef(0);
 
-  const refreshWorkspace = useCallback(async () => {
+  const refreshWorkspace = useCallback(async (resource?: WorkspaceResource) => {
     if (!isAuthenticated) {
       setLoading(false);
+      setResourceErrors({});
       return;
     }
-    try {
-      const [
-        convsRes,
-        jobsRes,
-        monRes,
-        dsRes,
-        vaultRes,
-        profRes,
-        provRes,
-        catRes,
-        instRes,
-      ] = await Promise.all([
-        askApi.listConversations().catch(() => []),
-        askApi.listJobs().catch(() => []),
-        askApi.listMonitors().catch(() => []),
-        askApi.listDatasets().catch(() => []),
-        askApi.listVault().catch(() => []),
-        askApi.listBrowserProfiles().catch(() => []),
-        askApi.getProviderStatus().catch(() => null),
-        askApi.listIntegrationCatalog().catch(() => []),
-        askApi.listIntegrations().catch(() => []),
-      ]);
-      setConversations(convsRes);
-      setJobs(jobsRes);
-      setMonitors(monRes);
-      setDatasets(dsRes);
-      setVaultSecrets(vaultRes);
-      setBrowserProfiles(profRes);
-      setProviderStatus(provRes);
-      setCatalog(catRes);
-      setInstances(instRes);
 
-      if (!activeConversationId && convsRes.length > 0) {
-        setActiveConversationId(convsRes[0].id);
+    const requestId = ++workspaceRequestSequence.current;
+    const requestedResources = resource ? [resource] : [...WORKSPACE_RESOURCES];
+    const settled = await Promise.all(
+      requestedResources.map(async (key) => {
+        try {
+          let value: unknown;
+          switch (key) {
+            case "conversations": value = await askApi.listConversations(); break;
+            case "jobs": value = await askApi.listJobs(); break;
+            case "monitors": value = await askApi.listMonitors(); break;
+            case "datasets": value = await askApi.listDatasets(); break;
+            case "vault": value = await askApi.listVault(); break;
+            case "browserProfiles": value = await askApi.listBrowserProfiles(); break;
+            case "providerStatus": value = await askApi.getProviderStatus(); break;
+            case "integrationCatalog": value = await askApi.listIntegrationCatalog(); break;
+            case "integrations": value = await askApi.listIntegrations(); break;
+            default: return { resource: key, error: new Error("Unsupported workspace resource") };
+          }
+          return { resource: key, value };
+        } catch (error) {
+          return { resource: key, error };
+        }
+      })
+    );
+
+    if (requestId !== workspaceRequestSequence.current) return;
+
+    for (const result of settled) {
+      if ("error" in result) continue;
+      switch (result.resource) {
+        case "conversations": {
+          const value = result.value as AskConversation[];
+          setConversations(value);
+          if (!activeConversationId && value.length > 0) {
+            setActiveConversationId(value[0].id);
+          }
+          break;
+        }
+        case "jobs": setJobs(result.value as AskJob[]); break;
+        case "monitors": setMonitors(result.value as MonitorRule[]); break;
+        case "datasets": {
+          const value = result.value as DatasetDefinition[];
+          setDatasets(value);
+          if (!activeDataset && value.length > 0) {
+            try {
+              setActiveDataset(await askApi.getDataset(value[0].id));
+            } catch (error) {
+              setActiveDataset(value[0]);
+              setResourceErrors((prev) => ({ ...prev, datasets: error }));
+            }
+          }
+          break;
+        }
+        case "vault": setVaultSecrets(result.value as VaultSecretMeta[]); break;
+        case "browserProfiles": setBrowserProfiles(result.value as BrowserProfileMeta[]); break;
+        case "providerStatus": setProviderStatus(result.value as ProviderStatusResponse); break;
+        case "integrationCatalog": setCatalog(result.value as IntegrationCatalogItem[]); break;
+        case "integrations": setInstances(result.value as IntegrationInstance[]); break;
       }
-      if (!activeDataset && dsRes.length > 0) {
-        const full = await askApi.getDataset(dsRes[0].id).catch(() => dsRes[0]);
-        setActiveDataset(full);
-      }
-      setError(null);
-    } catch (err) {
-      setError(err);
-    } finally {
-      setLoading(false);
     }
+
+    setResourceErrors((prev) => {
+      const next = resource ? { ...prev } : {};
+      for (const result of settled) {
+        if ("error" in result) next[result.resource] = result.error;
+        else delete next[result.resource];
+      }
+      return next;
+    });
+    setLoading(false);
   }, [isAuthenticated, activeConversationId, activeDataset]);
 
   useEffect(() => {
@@ -139,17 +196,31 @@ function AskWorkspaceInner() {
       try {
         const msgs = await askApi.listMessages(convId);
         setMessages(msgs);
+        setResourceErrors((prev) => {
+          const next = { ...prev };
+          delete next.messages;
+          delete next.jobResults;
+          return next;
+        });
         const latestJobMsg = [...msgs].reverse().find((m) => m.job_id);
         if (latestJobMsg?.job_id) {
-          const [j, r] = await Promise.all([
-            askApi.getJob(latestJobMsg.job_id).catch(() => null),
-            askApi.getJobResults(latestJobMsg.job_id).catch(() => null),
+          const [jobResult, resultsResult] = await Promise.allSettled([
+            askApi.getJob(latestJobMsg.job_id),
+            askApi.getJobResults(latestJobMsg.job_id),
           ]);
-          if (j) setActiveJob(j);
-          if (r) setResults(r);
+          if (jobResult.status === "fulfilled") setActiveJob(jobResult.value);
+          if (resultsResult.status === "fulfilled") setResults(resultsResult.value);
+          setResourceErrors((prev) => {
+            const next = { ...prev };
+            if (jobResult.status === "rejected") next.jobs = jobResult.reason;
+            else delete next.jobs;
+            if (resultsResult.status === "rejected") next.jobResults = resultsResult.reason;
+            else delete next.jobResults;
+            return next;
+          });
         }
       } catch (err) {
-        setError(err);
+        setResourceErrors((prev) => ({ ...prev, messages: err }));
       }
     },
     [isAuthenticated]
@@ -165,6 +236,17 @@ function AskWorkspaceInner() {
       active = false;
     };
   }, [activeConversationId, isAuthenticated, loadConversationMessages]);
+
+  const retryResource = useCallback(
+    (resource: WorkspaceResource) => {
+      if (resource === "messages" || resource === "jobResults") {
+        if (activeConversationId) void loadConversationMessages(activeConversationId);
+        return;
+      }
+      void refreshWorkspace(resource);
+    },
+    [activeConversationId, loadConversationMessages, refreshWorkspace]
+  );
 
   // Preserve mode/conv in URL query without full reload
   useEffect(() => {
@@ -188,7 +270,35 @@ function AskWorkspaceInner() {
       setEvents([]);
       setActiveTab("events");
 
-      sseStopRef.current = subscribeJobEvents(
+      let stopped = false;
+      let eventStop: (() => void) | null = null;
+      const pollTimer = window.setInterval(() => {
+        void askApi.getJob(job.id).then((latest) => {
+          if (stopped) return;
+          setActiveJob(latest);
+          if (["completed", "partial", "failed", "cancelled"].includes(latest.status)) finish();
+        }).catch(() => undefined);
+      }, 5000);
+      const finish = () => {
+        if (stopped) return;
+        stopped = true;
+        window.clearInterval(pollTimer);
+        eventStop?.();
+        void Promise.all([
+          askApi.getJob(job.id).then(setActiveJob).catch(() => undefined),
+          askApi.getJobResults(job.id).then((res) => {
+            setResults(res);
+            if (res.search_results?.length && !res.discovered_companies?.length) {
+              setActiveTab("search_fetch");
+            } else if (res.discovered_companies?.length) {
+              setActiveTab("leads");
+            }
+          }).catch(() => undefined),
+          loadConversationMessages(convId),
+          refreshWorkspace(),
+        ]);
+      };
+      eventStop = subscribeJobEvents(
         job.id,
         0,
         (ev) => {
@@ -200,27 +310,19 @@ function AskWorkspaceInner() {
             ev.event_type === "failed" ||
             ev.event_type === "cancelled"
           ) {
-            void Promise.all([
-              askApi.getJob(job.id).then(setActiveJob).catch(() => undefined),
-              askApi.getJobResults(job.id).then((res) => {
-                setResults(res);
-                if (res.search_results?.length && !res.discovered_companies?.length) {
-                  setActiveTab("search_fetch");
-                } else if (res.discovered_companies?.length) {
-                  setActiveTab("leads");
-                }
-              }).catch(() => undefined),
-              loadConversationMessages(convId),
-              refreshWorkspace(),
-            ]);
+            finish();
           }
         },
         () => {
-          // On SSE close/error, fetch final persisted job & results cleanly
-          void askApi.getJob(job.id).then(setActiveJob).catch(() => undefined);
-          void askApi.getJobResults(job.id).then(setResults).catch(() => undefined);
+          // TinyFish runs last minutes; continue checking persisted state after
+          // the one-shot event stream closes (including on Cloudflare Workers).
         }
       );
+      sseStopRef.current = () => {
+        stopped = true;
+        window.clearInterval(pollTimer);
+        eventStop?.();
+      };
     },
     [loadConversationMessages, refreshWorkspace]
   );
@@ -273,14 +375,21 @@ function AskWorkspaceInner() {
     setNotice(null);
     try {
       if (kind === "start_browser") {
+        // Move the results pane immediately so a slow public page navigation
+        // has visible progress instead of making the Run button feel inert.
+        setActiveTab("browser");
+        setNotice("Starting isolated browser session…");
         const sess = await askApi.startBrowserSession({
           start_url: String(params.start_url),
           timeout_minutes: Number(params.timeout_minutes || 15),
           profile_id: (params.profile_id as string | null) || null,
         });
         setBrowserSession(sess);
-        setActiveTab("browser");
-        setNotice("Isolated browser session started.");
+        setNotice(
+          sess.status === "active"
+            ? "Isolated browser session started."
+            : `Browser session ${sess.status}.`
+        );
       } else if (kind === "create_monitor") {
         await askApi.createMonitor({
           name: String(params.name),
@@ -407,6 +516,20 @@ function AskWorkspaceInner() {
         </div>
       )}
       {error ? <div className="mb-4"><ErrorBanner error={error} /></div> : null}
+      {Object.entries(resourceErrors).map(([key, resourceError]) => {
+        const resource = key as WorkspaceResource;
+        return (
+          <div key={resource} className="mb-3">
+            <ErrorBanner
+              error={resourceError}
+              onRetry={() => retryResource(resource)}
+            />
+            <p className="mt-1 px-1 text-[11px] text-[#76551c]">
+              {WORKSPACE_RESOURCE_LABELS[resource]} could not be loaded. Existing data is preserved; retry when ready.
+            </p>
+          </div>
+        );
+      })}
       {providerStatus && (
         <div
           role="status"
@@ -497,15 +620,25 @@ function AskWorkspaceInner() {
                       {m.citations_json && m.citations_json.length > 0 && (
                         <div className="mt-2 flex flex-wrap gap-1.5 border-t border-[#dedfd4] pt-2">
                           {m.citations_json.map((cit, i) => (
-                            <a
-                              key={i}
-                              href={cit.url || "#"}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="rounded bg-[#fffefa] px-2 py-0.5 text-[10px] text-[#254b35] underline"
-                            >
-                              {cit.title || cit.url || `Source ${i + 1}`}
-                            </a>
+                            cit.source_type === "uploaded_document" ? (
+                              <span
+                                key={i}
+                                title={cit.excerpt}
+                                className="rounded bg-[#fffefa] px-2 py-0.5 text-[10px] text-[#254b35]"
+                              >
+                                {cit.title || "Uploaded document"} · {cit.location || (cit.page_number ? `Page ${cit.page_number}` : "source location unavailable")}
+                              </span>
+                            ) : (
+                              <a
+                                key={i}
+                                href={cit.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="rounded bg-[#fffefa] px-2 py-0.5 text-[10px] text-[#254b35] underline"
+                              >
+                                {cit.title || cit.url || `Source ${i + 1}`}
+                              </a>
+                            )
                           ))}
                         </div>
                       )}
@@ -530,6 +663,7 @@ function AskWorkspaceInner() {
                 []
               }
               onSubmit={(p) => void handleComposerSubmit(p)}
+              onUploadAttachment={(file) => askApi.uploadDocument(file)}
               onCancel={(jobId) =>
                 void askApi
                   .cancelJob(jobId)

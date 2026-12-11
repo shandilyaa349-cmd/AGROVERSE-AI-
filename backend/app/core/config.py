@@ -19,13 +19,16 @@ class Settings(BaseSettings):
     # Local verification defaults. Docker overrides these through compose env vars.
     BACKEND_PORT: int = 8001
     FRONTEND_URL: str = "http://localhost:3001"
-    CORS_ORIGINS: str = "http://localhost:3001,http://127.0.0.1:3001"
+    CORS_ORIGINS: str = (
+        "http://localhost:3001,http://127.0.0.1:3001,"
+        "https://frontend.shandilyaa349.workers.dev"
+    )
 
     DATABASE_URL: str = (
-        "postgresql+psycopg2://agroverse:agroverse_dev_pass@127.0.0.1:5439/agroverse_db"
+        "postgresql+pg8000://agroverse:agroverse_dev_pass@127.0.0.1:5439/agroverse_db"
     )
     DATABASE_ADMIN_URL: str = (
-        "postgresql+psycopg2://agro_admin:agroverse_admin_pass@127.0.0.1:5439/agroverse_db"
+        "postgresql+pg8000://agro_admin:agroverse_admin_pass@127.0.0.1:5439/agroverse_db"
     )
 
     JWT_SECRET_KEY: str = "change-me-local-dev-only-jwt-secret-key-minimum-32-bytes"
@@ -75,6 +78,18 @@ class Settings(BaseSettings):
     VAULT_MASTER_KEY: str = ""
     ASK_BROWSER_MAX_TIMEOUT_MINUTES: int = 60
     ASK_FETCH_MAX_URLS: int = 10
+    MONITOR_SCHEDULER_ENABLED: bool = True
+    MONITOR_SCHEDULER_INTERVAL_SECONDS: int = 60
+    # Optional TinyFish web layer.  It is never used unless both the feature
+    # flag and TINYFISH_ENABLED are true and a server-side key is present.
+    TINYFISH_ENABLED: bool = False
+    TINYFISH_MODE: str = "off"  # off | fallback | primary
+    TINYFISH_API_KEY: str = ""
+    TINYFISH_TIMEOUT_SECONDS: float = 30.0
+    TINYFISH_SEARCH_URL: str = "https://api.search.tinyfish.ai"
+    TINYFISH_FETCH_URL: str = "https://api.fetch.tinyfish.ai"
+    TINYFISH_BROWSER_URL: str = "https://api.browser.tinyfish.ai"
+    TINYFISH_RESEARCH_URL: str = "https://agent.tinyfish.ai"
 
     # Official aggregate-data connectors.  Preview access is opt-in so local
     # startup never makes an external request unexpectedly.
@@ -92,6 +107,20 @@ class Settings(BaseSettings):
     DGFT_API_BASE_URL: str = ""
     DGFT_API_KEY: str = ""
     DGFT_API_PATH: str = ""
+    # Registry verification endpoints are separate from aggregate trade-flow
+    # adapters. These are partner/onboarding credentials and stay empty by
+    # default so local startup remains deterministic and manual-review based.
+    APEDA_REGISTRY_API_BASE_URL: str = ""
+    APEDA_REGISTRY_API_KEY: str = ""
+    APEDA_REGISTRY_API_PATH: str = ""
+    DGFT_REGISTRY_API_BASE_URL: str = ""
+    DGFT_REGISTRY_API_KEY: str = ""
+    DGFT_REGISTRY_API_PATH: str = ""
+    # Optional generic authority/partner adapter for registry types that do
+    # not have a dedicated country-specific integration yet.
+    REGISTRY_API_BASE_URL: str = ""
+    REGISTRY_API_KEY: str = ""
+    REGISTRY_API_PATH: str = ""
 
     DEFAULT_ORG_AI_DAILY_BUDGET: int = 50
     DEFAULT_ORG_UPLOAD_BYTES_CAP: int = 100 * 1024 * 1024  # 100 MB
@@ -113,6 +142,11 @@ def validate_production_configuration(settings: Settings) -> None:
         errors.append("DEBUG must be false")
     if len(settings.JWT_SECRET_KEY) < 32 or settings.JWT_SECRET_KEY.startswith("change-me-local-dev-only"):
         errors.append("JWT_SECRET_KEY must be a strong production secret")
+    vault_key = settings.VAULT_MASTER_KEY.strip()
+    if not vault_key:
+        errors.append("VAULT_MASTER_KEY must be configured as a dedicated production secret")
+    elif vault_key == settings.JWT_SECRET_KEY:
+        errors.append("VAULT_MASTER_KEY must be different from JWT_SECRET_KEY")
 
     frontend = urlparse(settings.FRONTEND_URL)
     if frontend.scheme != "https" or not frontend.netloc:
@@ -133,6 +167,10 @@ def validate_production_configuration(settings: Settings) -> None:
         errors.append("STORAGE_BACKEND must be s3, r2, or minio in production")
     if not settings.S3_BUCKET_NAME.strip() or not settings.S3_ACCESS_KEY_ID.strip() or not settings.S3_SECRET_ACCESS_KEY.strip():
         errors.append("S3_BUCKET_NAME, S3_ACCESS_KEY_ID, and S3_SECRET_ACCESS_KEY are required")
+    try:
+        import boto3  # noqa: F401
+    except ImportError:
+        errors.append("boto3 is required when production S3-compatible storage is enabled")
 
     if settings.EMAIL_BACKEND.strip().lower() == "local_inbox":
         errors.append("EMAIL_BACKEND=local_inbox is development-only")

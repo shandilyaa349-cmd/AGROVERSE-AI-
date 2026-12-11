@@ -13,6 +13,9 @@ from decimal import Decimal
 from typing import Iterable
 from uuid import UUID
 
+from sqlalchemy import text, update
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from app.models import TradeObservation
@@ -53,20 +56,6 @@ def persist_aggregate_flows(
             continue
 
         period_label = _period_label(flow)
-        existing = (
-            db.query(TradeObservation)
-            .filter(
-                TradeObservation.source_id == provenance.source_id.value,
-                TradeObservation.dataset_id == provenance.dataset_id,
-                TradeObservation.hs_code == flow.hs_code,
-                TradeObservation.reporter_country == flow.reporter_country,
-                TradeObservation.partner_country == flow.partner_country,
-                TradeObservation.period_label == period_label,
-                TradeObservation.trade_flow == flow.trade_flow,
-            )
-            .first()
-        )
-
         values = {
             "source_id": provenance.source_id.value,
             "source_name": provenance.source_name,
@@ -95,13 +84,54 @@ def persist_aggregate_flows(
             "organization_id": organization_id,
             "raw_payload": flow.model_dump(mode="json"),
         }
-        if existing is None:
-            db.add(TradeObservation(**values))
-            inserted += 1
+
+        identity = (
+            "source_id",
+            "dataset_id",
+            "hs_code",
+            "reporter_country",
+            "partner_country",
+            "period_label",
+            "trade_flow",
+        )
+        identity_filters = [getattr(TradeObservation, key) == values[key] for key in identity]
+        identity_filters.append(TradeObservation.observation_type == DataCategory.AGGREGATE_TRADE_FLOW.value)
+        identity_columns = [getattr(TradeObservation, key) for key in identity]
+        dialect = db.get_bind().dialect.name
+        if dialect == "postgresql":
+            insert = postgresql_insert
+        elif dialect == "sqlite":
+            insert = sqlite_insert
         else:
-            for key, value in values.items():
-                setattr(existing, key, value)
-            updated += 1
+            raise RuntimeError(f"Atomic trade-flow ingestion is unsupported for database dialect '{dialect}'.")
+
+        insert_stmt = (
+            insert(TradeObservation)
+            .values(**values)
+            .on_conflict_do_nothing(
+                index_elements=identity_columns,
+                index_where=text("observation_type = 'aggregate_trade_flow'"),
+            )
+            .returning(TradeObservation.id)
+        )
+        update_values = {key: value for key, value in values.items() if key not in identity}
+
+        # INSERT .. ON CONFLICT is the serialization point. If another writer
+        # already inserted this observation, update that row. Retry if a
+        # concurrent delete removes it between the conflict and the update.
+        for attempt in range(2):
+            inserted_id = db.execute(insert_stmt).scalar_one_or_none()
+            if inserted_id is not None:
+                inserted += 1
+                break
+            result = db.execute(
+                update(TradeObservation).where(*identity_filters).values(**update_values)
+            )
+            if result.rowcount:
+                updated += 1
+                break
+            if attempt == 1:
+                raise RuntimeError("Trade observation disappeared while applying an atomic upsert.")
 
     db.commit()
     return IngestionSummary(inserted=inserted, updated=updated, skipped=skipped)

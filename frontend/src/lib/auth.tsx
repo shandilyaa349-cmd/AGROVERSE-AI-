@@ -14,6 +14,7 @@ import {
   refreshAccessToken,
   setStoredTokens,
 } from "./api";
+import { isConfirmedAuthenticationFailure } from "./auth-session";
 import type {
   AuthMeResponse,
   AuthSessionResponse,
@@ -77,12 +78,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setOrg(me.org);
       setMembership(me.membership);
       setQuota(me.quota || null);
-    } catch {
-      clearStoredTokens();
-      setUser(null);
-      setOrg(null);
-      setMembership(null);
-      setQuota(null);
+    } catch (error) {
+      if (isConfirmedAuthenticationFailure(error)) {
+        clearStoredTokens();
+        setUser(null);
+        setOrg(null);
+        setMembership(null);
+        setQuota(null);
+      }
     } finally {
       setLoading(false);
     }
@@ -165,10 +168,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshSession = useCallback(async () => {
     const next = await refreshAccessToken();
     if (!next) {
-      setUser(null);
-      setOrg(null);
-      setMembership(null);
-      setQuota(null);
+      const { accessToken, refreshToken } = getStoredTokens();
+      if (!accessToken && !refreshToken) {
+        setUser(null);
+        setOrg(null);
+        setMembership(null);
+        setQuota(null);
+      }
       return false;
     }
     await hydrateMe();

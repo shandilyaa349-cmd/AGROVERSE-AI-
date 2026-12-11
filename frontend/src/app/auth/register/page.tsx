@@ -7,7 +7,7 @@ import { UserPlus } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { COMMON_COUNTRIES } from "@/lib/constants";
 import { ErrorBanner } from "@/components/StateFeedback";
-import { TurnstileField } from "@/components/TurnstileField";
+import { TURNSTILE_ENABLED, TurnstileField } from "@/components/TurnstileField";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -41,6 +41,7 @@ export default function RegisterPage() {
       setError(err);
     } finally {
       setSubmitting(false);
+      setTurnstileToken("");
     }
   };
 
@@ -181,11 +182,11 @@ export default function RegisterPage() {
             />
           </div>
 
-          <TurnstileField value={turnstileToken} onChange={setTurnstileToken} />
+          <TurnstileField value={turnstileToken} onChange={setTurnstileToken} action="signup" />
 
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || (TURNSTILE_ENABLED && !turnstileToken)}
             className="btn-primary w-full py-2.5 text-sm"
           >
             {submitting ? "Creating organization..." : "Create Account & Continue"}

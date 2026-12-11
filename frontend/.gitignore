@@ -45,3 +45,6 @@ next-env.d.ts
 !lib/**
 !src/lib/
 !src/lib/**
+/dist/
+.vinext/
+.cloudflare/

@@ -56,6 +56,7 @@ from .schemas import (
     SearchResponse,
     SearchResultItem,
 )
+from .tinyfish_client import TinyFishClient, TinyFishProviderError
 
 __all__ = [
     "ASKBudgeConfig",
@@ -101,6 +102,8 @@ __all__ = [
     "RegistryProvider",
     "SECTION_57_SOURCES",
     "SearchProvider",
+    "TinyFishClient",
+    "TinyFishProviderError",
     "SearchRequest",
     "SearchResponse",
     "SearchResultItem",

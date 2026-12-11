@@ -18,6 +18,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -179,6 +180,7 @@ class OrderRecord(Base):
             "status IN ('agreed', 'docs_pending', 'in_preparation', 'dispatched', 'delivered', 'cancelled')",
             name="ck_order_status",
         ),
+        UniqueConstraint("quote_id", name="uq_order_records_quote_id"),
         Index("ix_orders_parties", "buyer_org_id", "supplier_org_id", "status"),
     )
 

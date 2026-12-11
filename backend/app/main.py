@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 import uuid
 from contextlib import asynccontextmanager
 
@@ -27,7 +28,7 @@ from app.api.v1 import (
     verification,
 )
 from app.core.config import get_settings, validate_production_configuration
-from app.core.database import AdminSessionLocal, SessionLocal, set_rls_context
+from app.core.database import SessionLocal, get_admin_session, set_rls_context
 from app.core.security import AuthContext, get_current_auth
 from app.models import Company, OrgQuota, Product
 from app.services.email import get_email_adapter
@@ -53,16 +54,36 @@ async def lifespan(app: FastAPI):
     validate_production_configuration(settings)
     if configure_structured_logging is not None:
         configure_structured_logging()
-    if settings.APP_ENV in {"development", "test", "staging"}:
+    if (
+        settings.APP_ENV in {"development", "test", "staging"}
+        and not getattr(app.state, "demo_seeded", False)
+        and not __import__("os").environ.get("AGROVERSE_SKIP_DEMO_SEED")
+    ):
         db = SessionLocal()
         try:
             seed_demo_data(db)
+            app.state.demo_seeded = True
         except Exception as exc:
             logger.warning("Demo seed skipped or failed on startup: %s", exc)
             db.rollback()
         finally:
             db.close()
-    yield
+    scheduler_stop = threading.Event()
+    scheduler_thread = None
+    if settings.MONITOR_SCHEDULER_ENABLED and settings.APP_ENV.strip().lower() != "test":
+        from app.services.monitor_scheduler import start_monitor_scheduler
+
+        scheduler_thread = start_monitor_scheduler(
+            stop_event=scheduler_stop,
+            interval_seconds=max(15, settings.MONITOR_SCHEDULER_INTERVAL_SECONDS),
+        )
+        app.state.monitor_scheduler_thread = scheduler_thread
+    try:
+        yield
+    finally:
+        scheduler_stop.set()
+        if scheduler_thread is not None:
+            scheduler_thread.join(timeout=2)
 
 
 def _build_trade_ai_router(app: FastAPI):
@@ -144,7 +165,7 @@ def _build_trade_ai_router(app: FastAPI):
                 db.close()
 
     def persist_trade_observations(flows: list) -> int:
-        db = AdminSessionLocal()
+        db = get_admin_session()
         try:
             result = persist_aggregate_flows(db, flows)
             return result.written

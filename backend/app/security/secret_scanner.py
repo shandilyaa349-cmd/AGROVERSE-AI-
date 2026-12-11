@@ -67,12 +67,17 @@ _SECRET_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("github_pat", re.compile(r"\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")),
     ("private_key_block", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----")),
     ("openai_api_key", re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{24,}\b")),
+    # Google AI Studio / Gemini API keys use the long-lived AIza prefix.
+    ("gemini_api_key", re.compile(r"\bAIza[A-Za-z0-9_-]{35}\b")),
+    # Groq API keys use the gsk_ prefix and are deliberately high-entropy.
+    ("groq_api_key", re.compile(r"\bgsk_[A-Za-z0-9]{40,}\b")),
     ("resend_api_key", re.compile(r"\bre_[A-Za-z0-9_]{20,}\b")),
     ("slack_token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{16,}\b")),
     (
         "hardcoded_secret_assignment",
         re.compile(
             r"(?i)\b(?:TURNSTILE_SECRET_KEY|JWT_SECRET_KEY|RESEND_API_KEY|OPENAI_API_KEY|"
+            r"GEMINI_API_KEY|GROQ_API_KEY|"
             r"COMTRADE_SUBSCRIPTION_KEY|DATABASE_PASSWORD)\s*[:=]\s*['\"]([A-Za-z0-9_\-./+=]{16,})['\"]"
         ),
     ),

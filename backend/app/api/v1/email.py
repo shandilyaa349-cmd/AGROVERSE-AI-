@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.database import AdminSessionLocal
+from app.core.database import get_admin_session
 from app.core.security import AuthContext, require_roles
 from app.services.email import get_email_status
 from app.services.email_suppressions import record_email_suppression
@@ -73,7 +73,7 @@ def receive_resend_webhook(
     data = raw_data if isinstance(raw_data, dict) else {}
     recipients = _event_recipients(data)
     event_id = str(payload.get("id") or data.get("id") or "")[:180] or None
-    db: Session = AdminSessionLocal()
+    db: Session = get_admin_session()
     try:
         for recipient in recipients:
             record_email_suppression(

@@ -53,21 +53,34 @@ def test_ask_conversation_job_sse_and_tenant_isolation(client: TestClient) -> No
     assert conv.status_code == 201, conv.text
     conv_id = conv.json()["id"]
 
-    # Send Hinglish/English message -> executes job and stores assistant reply
+    # Sending commits the job before responding; the scheduler executes it later.
+    message_payload = {
+        "content": "UAE mein genuine basmati rice buyers dhundo",
+        "mode": "auto",
+        "depth": "quick",
+        "filters": {"country": "AE", "commodity": "basmati rice", "hs_code": "100630"},
+        "max_records": 5,
+    }
+    message_headers = {**h1, "Idempotency-Key": f"ask-test-{secrets.token_hex(8)}"}
     msg_resp = client.post(
         f"/api/ask/conversations/{conv_id}/messages",
-        json={
-            "content": "UAE mein genuine basmati rice buyers dhundo",
-            "mode": "auto",
-            "depth": "quick",
-            "filters": {"country": "AE", "commodity": "basmati rice", "hs_code": "100630"},
-            "max_records": 5,
-        },
-        headers=h1,
+        json=message_payload,
+        headers=message_headers,
     )
     assert msg_resp.status_code == 201, msg_resp.text
     job_id = msg_resp.json()["job"]["id"]
-    assert msg_resp.json()["job"]["status"] in {"completed", "partial"}
+    assert msg_resp.json()["job"]["status"] == "queued"
+    # Simulate an interrupted client response followed by the same submission.
+    replay = client.post(f"/api/ask/conversations/{conv_id}/messages",
+                         json=message_payload, headers=message_headers)
+    assert replay.status_code == 201
+    assert replay.json()["job"]["id"] == job_id
+    assert replay.json()["message"]["id"] == msg_resp.json()["message"]["id"]
+    from app.services.ask_dispatch import run_next_job
+
+    assert run_next_job() is True
+    completed = client.get(f"/api/ask/jobs/{job_id}", headers=h1)
+    assert completed.json()["status"] in {"completed", "partial"}
 
     # Conversation now has user + assistant messages
     msgs = client.get(f"/api/ask/conversations/{conv_id}/messages", headers=h1)
@@ -89,10 +102,16 @@ def test_ask_conversation_job_sse_and_tenant_isolation(client: TestClient) -> No
     assert res.status_code == 200
     assert "answer_markdown" in res.json()
 
+    pdf = client.get(f"/api/ask/jobs/{job_id}/report.pdf", headers=h1)
+    assert pdf.status_code == 200
+    assert pdf.headers["content-type"].startswith("application/pdf")
+    assert pdf.content.startswith(b"%PDF-")
+
     # Cross-tenant Org 2 cannot see Org 1 conversation, job, or SSE
     assert client.get(f"/api/ask/conversations/{conv_id}/messages", headers=h2).status_code == 404
     assert client.get(f"/api/ask/jobs/{job_id}", headers=h2).status_code == 404
     assert client.get(f"/api/ask/jobs/{job_id}/events", headers=h2).status_code == 404
+    assert client.get(f"/api/ask/jobs/{job_id}/report.pdf", headers=h2).status_code == 404
 
 
 def test_ask_datasets_monitors_vault_and_browser_ssrf(client: TestClient) -> None:
@@ -186,6 +205,48 @@ def test_ask_datasets_monitors_vault_and_browser_ssrf(client: TestClient) -> Non
 
     json_exp = client.get(f"/api/ask/datasets/{ds_id}/export?format=json", headers=h1)
     assert json_exp.status_code == 200
+
+
+def test_rfq_watch_runs_research_and_creates_customer_dataset(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = _register(client, org_type="buyer", country="AE")
+    headers = {"Authorization": f"Bearer {user['access_token']}"}
+
+    def fake_execute_ask_job(db, *, job, org_id, user_id, role, dataset_id=None):
+        job.status = "completed"
+        job.provider_used = "deterministic"
+        job.result_summary = {"answer_markdown": "Scheduled research completed."}
+        db.commit()
+        return job
+
+    monkeypatch.setattr("app.services.ask_store.execute_ask_job", fake_execute_ask_job)
+    monitor = client.post(
+        "/api/ask/monitors",
+        json={
+            "name": "Wheat Buyer Research",
+            "target_type": "rfq_watch",
+            "target_value": "Find 12 wheat buyers in UAE",
+            "condition_prompt": "Prioritize active procurement requirements",
+            "cadence_minutes": 60,
+            "notify_in_app": True,
+        },
+        headers=headers,
+    )
+    assert monitor.status_code == 201, monitor.text
+
+    run = client.post(f"/api/ask/monitors/{monitor.json()['id']}/run", headers=headers)
+    assert run.status_code == 200, run.text
+    assert run.json()["status"] == "unchanged"
+    assert "customer dataset baseline" in run.json()["diff_summary"].lower()
+
+    datasets = client.get("/api/ask/datasets", headers=headers)
+    assert datasets.status_code == 200
+    assert any(item["name"] == "Monitor customers — Wheat Buyer Research" for item in datasets.json())
+
+    jobs = client.get("/api/ask/jobs", headers=headers)
+    assert jobs.status_code == 200
+    assert any(item["job_type"] == "ask_research" for item in jobs.json())
 
 
 def test_section7_integrations_catalog_lifecycle_and_default_off(client: TestClient) -> None:

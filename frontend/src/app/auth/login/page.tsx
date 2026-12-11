@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { LogIn, RefreshCw } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { ErrorBanner } from "@/components/StateFeedback";
-import { TurnstileField } from "@/components/TurnstileField";
+import { TURNSTILE_ENABLED, TurnstileField } from "@/components/TurnstileField";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -33,6 +33,7 @@ export default function LoginPage() {
       setError(err);
     } finally {
       setSubmitting(false);
+      setTurnstileToken("");
     }
   };
 
@@ -118,11 +119,11 @@ export default function LoginPage() {
             />
           </div>
 
-          <TurnstileField value={turnstileToken} onChange={setTurnstileToken} />
+          <TurnstileField value={turnstileToken} onChange={setTurnstileToken} action="login" />
 
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || (TURNSTILE_ENABLED && !turnstileToken)}
             className="btn-primary w-full py-2.5 text-sm"
           >
             {submitting ? "Signing in..." : "Sign In"}

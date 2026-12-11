@@ -96,6 +96,7 @@ class ContactObservation(BaseModel):
     label: str = Field(default="general", pattern="^(general|sales|purchase|support)$")
     syntax_valid: bool = True
     mx_checked: bool | None = None  # Explicitly NOT ownership proof
+    domain_matches_website: bool | None = None
     is_published_official: bool = False
     source_url: str
     retrieved_at: datetime = Field(default_factory=utc_now)
@@ -268,9 +269,11 @@ class ASKBudgeConfig(BaseModel):
 
 class ASKRunRequest(BaseModel):
     goal: str = Field(min_length=2, max_length=2000)
+    document_context: str = Field(default="", max_length=8000)
     mode: ASKMode = ASKMode.AUTO
     depth: ASKDepth = ASKDepth.STANDARD
     country: str | None = None
+    countries: list[str] = Field(default_factory=list, max_length=50)
     origin_country: str | None = None
     commodity: str | None = None
     hs_code: str | None = None

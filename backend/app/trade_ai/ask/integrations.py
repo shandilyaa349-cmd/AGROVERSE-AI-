@@ -15,6 +15,7 @@ from app.security.ask_guards import PluginSecurityError, validate_remote_mcp_url
 from .ollama_client import OllamaChatClient
 from .plugins import BUILTIN_READONLY_PLUGIN_MANIFEST, IsolatedPluginRunner
 from .schemas import ProviderHealthStatus, utc_now
+from .tinyfish_client import TinyFishClient
 
 
 def integrations_feature_enabled() -> bool:
@@ -150,7 +151,12 @@ BUILTIN_INTEGRATION_CATALOG: tuple[CatalogEntry, ...] = (
         integration_type="business_connector",
         capabilities=("search", "fetch", "browser", "research"),
         required_scopes=("web:external_agent",),
-        network_allowlist=("agent.tinyfish.ai", "api.tinyfish.ai"),
+        network_allowlist=(
+            "agent.tinyfish.ai",
+            "api.search.tinyfish.ai",
+            "api.fetch.tinyfish.ai",
+            "api.browser.tinyfish.ai",
+        ),
         is_local_default=False,
         description="Optional TinyFish cloud connector; never required for local ASK operation.",
     ),
@@ -296,6 +302,30 @@ class IntegrationService:
                 status=ProviderHealthStatus.CONNECTED if res.get("ok") else ProviderHealthStatus.FAILED,
                 message="Built-in read-only APEDA/India source plugin healthy.",
                 details=res,
+            )
+
+        if slug == "tinyfish-optional":
+            tinyfish = TinyFishClient()
+            details = tinyfish.status()
+            if details["status"] == "disabled":
+                return IntegrationHealthCheckResult(
+                    slug=slug,
+                    status=ProviderHealthStatus.DISABLED,
+                    message=details.get("message") or "TinyFish is disabled by policy.",
+                    details=details,
+                )
+            if not details["configured"]:
+                return IntegrationHealthCheckResult(
+                    slug=slug,
+                    status=ProviderHealthStatus.NOT_CONFIGURED,
+                    message=details.get("message") or "TinyFish API key is not configured.",
+                    details=details,
+                )
+            return IntegrationHealthCheckResult(
+                slug=slug,
+                status=ProviderHealthStatus.CONNECTED,
+                message="TinyFish is configured for explicit live Search/Fetch/Browser/Research calls.",
+                details=details,
             )
 
         if not integrations_feature_enabled():

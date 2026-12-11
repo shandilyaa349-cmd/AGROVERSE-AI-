@@ -165,6 +165,16 @@ export default function VerificationPage() {
         </TrustBoundaryNotice>
       </div>
 
+      <div className="mt-4 rounded-lg border border-[#f0d8a8] bg-[#fffaf0] px-4 py-3 text-xs text-[#6f531f]">
+        <p className="font-semibold">Registry access status</p>
+        <p className="mt-1">
+          UK Companies House and EU VIES can run live checks when configured. DGFT IEC, APEDA e-RCMC, GSTIN, and
+          other protected registries may require approved partner credentials, CAPTCHA, or a manual session. Upload
+          the official certificate or permitted lookup evidence here for reviewer verification; a public website or
+          trade statistic alone is not proof of registration.
+        </p>
+      </div>
+
       {notice && (
         <div className="mt-4 rounded-lg border border-[#00d084]/40 bg-[#00d084]/10 px-4 py-2 text-xs text-[#00d084]">
           {notice}

@@ -13,7 +13,7 @@ from typing import Protocol
 import httpx
 
 from app.core.config import get_settings
-from app.core.database import AdminSessionLocal
+from app.core.database import get_admin_session
 from app.services.email_suppressions import is_email_suppressed
 
 
@@ -180,7 +180,7 @@ class ResendEmailAdapter:
                 dedupe_key=dedupe_key,
                 error="RESEND_API_KEY is not configured.",
             )
-        db = AdminSessionLocal()
+        db = get_admin_session()
         try:
             if is_email_suppressed(db, to_email):
                 return EmailDispatchResult(

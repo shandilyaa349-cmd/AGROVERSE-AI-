@@ -48,7 +48,7 @@ def _validate_upload_data(
     if validate_upload is not None and AllowedUploadPolicy is not None:
         policy = AllowedUploadPolicy(
             max_bytes=limit,
-            allowed_extensions=frozenset({".pdf", ".png", ".jpg", ".jpeg", ".webp", ".csv", ".txt"}),
+            allowed_extensions=frozenset({".pdf", ".png", ".jpg", ".jpeg", ".webp", ".csv", ".txt", ".xlsx"}),
         )
         try:
             validated = validate_upload(

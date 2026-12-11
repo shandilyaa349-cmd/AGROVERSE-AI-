@@ -84,14 +84,13 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
-          cache-dependency-path: backend/requirements*.txt
+          cache-dependency-path: backend/pyproject.toml
 
       - name: Install backend dependencies
         working-directory: backend
         run: |
           python -m pip install --upgrade pip
-          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
-          if [ -f requirements-dev.txt ]; then pip install -r requirements-dev.txt; fi
+          python -m pip install -e ".[production,test]"
 
       - name: Create non-superuser application role
         env:
@@ -223,7 +222,7 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d agroverse_e2e -v ON_ERROR_STOP=1 \
             -c "GRANT USAGE, CREATE ON SCHEMA public TO agroverse_e2e;"
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          python -m pip install -e ".[production,test]"
           alembic upgrade head
 
       - name: Install & build frontend

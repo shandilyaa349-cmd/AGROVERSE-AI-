@@ -357,16 +357,33 @@ def test_upload_validation_rejects_oversize_disallowed_and_spoofed_files() -> No
 
 
 def test_secret_scanner_detects_real_patterns_and_ignores_placeholders() -> None:
-    clean_text = 'OPENAI_API_KEY="replace-with-your-key"\nJWT_SECRET_KEY="local-dev-only-changeme"\n'
+    clean_text = (
+        'OPENAI_API_KEY="replace-with-your-key"\n'
+        'GEMINI_API_KEY="replace-with-your-gemini-key"\n'
+        'GROQ_API_KEY="replace-with-your-groq-key"\n'
+        'JWT_SECRET_KEY="local-dev-only-changeme"\n'
+    )
     assert scan_text_for_secrets(clean_text, ".env.example") == []
 
     fake_resend = "re_" + "LiveSecretToken9876543210abcdef"
     fake_aws = "AKIA" + "9876543210ZYXWVU"
-    leaked = f'RESEND_API_KEY="{fake_resend}"\nAWS="{fake_aws}"\n'
+    fake_gemini = "AIza" + "G" * 35
+    fake_groq = "gsk_" + "R" * 48
+    leaked = (
+        f'RESEND_API_KEY="{fake_resend}"\n'
+        f'AWS="{fake_aws}"\n'
+        f'GEMINI_API_KEY="{fake_gemini}"\n'
+        f'GROQ_API_KEY="{fake_groq}"\n'
+    )
     findings = scan_text_for_secrets(leaked, "leaky.env")
     rules = {f.rule_name for f in findings}
     assert "resend_api_key" in rules
     assert "aws_access_key" in rules
+    assert "gemini_api_key" in rules
+    assert "groq_api_key" in rules
+    previews = "\n".join(finding.redacted_preview for finding in findings)
+    assert fake_gemini not in previews
+    assert fake_groq not in previews
 
 
 def test_repo_and_frontend_bundle_have_no_leaked_secrets() -> None:

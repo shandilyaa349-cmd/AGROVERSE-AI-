@@ -53,8 +53,9 @@ Live access remains source-specific and honest:
 
 - **UN Comtrade:** opt-in public preview without a key, or full API with `UN_COMTRADE_SUBSCRIPTION_KEY`; country inputs are normalized to current UN Comtrade reporter/partner codes (India `IN` -> `699`, while `356` is historical).
 - **FAOSTAT:** opt-in production API adapter using `https://faostatservices.fao.org/api/v1/en` and the `TM` trade domain. Bulk ZIP remains the preferred large historical backfill because it is more reliable than request-time pulls.
-- **APEDA:** AgriExchange reports are public, but no documented open REST JSON endpoint is assumed. Configure only an approved operator endpoint with `APEDA_API_BASE_URL`, `APEDA_API_PATH`, and `APEDA_API_KEY`; otherwise use report export/manual import with provenance.
-- **DGFT:** TradeStat/API Setu access is onboarding/permission based. Configure only an approved operator endpoint with `DGFT_API_BASE_URL`, `DGFT_API_PATH`, and `DGFT_API_KEY`; otherwise the adapter remains restricted/manual.
+- **APEDA:** AgriExchange reports are public, but no documented open REST JSON endpoint is assumed. Configure only an approved operator endpoint with `APEDA_API_BASE_URL`, `APEDA_API_PATH`, and `APEDA_API_KEY`; otherwise use report export/manual import with provenance. e-RCMC verification, when an approved registry endpoint is available, uses separate `APEDA_REGISTRY_API_BASE_URL`, `APEDA_REGISTRY_API_PATH`, and `APEDA_REGISTRY_API_KEY` variables.
+- **DGFT:** TradeStat/API Setu access is onboarding/permission based. Configure only an approved operator endpoint with `DGFT_API_BASE_URL`, `DGFT_API_PATH`, and `DGFT_API_KEY`; otherwise the aggregate adapter remains restricted/manual. IEC verification, when an approved registry endpoint is available, uses separate `DGFT_REGISTRY_API_BASE_URL`, `DGFT_REGISTRY_API_PATH`, and `DGFT_REGISTRY_API_KEY` variables. CAPTCHA/manual evidence remains the fallback.
+- **Other protected registries:** GSTIN, MCA CIN/LLPIN, FSSAI, and country-specific authorities may use the generic `REGISTRY_API_BASE_URL`, `REGISTRY_API_PATH`, and `REGISTRY_API_KEY` contract when an approved partner endpoint is available. The request includes registry type and country; ambiguous or non-explicit responses remain `restricted_manual`.
 
 Scheduled target:
 
@@ -74,6 +75,8 @@ The target reads server-side environment variables, rate-limits each adapter, pe
    - Inspected top 20 public repos (`docs/craft_anything_evidence/github_alibaba_repos.json`): `MIT` / `Apache-2.0` licenses on standard tools; none imported.
 3. **`https://www.tinyfish.ai/` & `https://docs.tinyfish.ai/` (Clean-Room ASK Functional Reference):**
    - Inspected `2026-12-08` (`HTTP 200 OK`, `robots.txt` permits public docs). Functional concepts mapped (`Agent`, `Search`, `Fetch`, `Browser`, `Monitor`, `Research`, `Datasets`). TinyFish cloud APIs (`X-API-Key`, wallet-billed beyond free Search/Fetch tiers) are **optional and disabled by default** (`Off`).
+   - ASK now includes an opt-in server-side adapter for TinySearch and TinyFetch. Enable only with `ASK_OPTIONAL_INTEGRATIONS_ENABLED=true`, `TINYFISH_ENABLED=true`, `TINYFISH_MODE=fallback|primary`, and a server-only `TINYFISH_API_KEY`. The default remains local deterministic/SearXNG/Ollama.
+   - TinyFish results are mapped into the existing evidence schemas, retain source URLs and retrieval timestamps, fence untrusted page text, and preserve per-URL failures. TinyAgent/TinyResearch/TinyBrowser lifecycle methods are available through the same guarded client for future explicit connector workflows; no cloud call is made automatically.
 4. **Local-First Engines (`Ollama`, `SearXNG`, `MCP`):**
    - `https://docs.ollama.com/capabilities/tool-calling` (`HTTP 200 OK`): `POST /api/chat` supports `tools` array and `format` JSON Schema.
    - `https://docs.searxng.org/dev/search_api.html` (`HTTP 200 OK`): Private SearXNG `/search?q=...&format=json&categories=...&language=...&pageno=...&safesearch=...` (requires `format: json` enabled in private `settings.yml`).

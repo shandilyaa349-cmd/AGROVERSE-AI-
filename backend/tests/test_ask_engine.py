@@ -9,6 +9,7 @@ import pytest
 
 from app.security.ask_guards import AskBudgetExceededError
 from app.trade_ai.ask import (
+    ASKBudgeConfig,
     ASKDepth,
     ASKMode,
     ASKOrchestrator,
@@ -19,13 +20,18 @@ from app.trade_ai.ask import (
     DiscoveredCompanyProfile,
     FetchProvider,
     FetchRequest,
+    FetchResponse,
+    FetchUrlResult,
     FieldEvidence,
     MonitorEvaluator,
     OllamaChatClient,
     RegistryProvider,
     SearchProvider,
     SearchRequest,
+    SearchResponse,
+    SearchResultItem,
 )
+from app.trade_ai.ask.orchestrator import _extract_active_buyer_intent
 from app.trade_ai.schemas import AvailabilityStatus, MatchCandidate, VerificationTier
 from app.trade_ai.taxonomy import NonAgriculturalGoodsError
 
@@ -37,6 +43,16 @@ def test_deterministic_planner_supports_english_hindi_hinglish_and_blocks_non_ag
     assert en["hs_code"] == "100630"
     assert en["target_country"] == "AE"
     assert en["target_count"] == 15
+    assert DeterministicASKPlanner.parse_goal("Research 12 wheat buyers in UAE")["target_count"] == 12
+    assert DeterministicASKPlanner.parse_goal("Find 12 customers for wheat")["target_count"] == 12
+    assert DeterministicASKPlanner.parse_goal(
+        "Find agricultural buyers", explicit_category_slug="spices_herbs"
+    )["category_slug"] == "spices_herbs"
+    parsed_trade = DeterministicASKPlanner.parse_goal("Find 12 wheat buyers from India to UAE and Saudi Arabia for 100 tonnes")
+    assert parsed_trade["origin_country"] == "IN"
+    assert parsed_trade["destination_countries"] == ["AE", "SA"]
+    assert parsed_trade["quantity_value"] == 100
+    assert parsed_trade["quantity_unit"] == "metric_tonnes"
     assert en["selected_mode"] == ASKMode.RESEARCH
 
     hi = DeterministicASKPlanner.parse_goal("भारत से हल्दी सप्लायर और निर्यातक खोजें")
@@ -205,6 +221,22 @@ def test_search_provider_searxng_and_curated_fallback(monkeypatch: pytest.Monkey
     assert res2.results[0].domain == "apeda.gov.in"
 
 
+def test_ask_reports_company_discovery_unavailable_on_curated_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGROVERSE_DISABLE_OLLAMA", "1")
+    orch = ASKOrchestrator(search_provider=SearchProvider(searxng_base_url=""))
+    result = orch.run(
+        ASKRunRequest(
+            goal="Find genuine wheat buyers worldwide",
+            mode=ASKMode.SEARCH,
+            depth=ASKDepth.QUICK,
+        )
+    )
+
+    assert result.degraded is True
+    assert any("Company discovery unavailable" in item for item in result.limitations)
+    assert any("SEARXNG_BASE_URL" in item for item in result.limitations)
+
+
 def test_fetch_provider_ssrf_batch_cap_selectors_cache_and_fencing(monkeypatch: pytest.MonkeyPatch) -> None:
     fp = FetchProvider()
 
@@ -228,6 +260,14 @@ def test_fetch_provider_ssrf_batch_cap_selectors_cache_and_fencing(monkeypatch: 
         "app.trade_ai.ask.providers.validate_redirect_url",
         lambda url, **kwargs: None,
     )
+    monkeypatch.setattr(
+        "app.trade_ai.ask.providers.validate_public_url",
+        lambda url, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        "app.trade_ai.ask.providers.PinnedHTTPTransport",
+        lambda target: None,
+    )
 
     calls = {"count": 0}
 
@@ -241,7 +281,7 @@ def test_fetch_provider_ssrf_batch_cap_selectors_cache_and_fencing(monkeypatch: 
         def __exit__(self, *args):
             return False
 
-        def get(self, url: str, **kwargs):
+        def stream(self, method: str, url: str, **kwargs):
             calls["count"] += 1
 
             class Resp:
@@ -258,6 +298,15 @@ def test_fetch_provider_ssrf_batch_cap_selectors_cache_and_fencing(monkeypatch: 
                     "</body></html>"
                 )
                 content = text.encode("utf-8")
+
+                def iter_bytes(self):
+                    yield self.content
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
 
             return Resp()
 
@@ -284,6 +333,100 @@ def test_fetch_provider_ssrf_batch_cap_selectors_cache_and_fencing(monkeypatch: 
     out2 = fp.fetch_batch(req)
     assert out2.results[0].from_cache is True
     assert calls["count"] == 1
+
+
+def test_registry_provider_uses_explicit_dgft_registry_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DGFT_REGISTRY_API_BASE_URL", "https://registry.partner.example")
+    monkeypatch.setenv("DGFT_REGISTRY_API_KEY", "test-secret")
+    monkeypatch.setenv("DGFT_REGISTRY_API_PATH", "/v1/iec/verify")
+    captured: dict[str, object] = {}
+
+    class Response:
+        status_code = 200
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, object]:
+            return {"isValid": True, "company_name": "Verified Grain Exporters", "status": "active"}
+
+    def fake_get(url: str, **kwargs: object) -> Response:
+        captured["url"] = url
+        captured.update(kwargs)
+        return Response()
+
+    monkeypatch.setattr("app.trade_ai.ask.providers.validate_public_url", lambda url: None)
+    monkeypatch.setattr("app.trade_ai.ask.providers.httpx.get", fake_get)
+    result = RegistryProvider.check_registry(
+        registry_type="IEC",
+        country_code="IN",
+        registration_id="0512345678",
+        company_name="Verified Grain Exporters",
+    )
+
+    assert result.status == "verified"
+    assert result.source_url == "https://www.dgft.gov.in/"
+    assert captured["url"] == "https://registry.partner.example/v1/iec/verify"
+    assert captured["params"] == {
+        "registration_id": "0512345678",
+        "company_name": "Verified Grain Exporters",
+        "registry_type": "IEC",
+        "country_code": "IN",
+    }
+    assert captured["headers"] == {"X-API-Key": "test-secret"}
+
+
+def test_registry_provider_never_treats_ambiguous_api_response_as_verified(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APEDA_REGISTRY_API_BASE_URL", "https://registry.partner.example")
+    monkeypatch.setenv("APEDA_REGISTRY_API_KEY", "test-secret")
+    monkeypatch.setenv("APEDA_REGISTRY_API_PATH", "/v1/rcmc/verify")
+
+    class Response:
+        status_code = 200
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, object]:
+            return {"company_name": "Needs Review", "status": "received"}
+
+    monkeypatch.setattr("app.trade_ai.ask.providers.validate_public_url", lambda url: None)
+    monkeypatch.setattr("app.trade_ai.ask.providers.httpx.get", lambda *args, **kwargs: Response())
+    result = RegistryProvider.check_registry(
+        registry_type="APEDA_RCMC",
+        country_code="IN",
+        registration_id="APEDA-1234",
+    )
+
+    assert result.status == "restricted_manual"
+    assert result.raw_summary["provider"] == "configured_official_registry_api"
+    assert "explicit valid/invalid" in (result.limitations or "")
+
+
+def test_registry_provider_supports_generic_approved_authority_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REGISTRY_API_BASE_URL", "https://registry.partner.example")
+    monkeypatch.setenv("REGISTRY_API_KEY", "test-secret")
+    monkeypatch.setenv("REGISTRY_API_PATH", "/v1/verify")
+
+    class Response:
+        status_code = 200
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, object]:
+            return {"valid": True, "legal_name": "Verified Food Company"}
+
+    monkeypatch.setattr("app.trade_ai.ask.providers.validate_public_url", lambda url: None)
+    monkeypatch.setattr("app.trade_ai.ask.providers.httpx.get", lambda *args, **kwargs: Response())
+    result = RegistryProvider.check_registry(
+        registry_type="CIN_LLPIN",
+        country_code="IN",
+        registration_id="U12345IN2026PLC000001",
+    )
+
+    assert result.status == "verified"
+    assert result.source_url == "https://www.mca.gov.in/"
 
 
 def test_registry_provider_dataset_export_and_monitor_diff(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -424,6 +567,291 @@ def test_ask_orchestrator_zero_key_end_to_end_and_cancellation(monkeypatch: pyte
         cancel_check=lambda: True,
     )
     assert cancelled.status == "cancelled"
+
+
+def test_ask_orchestrator_uses_requested_customer_count_as_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGROVERSE_DISABLE_OLLAMA", "1")
+    orch = ASKOrchestrator(search_provider=SearchProvider(searxng_base_url=""))
+    res = orch.run(
+        ASKRunRequest(
+            goal="Find 12 customers for wheat",
+            mode=ASKMode.RESEARCH,
+            depth=ASKDepth.QUICK,
+        )
+    )
+    assert "Target lead count: 12" in res.plan_steps[1]
+    assert res.usage_summary["budget_max_records"] >= 12
+
+
+def test_ask_orchestrator_searches_each_destination_country(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGROVERSE_DISABLE_OLLAMA", "1")
+
+    class RecordingSearchProvider:
+        def __init__(self) -> None:
+            self.calls: list[SearchRequest] = []
+
+        def search(self, request: SearchRequest) -> SearchResponse:
+            self.calls.append(request)
+            return SearchResponse(query=request.query, provider_used="test", results=[])
+
+    provider = RecordingSearchProvider()
+    orch = ASKOrchestrator(search_provider=provider)  # type: ignore[arg-type]
+    result = orch.run(
+        ASKRunRequest(
+            goal="Find 12 wheat buyers from India to UAE and Saudi Arabia",
+            mode=ASKMode.SEARCH,
+            depth=ASKDepth.QUICK,
+        )
+    )
+
+    assert [call.country for call in provider.calls] == ["AE", "SA"]
+    assert all(call.limit == 6 for call in provider.calls)
+    assert any("Searched separately across 2 requested countries" in item for item in result.limitations)
+
+
+def test_ask_research_automatically_fetches_search_results_with_safe_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGROVERSE_DISABLE_OLLAMA", "1")
+
+    class SearchResultsProvider:
+        def search(self, request: SearchRequest) -> SearchResponse:
+            return SearchResponse(
+                query=request.query,
+                provider_used="test",
+                results=[
+                    SearchResultItem(
+                        title=f"Buyer {index}",
+                        url=f"https://buyer-{index}.example.test/contact",
+                        source_provider="test",
+                    )
+                    for index in range(7)
+                ],
+            )
+
+    class RecordingFetchProvider:
+        def __init__(self) -> None:
+            self.calls: list[FetchRequest] = []
+
+        def fetch_batch(self, request: FetchRequest) -> FetchResponse:
+            self.calls.append(request)
+            return FetchResponse(
+                results=[
+                    FetchUrlResult(url=url, final_url=url, ok=True, content="Public company contact page")
+                    for url in request.urls
+                ]
+            )
+
+    fetch_provider = RecordingFetchProvider()
+    orch = ASKOrchestrator(
+        search_provider=SearchResultsProvider(),  # type: ignore[arg-type]
+        fetch_provider=fetch_provider,  # type: ignore[arg-type]
+    )
+    result = orch.run(
+        ASKRunRequest(
+            goal="Research wheat buyers worldwide",
+            mode=ASKMode.RESEARCH,
+            depth=ASKDepth.QUICK,
+            budget=ASKBudgeConfig(max_fetch_urls=10),
+        )
+    )
+
+    assert len(fetch_provider.calls) == 1
+    assert len(fetch_provider.calls[0].urls) == 5  # quick-depth policy cap
+    assert all(url.startswith("https://") for url in fetch_provider.calls[0].urls)
+    assert any("automatically fetched the top 5 search results" in item for item in result.limitations)
+
+
+def test_ask_research_uses_browser_enrichment_before_http_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGROVERSE_DISABLE_OLLAMA", "1")
+    urls = [f"https://buyer-{index}.example.test/contact" for index in range(5)]
+
+    class SearchResultsProvider:
+        def search(self, request: SearchRequest) -> SearchResponse:
+            return SearchResponse(
+                query=request.query,
+                provider_used="test",
+                results=[
+                    SearchResultItem(title=f"Buyer {index}", url=url, source_provider="test")
+                    for index, url in enumerate(urls)
+                ],
+            )
+
+    class RecordingFetchProvider:
+        def __init__(self) -> None:
+            self.calls: list[FetchRequest] = []
+
+        def fetch_batch(self, request: FetchRequest) -> FetchResponse:
+            self.calls.append(request)
+            return FetchResponse(
+                results=[
+                    FetchUrlResult(
+                        url=url,
+                        final_url=url,
+                        ok=True,
+                        content=f"Fallback buyer page for {url}",
+                        metadata={"title": "Fallback Buyer"},
+                    )
+                    for url in request.urls
+                ]
+            )
+
+    browser_calls: list[list[str]] = []
+
+    def browser_enricher(request_urls: list[str]) -> list[FetchUrlResult]:
+        browser_calls.append(request_urls)
+        return [
+            FetchUrlResult(
+                url=request_urls[0],
+                final_url=request_urls[0],
+                ok=True,
+                content="Browser buyer page\nprocurement@browser-buyer.example.test",
+                metadata={"title": "Browser Buyer", "browser_enrichment": True},
+            )
+        ]
+
+    fetch_provider = RecordingFetchProvider()
+    orch = ASKOrchestrator(
+        search_provider=SearchResultsProvider(),  # type: ignore[arg-type]
+        fetch_provider=fetch_provider,  # type: ignore[arg-type]
+        browser_enricher=browser_enricher,
+    )
+    result = orch.run(
+        ASKRunRequest(
+            goal="Research wheat buyers worldwide",
+            mode=ASKMode.RESEARCH,
+            depth=ASKDepth.QUICK,
+            budget=ASKBudgeConfig(max_fetch_urls=10),
+        )
+    )
+
+    assert browser_calls == [urls]
+    assert len(fetch_provider.calls) == 1
+    assert fetch_provider.calls[0].urls == urls[1:]
+    assert len(result.fetch_results) == 5
+    assert result.fetch_results[0].metadata["browser_enrichment"] is True
+    assert any("browser-enriched 1 public company page" in item for item in result.limitations)
+
+
+def test_ask_research_converts_fetched_company_page_into_evidence_backed_lead(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGROVERSE_DISABLE_OLLAMA", "1")
+    company_url = "https://alnoor-agro.example/contact"
+
+    class OneCompanySearchProvider:
+        def search(self, request: SearchRequest) -> SearchResponse:
+            return SearchResponse(
+                query=request.query,
+                provider_used="test",
+                results=[
+                    SearchResultItem(
+                        title="Al Noor Agro Imports",
+                        url=company_url,
+                        source_provider="test",
+                        domain="alnoor-agro.example",
+                    )
+                ],
+            )
+
+    class CompanyPageFetchProvider:
+        def fetch_batch(self, request: FetchRequest) -> FetchResponse:
+            return FetchResponse(
+                results=[
+                    FetchUrlResult(
+                        url=company_url,
+                        final_url=company_url,
+                        ok=True,
+                        content="Al Noor Agro Imports\nProcurement: procurement@alnoor-agro.example\n+971 50 123 4567",
+                        metadata={"title": "Al Noor Agro Imports | Contact"},
+                    )
+                ]
+            )
+
+    orch = ASKOrchestrator(
+        search_provider=OneCompanySearchProvider(),  # type: ignore[arg-type]
+        fetch_provider=CompanyPageFetchProvider(),  # type: ignore[arg-type]
+    )
+    result = orch.run(
+        ASKRunRequest(
+            goal="Research wheat buyers in UAE",
+            mode=ASKMode.RESEARCH,
+            depth=ASKDepth.QUICK,
+        )
+    )
+
+    assert len(result.discovered_companies) == 1
+    lead = result.discovered_companies[0]
+    assert lead.legal_name == "Al Noor Agro Imports"
+    assert lead.website == company_url
+    assert lead.country_code == "AE"
+    assert lead.buyer_activity_status.value == "unknown"
+    assert lead.hs_codes
+    email = next(contact for contact in lead.contacts if contact.contact_type == "email")
+    assert email.domain_matches_website is True
+    assert email.mx_checked in (True, False, None)
+    assert "Ownership and deliverability are not proven" in email.notes
+    assert any(contact.contact_type == "phone" for contact in lead.contacts)
+    assert all(contact.retrieved_at is not None for contact in lead.contacts)
+    assert lead.registry_checks and lead.registry_checks[0].checked_at is not None
+    assert {e.field_name for e in lead.evidences} >= {"legal_name", "website", "country_code", "product"}
+    assert "contact_page" in {e.field_name for e in lead.evidences}
+
+
+def test_buyer_activity_requires_explicit_live_intent_evidence() -> None:
+    assert _extract_active_buyer_intent("We import wheat and sell grain worldwide.") is None
+    excerpt = _extract_active_buyer_intent("We are currently sourcing 100 MT wheat from qualified exporters.")
+    assert excerpt is not None
+    assert "currently sourcing" in excerpt.lower()
+    rfq = _extract_active_buyer_intent("Open RFQ for 100 MT wheat delivery in Q3.")
+    assert rfq is not None
+    assert "rfq" in rfq.lower()
+
+
+def test_ask_keeps_government_trade_source_out_of_company_leads(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGROVERSE_DISABLE_OLLAMA", "1")
+    official_url = "https://apeda.gov.in/agriexchange"
+
+    class OfficialSearchProvider:
+        def search(self, request: SearchRequest) -> SearchResponse:
+            return SearchResponse(
+                query=request.query,
+                provider_used="curated_source_registry",
+                results=[
+                    SearchResultItem(
+                        title="APEDA AgriExchange",
+                        url=official_url,
+                        source_provider="curated_registry:apeda_agriexchange",
+                        domain="apeda.gov.in",
+                    )
+                ],
+            )
+
+    class OfficialFetchProvider:
+        def fetch_batch(self, request: FetchRequest) -> FetchResponse:
+            return FetchResponse(
+                results=[
+                    FetchUrlResult(
+                        url=official_url,
+                        final_url=official_url,
+                        ok=True,
+                        content="APEDA official export statistics and trade data; contact@example.gov.in",
+                        metadata={"title": "APEDA AgriExchange"},
+                    )
+                ]
+            )
+
+    orch = ASKOrchestrator(
+        search_provider=OfficialSearchProvider(),  # type: ignore[arg-type]
+        fetch_provider=OfficialFetchProvider(),  # type: ignore[arg-type]
+    )
+    result = orch.run(
+        ASKRunRequest(
+            goal="Research wheat buyers in India",
+            mode=ASKMode.RESEARCH,
+            depth=ASKDepth.QUICK,
+        )
+    )
+
+    assert result.discovered_companies == []
+    assert result.search_results[0].source_provider.startswith("curated_registry:")
+    assert any("Company discovery unavailable" in item for item in result.limitations)
 
 
 def test_ask_orchestrator_honors_explicit_default_ollama_model(monkeypatch: pytest.MonkeyPatch) -> None:

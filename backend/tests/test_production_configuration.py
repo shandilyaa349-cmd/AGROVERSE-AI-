@@ -1,3 +1,5 @@
+import sys
+
 from app.core.config import Settings, validate_production_configuration
 
 
@@ -10,6 +12,7 @@ def _valid_production_settings() -> Settings:
         DATABASE_URL="postgresql+psycopg2://app:secret@db.internal/agroverse",
         DATABASE_ADMIN_URL="postgresql+psycopg2://admin:secret@db.internal/agroverse",
         JWT_SECRET_KEY="production-" + "secret-value-that-is-longer-than-32-bytes",
+        VAULT_MASTER_KEY="vault-production-secret-that-is-longer-than-32-bytes",
         STORAGE_BACKEND="s3",
         S3_BUCKET_NAME="agroverse-private",
         S3_ACCESS_KEY_ID="access",
@@ -29,6 +32,37 @@ def _valid_production_settings() -> Settings:
 
 def test_valid_production_configuration_passes() -> None:
     validate_production_configuration(_valid_production_settings())
+
+
+def test_production_s3_requires_boto3(monkeypatch) -> None:
+    monkeypatch.setitem(sys.modules, "boto3", None)
+
+    try:
+        validate_production_configuration(_valid_production_settings())
+    except RuntimeError as exc:
+        assert "boto3 is required" in str(exc)
+    else:  # pragma: no cover
+        raise AssertionError("Expected production S3 validation to require boto3")
+
+
+def test_production_requires_a_distinct_vault_key() -> None:
+    missing = _valid_production_settings()
+    missing.VAULT_MASTER_KEY = ""
+    try:
+        validate_production_configuration(missing)
+    except RuntimeError as exc:
+        assert "VAULT_MASTER_KEY must be configured" in str(exc)
+    else:  # pragma: no cover
+        raise AssertionError("Expected production configuration to require VAULT_MASTER_KEY")
+
+    reused = _valid_production_settings()
+    reused.VAULT_MASTER_KEY = reused.JWT_SECRET_KEY
+    try:
+        validate_production_configuration(reused)
+    except RuntimeError as exc:
+        assert "different from JWT_SECRET_KEY" in str(exc)
+    else:  # pragma: no cover
+        raise AssertionError("Expected production configuration to separate Vault and JWT keys")
 
 
 def test_local_defaults_are_rejected_for_production() -> None:

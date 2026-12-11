@@ -31,6 +31,27 @@ from app.services.storage import get_storage
 
 router = APIRouter(tags=["verification-and-storage"])
 
+_UPLOAD_READ_CHUNK_BYTES = 64 * 1024
+
+
+async def _read_upload_with_limit(file: UploadFile, max_bytes: int) -> bytes:
+    """Read an upload incrementally and stop after the first byte over the cap."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        remaining = max_bytes - total
+        chunk = await file.read(min(_UPLOAD_READ_CHUNK_BYTES, remaining + 1))
+        if not chunk:
+            break
+        if len(chunk) > remaining:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail=f"Upload exceeds the {max_bytes}-byte size limit.",
+            )
+        chunks.append(chunk)
+        total += len(chunk)
+    return b"".join(chunks)
+
 
 @router.get("/verifications", response_model=list[VerificationOut])
 def list_verifications(
@@ -130,7 +151,8 @@ async def upload_verification_evidence(
     if rec.organization_id != auth.org_id and auth.role != "admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-tenant upload denied.")
 
-    data = await file.read()
+    settings = get_settings()
+    data = await _read_upload_with_limit(file, settings.MAX_UPLOAD_BYTES)
     quota = db.query(OrgQuota).filter(OrgQuota.organization_id == auth.org_id).first()
     if quota and (quota.storage_bytes_used + len(data) > quota.storage_bytes_limit):
         raise HTTPException(

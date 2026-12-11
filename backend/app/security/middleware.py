@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ipaddress
 import logging
+import os
 import time
 import uuid
 from typing import Any, Awaitable, Callable
@@ -13,6 +15,7 @@ from .quotas import QuotaExceededError, TenantQuotaManager
 from .rate_limit import (
     ConcurrencyLimiter,
     ConcurrencyLimitExceededError,
+    DatabaseRateLimiter,
     RateLimitExceededError,
     SlidingWindowRateLimiter,
     route_bucket_for_path,
@@ -35,7 +38,12 @@ class SecurityRuntime:
 
     def __init__(self, settings: SecuritySettings | None = None) -> None:
         self.settings = settings or SecuritySettings.from_env()
-        self.rate_limiter = SlidingWindowRateLimiter()
+        self.rate_limiter = (
+            DatabaseRateLimiter()
+            if os.environ.get("AGROVERSE_WORKER_RUNTIME") == "1"
+            or os.environ.get("APP_ENV", "").lower() == "production"
+            else SlidingWindowRateLimiter()
+        )
         self.concurrency_limiter = ConcurrencyLimiter(
             default_max_concurrent=self.settings.max_concurrent_requests_per_client
         )
@@ -67,12 +75,19 @@ def client_identity_from_request(request: Any) -> str:
     user_id = getattr(state, "user_id", None) if state is not None else None
     if user_id:
         return f"user:{user_id}"
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        return f"ip:{forwarded.split(',')[0].strip()}"
+    if os.environ.get("AGROVERSE_WORKER_RUNTIME") == "1":
+        # Cloudflare sets this header at the edge. X-Forwarded-For is caller-controlled.
+        edge_ip = request.headers.get("cf-connecting-ip", "")
+        try:
+            return f"ip:{ipaddress.ip_address(edge_ip)}"
+        except ValueError:
+            return "ip:unknown"
     client = getattr(request, "client", None)
     host = getattr(client, "host", None) if client is not None else None
-    return f"ip:{host or 'unknown'}"
+    try:
+        return f"ip:{ipaddress.ip_address(host)}"
+    except (ValueError, TypeError):
+        return "ip:unknown"
 
 
 def register_security_middleware(app: Any, runtime: SecurityRuntime | None = None) -> SecurityRuntime:
@@ -138,9 +153,15 @@ def register_security_middleware(app: Any, runtime: SecurityRuntime | None = Non
         started = time.perf_counter()
 
         try:
-            if sec.settings.rate_limit_enabled and request.url.path not in {"/health", "/healthz", "/readyz"}:
+            if sec.settings.rate_limit_enabled and request.url.path not in {"/health", "/healthz", "/readyz", "/ready", "/api/v1/health", "/api/v1/ready"}:
                 bucket = route_bucket_for_path(request.url.path, request.method)
-                decision = sec.rate_limiter.check(client_key, bucket)
+                try:
+                    decision = sec.rate_limiter.check(client_key, bucket)
+                except Exception:
+                    logger.exception("Shared rate limiter unavailable")
+                    return JSONResponse(status_code=503,
+                                        content={"detail": "Request protection temporarily unavailable.", "code": "rate_limit_unavailable"},
+                                        headers={"X-Request-ID": request_id, **SECURITY_RESPONSE_HEADERS})
                 if not decision.allowed:
                     return JSONResponse(
                         status_code=429,

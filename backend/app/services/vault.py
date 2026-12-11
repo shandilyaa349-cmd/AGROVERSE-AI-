@@ -10,13 +10,30 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.models import IntegrationCredential
-from app.security.ask_guards import VaultCrypto, mask_secret_ref
+from app.security.ask_guards import VaultCrypto, VaultCryptoError, mask_secret_ref
 
 
 def get_vault_crypto() -> VaultCrypto:
     settings = get_settings()
-    master = settings.VAULT_MASTER_KEY or settings.JWT_SECRET_KEY
-    return VaultCrypto(master_secret=master, key_version="v1")
+    master = settings.VAULT_MASTER_KEY.strip()
+    is_production = settings.APP_ENV.strip().lower() == "production"
+    if is_production and not master:
+        raise VaultCryptoError("VAULT_MASTER_KEY must be configured in production.")
+    if is_production and master == settings.JWT_SECRET_KEY:
+        raise VaultCryptoError("VAULT_MASTER_KEY must be different from JWT_SECRET_KEY.")
+    # Development keeps the existing local workflow when no Vault key exists.
+    # If a dedicated key is introduced later, retain the old JWT-derived key
+    # only as a development migration reader; all new ciphertext uses the
+    # dedicated key, and production never enables this compatibility path.
+    if not master:
+        master = settings.JWT_SECRET_KEY
+        previous_secrets: list[tuple[str, str]] = []
+    else:
+        previous_secrets = []
+        if not is_production and master != settings.JWT_SECRET_KEY:
+            # Existing development ciphertexts used the v1 salt with JWT_SECRET_KEY.
+            previous_secrets.append(("v1", settings.JWT_SECRET_KEY))
+    return VaultCrypto(master_secret=master, key_version="v1", previous_secrets=previous_secrets)
 
 
 def store_vault_secret(
