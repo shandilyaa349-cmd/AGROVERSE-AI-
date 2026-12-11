@@ -36,6 +36,7 @@ from app.models import Company, OrgQuota, Product
 from app.outreach_crm.research_router import router as outreach_research_router
 from app.services.email import get_email_adapter
 from app.services.seed import seed_demo_data
+from app.trade_ai.ai_adapter import AIProviderUnavailableError
 
 try:
     from app.security import (
@@ -266,6 +267,25 @@ def create_app() -> FastAPI:
                     "request_id": req_id,
                 },
             },
+        )
+
+    @app.exception_handler(AIProviderUnavailableError)
+    async def _ai_provider_unavailable_handler(
+        request: Request, exc: AIProviderUnavailableError
+    ) -> JSONResponse:
+        req_id = getattr(getattr(request, "state", None), "request_id", None)
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={
+                "detail": str(exc),
+                "error": {
+                    "code": "ai_provider_unavailable",
+                    "message": "The configured AI provider is unavailable.",
+                    "details": {},
+                    "request_id": req_id,
+                },
+            },
+            headers={"Retry-After": "30"},
         )
 
     # Root health & readiness

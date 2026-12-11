@@ -349,6 +349,8 @@ def test_matching_engine_ranks_verified_compatible_suppliers_and_excludes_invali
 
 
 def test_ai_adapter_zero_key_deterministic_and_ollama_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.setenv("AI_ALLOW_DETERMINISTIC_FALLBACK", "true")
     monkeypatch.setenv("AGROVERSE_DISABLE_OLLAMA", "1")
     monkeypatch.delenv("OPENAI_COMPAT_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_COMPAT_BASE_URL", raising=False)
@@ -397,6 +399,20 @@ def test_ai_adapter_zero_key_deterministic_and_ollama_fallback(monkeypatch: pyte
     assert oai_provider == "openai_compatible:test-model"
     assert "091030" in oai_text
     assert "test-secret-key" not in oai_text
+
+
+def test_secure_ai_provider_failure_is_explicit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENV", "staging")
+    monkeypatch.setenv("AI_ALLOW_DETERMINISTIC_FALLBACK", "false")
+    monkeypatch.setenv("AGROVERSE_DISABLE_OLLAMA", "1")
+
+    manager = AIAdapterManager(mode=AIProviderType.OLLAMA)
+    status = manager.get_status()
+    assert status.active_provider.startswith("unavailable:ollama:")
+    assert status.requires_api_key_for_core_flows is True
+
+    with pytest.raises(RuntimeError, match="no deterministic fallback"):
+        manager.generate_safe("Analyze turmeric exports", use_ai=True)
 
 
 def test_research_job_runner_executes_isolates_tenants_and_enforces_limits() -> None:

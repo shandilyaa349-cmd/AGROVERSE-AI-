@@ -1,9 +1,10 @@
-"""Optional AI adapters (local Ollama, OpenAI-compatible, deterministic zero-key fallback).
+"""Optional AI adapters (local Ollama, OpenAI-compatible, deterministic local fallback).
 
 Core marketplace workflows never require paid API keys or a running LLM.
 When Ollama or an OpenAI-compatible endpoint is configured and reachable, optional
 enrichment/summarization/drafting uses it within strict timeout and token caps;
-otherwise, DeterministicFallbackAIAdapter handles requests offline with zero keys.
+otherwise, local development may use DeterministicFallbackAIAdapter. Secure
+environments must disable that fallback so provider failures are explicit.
 """
 
 from __future__ import annotations
@@ -40,6 +41,10 @@ class BaseAIAdapter(ABC):
         max_tokens: int = 350,
     ) -> str:
         """Generate a bounded text completion."""
+
+
+class AIProviderUnavailableError(RuntimeError):
+    """Raised when the configured live provider cannot serve a request."""
 
 
 class DeterministicFallbackAIAdapter(BaseAIAdapter):
@@ -210,7 +215,7 @@ class OpenAICompatibleAIAdapter(BaseAIAdapter):
 
 
 class AIAdapterManager:
-    """Resolves configured AI provider with safe automatic zero-key fallback."""
+    """Resolve the configured provider without hiding secure-environment failures."""
 
     def __init__(
         self,
@@ -231,34 +236,59 @@ class AIAdapterManager:
         self.ollama = ollama or OllamaAIAdapter()
         self.openai_compat = openai_compat or OpenAICompatibleAIAdapter()
         self.deterministic = deterministic or DeterministicFallbackAIAdapter()
+        raw_fallback = os.getenv("AI_ALLOW_DETERMINISTIC_FALLBACK")
+        if raw_fallback is None:
+            raw_env = os.getenv("APP_ENV", "development").strip().lower()
+            self.allow_deterministic_fallback = raw_env in {"development", "test"}
+        else:
+            self.allow_deterministic_fallback = raw_fallback.strip().lower() in {"1", "true", "yes", "on"}
+
+    def _unavailable_provider(self) -> str:
+        return {
+            AIProviderType.OLLAMA: self.ollama.provider_name,
+            AIProviderType.OPENAI_COMPATIBLE: self.openai_compat.provider_name,
+            AIProviderType.AUTO: "auto",
+        }.get(self.mode, self.mode.value)
 
     def resolve_adapter(self) -> BaseAIAdapter:
         if self.mode == AIProviderType.DETERMINISTIC:
             return self.deterministic
         if self.mode == AIProviderType.OLLAMA:
-            return self.ollama if self.ollama.is_available() else self.deterministic
+            if self.ollama.is_available():
+                return self.ollama
+            return self.deterministic if self.allow_deterministic_fallback else self.ollama
         if self.mode == AIProviderType.OPENAI_COMPATIBLE:
-            return self.openai_compat if self.openai_compat.is_available() else self.deterministic
+            if self.openai_compat.is_available():
+                return self.openai_compat
+            return self.deterministic if self.allow_deterministic_fallback else self.openai_compat
 
         # AUTO mode: prefer configured OpenAI-compatible if explicitly configured, then local Ollama, else deterministic.
         if self.openai_compat.is_available():
             return self.openai_compat
         if self.ollama.is_available():
             return self.ollama
-        return self.deterministic
+        return self.deterministic if self.allow_deterministic_fallback else self.deterministic
 
     def get_status(self) -> AIStatusResponse:
         ollama_ok = self.ollama.is_available()
         openai_ok = self.openai_compat.is_available()
         active = self.resolve_adapter()
+        active_provider = active.provider_name
+        live_provider_available = (
+            (self.mode == AIProviderType.OLLAMA and ollama_ok)
+            or (self.mode == AIProviderType.OPENAI_COMPATIBLE and openai_ok)
+            or (self.mode == AIProviderType.AUTO and (openai_ok or ollama_ok))
+        )
+        if not self.allow_deterministic_fallback and not live_provider_available:
+            active_provider = f"unavailable:{self._unavailable_provider()}"
         return AIStatusResponse(
             configured_mode=self.mode,
-            active_provider=active.provider_name,
+            active_provider=active_provider,
             ollama_available=ollama_ok,
             ollama_model=self.ollama.model if ollama_ok else None,
             openai_compatible_configured=openai_ok,
-            deterministic_fallback_ready=True,
-            requires_api_key_for_core_flows=False,
+            deterministic_fallback_ready=self.allow_deterministic_fallback,
+            requires_api_key_for_core_flows=not self.allow_deterministic_fallback,
         )
 
     def generate_safe(
@@ -269,18 +299,30 @@ class AIAdapterManager:
         max_tokens: int = 350,
         use_ai: bool = True,
     ) -> tuple[str, str]:
-        """Return (text, provider_name) without ever failing core flows if external AI is absent."""
+        """Return a completion, or raise an explicit provider error in secure mode."""
         if not use_ai:
+            if not self.allow_deterministic_fallback and self.mode != AIProviderType.DETERMINISTIC:
+                raise AIProviderUnavailableError(
+                    "AI generation was disabled because AI_ALLOW_DETERMINISTIC_FALLBACK is false."
+                )
             return (
                 self.deterministic.complete(prompt, system_prompt=system_prompt, max_tokens=max_tokens),
                 self.deterministic.provider_name,
             )
 
         adapter = self.resolve_adapter()
+        if adapter is self.deterministic and not self.allow_deterministic_fallback:
+            raise AIProviderUnavailableError(
+                f"Configured AI provider '{self._unavailable_provider()}' is unavailable; no deterministic fallback is enabled."
+            )
         try:
             text = adapter.complete(prompt, system_prompt=system_prompt, max_tokens=max_tokens)
             return text, adapter.provider_name
-        except (httpx.HTTPError, TimeoutError, RuntimeError, ValueError, OSError, KeyError):
+        except (httpx.HTTPError, TimeoutError, RuntimeError, ValueError, OSError, KeyError) as exc:
+            if not self.allow_deterministic_fallback:
+                raise AIProviderUnavailableError(
+                    f"Configured AI provider '{adapter.provider_name}' failed: {type(exc).__name__}; no deterministic fallback is enabled."
+                ) from exc
             fallback_text = self.deterministic.complete(
                 prompt,
                 system_prompt=system_prompt,

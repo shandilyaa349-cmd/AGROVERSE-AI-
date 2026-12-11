@@ -1,14 +1,20 @@
-param([switch]$DryRun)
+param(
+    [switch]$DryRun,
+    [ValidateSet("production", "staging")]
+    [string]$Environment = "production"
+)
 
 $ErrorActionPreference = "Stop"
 $backend = $PSScriptRoot
 $stage = Join-Path $env:TEMP ("agroverse-api-release-" + [guid]::NewGuid().ToString("N"))
-$sourceConfig = Join-Path $backend "wrangler.jsonc"
+$sourceConfigName = if ($Environment -eq "staging") { "wrangler.staging.jsonc" } else { "wrangler.jsonc" }
+$sourceConfig = Join-Path $backend $sourceConfigName
 $vendorSource = Join-Path $backend "python_modules_slim"
 $optionalVendorSource = Join-Path $backend "python_modules"
 
 if (-not (Test-Path (Join-Path $backend "app"))) { throw "Backend app directory is missing." }
 if (-not (Test-Path (Join-Path $backend "worker.py"))) { throw "Worker entrypoint is missing." }
+if (-not (Test-Path $sourceConfig)) { throw "Worker config '$sourceConfigName' is missing." }
 if (-not (Test-Path $vendorSource)) { throw "Worker runtime package directory python_modules_slim is missing." }
 if (-not (Test-Path $optionalVendorSource)) { throw "Run Pywrangler sync first; optional parser packages are missing." }
 
@@ -34,6 +40,12 @@ foreach ($package in @("pypdf", "openpyxl", "et_xmlfile")) {
 }
 
 $config = Get-Content -LiteralPath $sourceConfig -Raw | ConvertFrom-Json
+if ($Environment -eq "staging") {
+    $configText = Get-Content -LiteralPath $sourceConfig -Raw
+    if ($configText -match '"id"\s*:\s*"0{31,}') {
+        throw "Staging Hyperdrive IDs are placeholders. Create isolated Neon-connected Hyperdrive resources and replace both IDs before packaging."
+    }
+}
 $config.main = "src/worker.py"
 $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $stage "wrangler.jsonc") -Encoding utf8
 

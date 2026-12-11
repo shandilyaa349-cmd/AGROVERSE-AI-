@@ -46,14 +46,14 @@ class SecuritySettings:
         default_factory=lambda: _env_int("MAX_CONCURRENT_AI_JOBS_PER_TENANT", 3)
     )
 
-    # Cloudflare Turnstile. Production defaults to live verification; local
-    # development remains deterministic and offline.
+    # Cloudflare Turnstile. Staging and production both use live verification;
+    # local development remains deterministic and offline.
     turnstile_mode: str = field(
         default_factory=lambda: os.getenv(
             "TURNSTILE_MODE",
             "live"
             if os.getenv("APP_ENV", os.getenv("ENVIRONMENT", "development")).strip().lower()
-            == "production"
+            in {"staging", "production"}
             else "local_test",
         )
     )  # "local_test", "live", "off"
@@ -72,7 +72,7 @@ class SecuritySettings:
     turnstile_fail_closed: bool = field(
         default_factory=lambda: True
         if os.getenv("APP_ENV", os.getenv("ENVIRONMENT", "development")).strip().lower()
-        == "production"
+        in {"staging", "production"}
         else _env_bool("TURNSTILE_FAIL_CLOSED", True)
     )
     turnstile_enforce: bool = field(default_factory=lambda: _env_bool("TURNSTILE_ENFORCE", False))
@@ -119,7 +119,7 @@ class SecuritySettings:
             settings.environment = app_settings.APP_ENV
             settings.turnstile_secret_key = app_settings.TURNSTILE_SECRET_KEY
             settings.turnstile_enforce = app_settings.TURNSTILE_ENFORCE
-            if settings.environment.strip().lower() == "production":
+            if settings.environment.strip().lower() in {"staging", "production"}:
                 # Never allow local_test/off to weaken a public deployment.
                 settings.turnstile_mode = "live"
                 settings.turnstile_fail_closed = True

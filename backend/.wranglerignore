@@ -1,6 +1,9 @@
 .venv/
+.venv-*/
 .venv-workers/
 .venv-workers-local/
+.worker-build*/
+.wrangler/
 .pytest_cache/
 .ruff_cache/
 __pycache__/

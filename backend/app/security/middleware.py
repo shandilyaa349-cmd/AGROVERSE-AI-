@@ -41,7 +41,7 @@ class SecurityRuntime:
         self.rate_limiter = (
             DatabaseRateLimiter()
             if os.environ.get("AGROVERSE_WORKER_RUNTIME") == "1"
-            or os.environ.get("APP_ENV", "").lower() == "production"
+            or os.environ.get("APP_ENV", "").lower() in {"staging", "production"}
             else SlidingWindowRateLimiter()
         )
         self.concurrency_limiter = ConcurrencyLimiter(
