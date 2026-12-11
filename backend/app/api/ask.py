@@ -88,6 +88,7 @@ from app.services.monitor_scheduler import execute_monitor_rule
 from app.services.storage import get_storage
 from app.services.tinyfish_research import poll_tinyfish_research_job
 from app.services.vault import serialize_vault_meta, store_vault_secret
+from app.trade_ai.ai_adapter import AIAdapterManager
 from app.trade_ai.ask import OllamaChatClient
 from app.trade_ai.ask.integrations import integrations_feature_enabled
 from app.trade_ai.ask.mcp_client import mcp_client_enabled
@@ -1326,6 +1327,7 @@ def get_ask_providers_status(
     auth: AuthContext = Depends(get_current_auth),
 ) -> dict:
     settings = get_settings()
+    ai_status = AIAdapterManager().get_status()
     ollama_models: list[str] = []
     ollama_status = "not_configured"
     ollama_available = False
@@ -1371,7 +1373,8 @@ def get_ask_providers_status(
     }
 
     return {
-        "active_provider": "deterministic",
+        "active_provider": ai_status.active_provider,
+        "ai": ai_status.model_dump(mode="json"),
         "ollama_available": ollama_available,
         "ollama": {
             "available": ollama_available,
@@ -1400,7 +1403,10 @@ def get_ask_providers_status(
             },
             "tinyfish": tinyfish.status(),
             "playwright_chromium": playwright_payload,
-            "deterministic_fallback": {"status": "connected"},
+            "deterministic_fallback": {
+                "status": "connected" if ai_status.deterministic_fallback_ready else "disabled",
+                "enabled": ai_status.deterministic_fallback_ready,
+            },
         },
         "feature_flags": flags_payload,
     }

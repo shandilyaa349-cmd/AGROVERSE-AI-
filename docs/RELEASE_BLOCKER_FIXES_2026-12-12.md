@@ -75,6 +75,8 @@ variables, and run the integration tests. Production Neon was not touched.
   answer.
 - Provider status reports `unavailable:<provider>` and requires a live provider
   in secure environments.
+- ASK provider status now exposes the same resolved provider state instead of
+  always reporting a connected deterministic provider.
 
 ### Evidence
 
@@ -133,7 +135,9 @@ credentials and the required external bindings exist.
 - `backend/app/security/middleware.py`
 - `backend/app/trade_ai/ai_adapter.py`
 - `backend/app/services/scheduler_tick.py`
+- `backend/app/api/ask.py`
 - `backend/app/main.py`
+- `frontend/src/lib/ask-types.ts`
 - `backend/worker.py`
 - `backend/deploy_worker.ps1`
 - `backend/wrangler.jsonc`
