@@ -74,6 +74,7 @@ def test_health_and_readiness(client: TestClient) -> None:
     r2 = client.get("/ready")
     assert r2.status_code == 200
     assert r2.json()["database"] == "connected"
+    assert r2.json()["admin_database"] == "connected"
 
 
 def test_agriculture_category_unit_validation() -> None:

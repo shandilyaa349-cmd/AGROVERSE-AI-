@@ -1,13 +1,17 @@
-"""In-memory sliding-window rate limiter and concurrency cap controls."""
+"""Local sliding-window and shared PostgreSQL rate-limit controls."""
 
 from __future__ import annotations
 
+import hashlib
 import threading
 import time
 from collections import defaultdict, deque
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Callable, Iterator
+
+from sqlalchemy import text
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,6 +141,58 @@ class SlidingWindowRateLimiter:
             to_delete = [k for k in self._buckets if k.endswith(f":{key}")]
             for k in to_delete:
                 del self._buckets[k]
+
+
+class DatabaseRateLimiter:
+    """Atomic fixed-window limiter shared by all app/Worker instances."""
+
+    def __init__(self, rules: dict[str, RateLimitRule] | None = None,
+                 clock: Callable[[], float] = time.time) -> None:
+        self._rules = {**DEFAULT_ROUTE_RULES, **(rules or {})}
+        self._clock = clock
+
+    def check(self, key: str, bucket_name: str = "default", *, cost: int = 1) -> RateLimitDecision:
+        if cost <= 0:
+            raise ValueError("cost must be positive")
+        from app.core.database import SessionLocal
+
+        rule = self._rules.get(bucket_name, self._rules["default"])
+        now = int(self._clock())
+        window_start = now - now % rule.window_seconds
+        identity_hash = hashlib.sha256(key.encode("utf-8")).hexdigest()
+        with SessionLocal.begin() as db:
+            hits = db.execute(text("""
+                INSERT INTO api_rate_limit_windows
+                    (bucket, identity_hash, window_start, hits, expires_at)
+                VALUES (:bucket, :identity_hash, :window_start, :cost,
+                        to_timestamp(:expires_epoch))
+                ON CONFLICT (bucket, identity_hash, window_start)
+                DO UPDATE SET hits = api_rate_limit_windows.hits + EXCLUDED.hits
+                WHERE api_rate_limit_windows.hits + EXCLUDED.hits <= :max_hits
+                RETURNING hits
+            """), {
+                "bucket": rule.name,
+                "identity_hash": identity_hash,
+                "window_start": window_start,
+                "cost": cost,
+                "expires_epoch": window_start + rule.window_seconds,
+                "max_hits": rule.limit,
+            }).scalar_one_or_none()
+        return RateLimitDecision(
+            allowed=hits is not None,
+            rule=rule,
+            remaining=max(0, rule.limit - int(hits)) if hits is not None else 0,
+            retry_after_seconds=0 if hits is not None else max(1, window_start + rule.window_seconds - now),
+        )
+
+
+def prune_rate_limit_windows() -> None:
+    """Bound the shared counter table during the existing Worker cron tick."""
+    from app.core.database import SessionLocal
+
+    with SessionLocal.begin() as db:
+        db.execute(text("DELETE FROM api_rate_limit_windows WHERE expires_at < :cutoff"),
+                   {"cutoff": datetime.now(timezone.utc)})
 
 
 class ConcurrencyLimiter:

@@ -66,12 +66,17 @@ function makeRequestId(): string {
   return `req-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
 }
 
-let refreshPromise: Promise<string | null> | null = null;
+type RefreshResult = {
+  token: string | null;
+  failure: "none" | "authentication" | "transient";
+};
 
-export async function refreshAccessToken(): Promise<string | null> {
+let refreshPromise: Promise<RefreshResult> | null = null;
+
+async function refreshAccessTokenDetailed(): Promise<RefreshResult> {
   if (refreshPromise) return refreshPromise;
   const { refreshToken } = getStoredTokens();
-  if (!refreshToken) return null;
+  if (!refreshToken) return { token: null, failure: "authentication" };
 
   refreshPromise = (async () => {
     try {
@@ -84,23 +89,30 @@ export async function refreshAccessToken(): Promise<string | null> {
         body: JSON.stringify({ refresh_token: refreshToken }),
       });
       if (!res.ok) {
-        clearStoredTokens();
-        return null;
+        if (res.status === 401 || res.status === 403) {
+          clearStoredTokens();
+          return { token: null, failure: "authentication" };
+        }
+        return { token: null, failure: "transient" };
       }
       const data = (await res.json()) as {
         access_token: string;
         refresh_token: string;
       };
       setStoredTokens(data.access_token, data.refresh_token);
-      return data.access_token;
+      return { token: data.access_token, failure: "none" };
     } catch {
-      return null;
+      return { token: null, failure: "transient" };
     } finally {
       refreshPromise = null;
     }
   })();
 
   return refreshPromise;
+}
+
+export async function refreshAccessToken(): Promise<string | null> {
+  return (await refreshAccessTokenDetailed()).token;
 }
 
 export interface ApiFetchOptions extends RequestInit {
@@ -154,9 +166,18 @@ export async function apiFetch<T>(
   }
 
   if (res.status === 401 && auth && retryOn401) {
-    const nextToken = await refreshAccessToken();
-    if (nextToken) {
+    const refreshResult = await refreshAccessTokenDetailed();
+    if (refreshResult.token) {
       return apiFetch<T>(path, { ...options, retryOn401: false });
+    }
+    if (refreshResult.failure === "transient") {
+      throw new ApiClientError(
+        "Unable to verify the AGROVERSE session because authentication is temporarily unavailable.",
+        0,
+        "AUTH_REFRESH_UNAVAILABLE",
+        {},
+        reqId
+      );
     }
   }
 

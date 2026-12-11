@@ -21,6 +21,7 @@ from app.security.ask_guards import (
     validate_public_url,
 )
 from app.services.storage import get_storage
+from app.trade_ai.ask.schemas import FetchUrlResult
 
 
 @dataclass
@@ -253,6 +254,79 @@ def run_browser_action(
 
     db.commit()
     return sess, extracted_text
+
+
+def browser_research_fetch(
+    db: Session,
+    *,
+    org_id: uuid.UUID,
+    user_id: uuid.UUID,
+    urls: list[str],
+    timeout_minutes: int = 5,
+    profile_id: Optional[uuid.UUID] = None,
+) -> list[FetchUrlResult]:
+    """Use the isolated browser as a bounded Research enrichment step.
+
+    Each URL gets a short-lived tenant-owned browser session so the research
+    run leaves an auditable browser trail. Failed/empty browser extractions are
+    returned to the orchestrator as failed results, which then fall back to the
+    normal HTTP fetch provider rather than fabricating company evidence.
+    """
+    results: list[FetchUrlResult] = []
+    for raw_url in urls:
+        url = raw_url.strip()
+        if not url:
+            continue
+        session: BrowserSession | None = None
+        try:
+            session = start_browser_session(
+                db,
+                org_id=org_id,
+                user_id=user_id,
+                start_url=url,
+                timeout_minutes=timeout_minutes,
+                profile_id=profile_id,
+            )
+            session, extracted = run_browser_action(
+                db,
+                sess=session,
+                org_id=org_id,
+                user_id=user_id,
+                action="extract",
+            )
+            content = (extracted or "").strip()
+            results.append(
+                FetchUrlResult(
+                    url=url,
+                    final_url=session.current_url or url,
+                    ok=bool(content),
+                    format="text",
+                    content=content[:12000],
+                    metadata={
+                        "browser_enrichment": True,
+                        "browser_session_id": str(session.id),
+                    },
+                    error=None if content else "Browser extraction returned no usable page text.",
+                )
+            )
+        except Exception as exc:
+            results.append(
+                FetchUrlResult(
+                    url=url,
+                    ok=False,
+                    format="text",
+                    metadata={"browser_enrichment": True},
+                    error=f"Browser enrichment failed safely: {type(exc).__name__}",
+                )
+            )
+        finally:
+            if session is not None and session.status not in {"stopped", "expired", "failed"}:
+                try:
+                    stop_browser_session(db, session)
+                except Exception:
+                    # Cleanup must never hide the research result.
+                    pass
+    return results
 
 
 def stop_browser_session(db: Session, sess: BrowserSession) -> BrowserSession:

@@ -8,6 +8,8 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import desc, or_
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from app.core.database import set_rls_context
@@ -26,6 +28,29 @@ from app.services.audit import record_audit_log
 from app.services.notifications import notify_organization
 
 router = APIRouter(prefix="/orders", tags=["orders"])
+
+
+def _insert_order_once(db: Session, order: OrderRecord) -> uuid.UUID | None:
+    """Insert one order per quote; the unique quote constraint arbitrates races."""
+    dialect = db.get_bind().dialect.name
+    if dialect == "postgresql":
+        insert = postgresql_insert
+    elif dialect == "sqlite":
+        insert = sqlite_insert
+    else:
+        raise RuntimeError(f"Atomic order creation is unsupported for database dialect '{dialect}'.")
+
+    values = {
+        column.key: order.__dict__[column.key]
+        for column in OrderRecord.__table__.columns
+        if column.key in order.__dict__ and column.key not in {"id", "created_at", "updated_at"}
+    }
+    return db.execute(
+        insert(OrderRecord)
+        .values(**values)
+        .on_conflict_do_nothing(index_elements=[OrderRecord.quote_id])
+        .returning(OrderRecord.id)
+    ).scalar_one_or_none()
 
 
 @router.get("/integrations", response_model=list[TradeExecutionIntegrationOut])
@@ -84,12 +109,8 @@ def create_order_from_quote(
     if quote.status != "accepted":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Quote must be accepted before creating order.")
 
-    existing = db.query(OrderRecord).filter(OrderRecord.quote_id == quote.id).first()
-    if existing:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Order already exists for this quote.")
-
     total = (Decimal(quote.unit_price_usd) * Decimal(quote.quantity_offered)).quantize(Decimal("0.01"))
-    order = OrderRecord(
+    new_order = OrderRecord(
         order_number=f"AGV-{secrets.token_hex(4).upper()}",
         rfq_id=rfq.id,
         quote_id=quote.id,
@@ -107,8 +128,12 @@ def create_order_from_quote(
         is_live_payment_enabled=False,
         is_demo=rfq.is_demo or quote.is_demo,
     )
-    db.add(order)
-    db.flush()
+    order_id = _insert_order_once(db, new_order)
+    if order_id is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Order already exists for this quote.")
+    order = db.get(OrderRecord, order_id)
+    if order is None:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Created order could not be loaded.")
 
     notify_organization(
         db,

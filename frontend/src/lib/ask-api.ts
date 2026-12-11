@@ -3,6 +3,7 @@ import { apiFetch, getStoredTokens } from "./api";
 import type {
   AskAgentEvent,
   AskConversation,
+  AskDocument,
   AskDepth,
   AskJob,
   AskJobResults,
@@ -25,6 +26,15 @@ export const API_ORIGIN = API_BASE_URL.replace(/\/api\/v1$/, "");
 export const ASK_API_BASE = `${API_ORIGIN}/api/ask`;
 
 export const askApi = {
+  uploadDocument: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return apiFetch<AskDocument>(`${ASK_API_BASE}/documents`, {
+      method: "POST",
+      body: form,
+    });
+  },
+
   // Conversations
   listConversations: () =>
     apiFetch<AskConversation[]>(`${ASK_API_BASE}/conversations`),
@@ -56,7 +66,7 @@ export const askApi = {
       mode: AskMode;
       depth: AskDepth;
       filters?: Record<string, unknown>;
-      attachments?: Array<{ name: string; url?: string; kind?: string }>;
+      attachments?: Array<{ name: string; url?: string; kind?: string; document_id?: string }>;
       max_records?: number;
       budget?: Record<string, unknown>;
       output_schema?: Record<string, unknown> | null;
@@ -64,14 +74,31 @@ export const askApi = {
       browser_profile_id?: string | null;
       extra_params?: Record<string, unknown>;
     }
-  ) =>
-    apiFetch<{ message: AskMessage; job: AskJob }>(
+  ) => {
+    const serialized = JSON.stringify(payload);
+    const storageKey = `agroverse:ask-pending:${conversationId}`;
+    let idempotencyKey = crypto.randomUUID();
+    try {
+      const pending = JSON.parse(sessionStorage.getItem(storageKey) || "null");
+      if (pending?.payload === serialized && typeof pending.key === "string") {
+        idempotencyKey = pending.key;
+      }
+      sessionStorage.setItem(storageKey, JSON.stringify({ payload: serialized, key: idempotencyKey }));
+    } catch {
+      // Private browsing may deny session storage; the request still proceeds.
+    }
+    return apiFetch<{ message: AskMessage; job: AskJob }>(
       `${ASK_API_BASE}/conversations/${conversationId}/messages`,
       {
         method: "POST",
-        body: JSON.stringify(payload),
+        headers: { "Idempotency-Key": idempotencyKey },
+        body: serialized,
       }
-    ),
+    ).then((result) => {
+      try { sessionStorage.removeItem(storageKey); } catch { /* storage unavailable */ }
+      return result;
+    });
+  },
 
   // Jobs
   listJobs: () => apiFetch<AskJob[]>(`${ASK_API_BASE}/jobs`),
@@ -97,6 +124,8 @@ export const askApi = {
 
   getJobResults: (jobId: string) =>
     apiFetch<AskJobResults>(`${ASK_API_BASE}/jobs/${jobId}/results`),
+
+  reportUrl: (jobId: string) => `${ASK_API_BASE}/jobs/${jobId}/report.pdf`,
 
   cancelJob: (jobId: string) =>
     apiFetch<AskJob>(`${ASK_API_BASE}/jobs/${jobId}/cancel`, {

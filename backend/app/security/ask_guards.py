@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import hashlib
 import ipaddress
 import json
 import os
@@ -291,7 +290,17 @@ def derive_fernet_key(master_secret: str, *, key_version: str = "v1") -> bytes:
     if not master_secret or len(master_secret) < 16:
         raise VaultCryptoError("Master secret must be at least 16 characters.")
     salt = f"agroverse-ask-vault-{key_version}".encode("utf-8")
-    raw = hashlib.pbkdf2_hmac("sha256", master_secret.encode("utf-8"), salt, 200_000, dklen=32)
+    try:
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+        raw = PBKDF2HMAC(
+            algorithm=hashes.SHA256(),
+            length=32,
+            salt=salt,
+            iterations=200_000,
+        ).derive(master_secret.encode("utf-8"))
+    except ImportError as exc:  # pragma: no cover
+        raise VaultCryptoError("cryptography package is required for Vault key derivation.") from exc
     return base64.urlsafe_b64encode(raw)
 
 
@@ -316,9 +325,9 @@ class VaultCrypto:
         previous_secrets: Sequence[tuple[str, str]] = (),
     ) -> None:
         Fernet, MultiFernet, _ = _import_fernet()
-        secret = master_secret or os.getenv("ASK_VAULT_MASTER_KEY") or os.getenv("JWT_SECRET_KEY") or ""
+        secret = master_secret or os.getenv("ASK_VAULT_MASTER_KEY") or ""
         if not secret:
-            raise VaultCryptoError("ASK_VAULT_MASTER_KEY or JWT_SECRET_KEY must be configured.")
+            raise VaultCryptoError("A dedicated Vault master secret must be configured.")
 
         self.key_version = key_version
         fernets = [Fernet(derive_fernet_key(secret, key_version=key_version))]
@@ -451,6 +460,8 @@ class AskBudgetTracker:
         """Return current usage metrics for job persistence."""
         with self._lock:
             return {
+                "budget_max_records": self.policy.max_records,
+                "budget_max_urls": self.policy.max_urls,
                 "steps_used": self.steps_used,
                 "urls_fetched": self.urls_fetched,
                 "records_collected": self.records_collected,

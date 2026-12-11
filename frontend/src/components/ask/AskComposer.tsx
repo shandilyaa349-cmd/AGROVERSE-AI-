@@ -12,6 +12,7 @@ import {
 import { AG_CATEGORIES, COMMON_COUNTRIES } from "@/lib/constants";
 import type {
   AskDepth,
+  AskDocument,
   AskJob,
   AskMode,
   BrowserProfileMeta,
@@ -30,7 +31,7 @@ const MODES: Array<{ id: AskMode; label: string }> = [
 ];
 
 const SUGGESTED_PROMPTS = [
-  "Find genuine basmati rice buyers in UAE, check published contacts and import context, shortlist 10",
+  "Find genuine basmati rice buyers worldwide, check published contacts and import context, shortlist 10",
   "भारत से हल्दी और जीरा निर्यातकों की सूची बनाएं (HS 0910/0909) और APEDA/DGFT स्थिति जांचें",
   "India se sesame seeds (HS 120740) ke verified suppliers aur MOQ compare karo",
   "Check FAOSTAT and UN Comtrade export flows for Indian pulses (HS 0713)",
@@ -46,7 +47,7 @@ export interface ComposerSubmitPayload {
   outputSchema: Record<string, unknown> | null;
   vaultSecretRefs: string[];
   browserProfileId: string | null;
-  attachments: Array<{ name: string; url?: string; kind?: string }>;
+  attachments: Array<{ name: string; url?: string; kind?: string; document_id?: string }>;
   extraParams: Record<string, unknown>;
 }
 
@@ -61,6 +62,7 @@ export function AskComposer({
   browserProfiles,
   installedModels = [],
   onSubmit,
+  onUploadAttachment,
   onCancel,
   onRetry,
   onQuickAction,
@@ -75,14 +77,17 @@ export function AskComposer({
   browserProfiles: BrowserProfileMeta[];
   installedModels?: string[];
   onSubmit: (payload: ComposerSubmitPayload) => void;
+  onUploadAttachment: (file: File) => Promise<AskDocument>;
   onCancel: (jobId: string) => void;
   onRetry: (jobId: string) => void;
   onQuickAction?: (kind: "start_browser" | "create_monitor" | "create_dataset", params: Record<string, unknown>) => void;
 }) {
   const [goal, setGoal] = useState("");
   const [selectedModel, setSelectedModel] = useState("");
-  const [country, setCountry] = useState("AE");
-  const [category, setCategory] = useState("rice");
+  // Neutral defaults are important: a request such as “find 12 buyers worldwide”
+  // must not silently become an UAE/rice query.
+  const [countries, setCountries] = useState<string[]>([]);
+  const [category, setCategory] = useState("");
   const [hsCode, setHsCode] = useState("");
   const [maxRecords, setMaxRecords] = useState(10);
   const [maxSeconds, setMaxSeconds] = useState(60);
@@ -108,6 +113,7 @@ export function AskComposer({
   const [monitorName, setMonitorName] = useState("");
   const [monitorTarget, setMonitorTarget] = useState("");
   const [monitorCadence, setMonitorCadence] = useState(60);
+  const [monitorKind, setMonitorKind] = useState<"research" | "topic" | "url">("research");
 
   const [datasetName, setDatasetName] = useState("");
   const [datasetColumns, setDatasetColumns] = useState(
@@ -118,8 +124,10 @@ export function AskComposer({
   const [selectedVaultRefs, setSelectedVaultRefs] = useState<string[]>([]);
   const [attachmentUrl, setAttachmentUrl] = useState("");
   const [attachments, setAttachments] = useState<
-    Array<{ name: string; url?: string; kind?: string }>
+    Array<{ name: string; url?: string; kind?: string; document_id?: string }>
   >([]);
+  const [uploadingAttachment, setUploadingAttachment] = useState(false);
+  const [attachmentError, setAttachmentError] = useState("");
 
   const isRunning =
     activeJob && (activeJob.status === "queued" || activeJob.status === "running");
@@ -134,12 +142,30 @@ export function AskComposer({
     setAttachmentUrl("");
   };
 
-  const handleFileAttachment = (file: File | null) => {
+  const handleFileAttachment = async (file: File | null) => {
     if (!file) return;
-    setAttachments((prev) => [
-      ...prev,
-      { name: file.name, kind: file.type || "document" },
-    ]);
+    setAttachmentError("");
+    if (attachments.length >= 5) {
+      setAttachmentError("Attach up to five documents per research request.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setAttachmentError("Each document must be 10 MB or smaller.");
+      return;
+    }
+    setUploadingAttachment(true);
+    try {
+      const document = await onUploadAttachment(file);
+      setAttachments((prev) => [...prev, {
+        name: document.original_filename,
+        kind: "document",
+        document_id: document.id,
+      }]);
+    } catch (error) {
+      setAttachmentError(error instanceof Error ? error.message : "Document upload failed.");
+    } finally {
+      setUploadingAttachment(false);
+    }
   };
 
   const handleFormSubmit = (e: React.FormEvent) => {
@@ -157,7 +183,7 @@ export function AskComposer({
     if (mode === "monitor" && onQuickAction && monitorTarget.trim()) {
       onQuickAction("create_monitor", {
         name: monitorName.trim() || `Watch: ${monitorTarget.trim().slice(0, 40)}`,
-        target_type: monitorTarget.startsWith("http") ? "url" : "topic",
+        target_type: monitorKind === "research" ? "rfq_watch" : monitorKind,
         target_value: monitorTarget.trim(),
         condition_prompt: goal.trim() || "Alert on meaningful agricultural trade changes",
         cadence_minutes: monitorCadence,
@@ -176,7 +202,12 @@ export function AskComposer({
         name: datasetName.trim(),
         prompt: goal.trim() || datasetName.trim(),
         schema_json: cols,
-        filters_json: { country, category, hs_code: hsCode.trim() || undefined },
+        filters_json: {
+          ...(countries.length === 1 ? { country: countries[0] } : {}),
+          ...(countries.length > 1 ? { countries } : {}),
+          category_slug: category || undefined,
+          hs_code: hsCode.trim() || undefined,
+        },
         target_count: maxRecords,
       });
       return;
@@ -249,8 +280,9 @@ export function AskComposer({
       mode,
       depth,
       filters: {
-        country: country || undefined,
-        category: category || undefined,
+        ...(countries.length === 1 ? { country: countries[0] } : {}),
+        ...(countries.length > 1 ? { countries } : {}),
+        category_slug: category || undefined,
         hs_code: hsCode.trim() || undefined,
       },
       maxRecords,
@@ -291,6 +323,11 @@ export function AskComposer({
           );
         })}
       </div>
+      {mode === "research" && (
+        <p className="-mt-2 rounded-md border border-[#b7cbb3] bg-[#edf5e9] px-3 py-2 text-[11px] text-[#254b35]">
+          Research automatically browser-enriches the highest-value public company pages, then uses standard fetch as a safe fallback. Browser sessions are short-lived, tenant-isolated, and recorded in the execution timeline.
+        </p>
+      )}
 
       {/* Goal / Prompt Composer */}
       <div>
@@ -451,7 +488,7 @@ export function AskComposer({
       )}
 
       {mode === "monitor" && (
-        <div className="grid gap-2.5 rounded-lg border border-[#dedfd4] bg-[#f7f6f1] p-3 text-xs sm:grid-cols-3">
+        <div className="grid gap-2.5 rounded-lg border border-[#dedfd4] bg-[#f7f6f1] p-3 text-xs sm:grid-cols-4">
           <input
             type="text"
             placeholder="Monitor Rule Name"
@@ -459,9 +496,19 @@ export function AskComposer({
             onChange={(e) => setMonitorName(e.target.value)}
             className="input-dark text-xs"
           />
+          <select
+            aria-label="Monitor behavior"
+            value={monitorKind}
+            onChange={(e) => setMonitorKind(e.target.value as "research" | "topic" | "url")}
+            className="input-dark text-xs"
+          >
+            <option value="research">Scheduled customer research</option>
+            <option value="topic">Watch topic changes</option>
+            <option value="url">Watch URL changes</option>
+          </select>
           <input
             type="text"
-            placeholder="URL or Topic (e.g. https://apeda.gov.in/)"
+            placeholder={monitorKind === "research" ? "Research goal (e.g. Find 12 wheat buyers in UAE)" : "URL or topic"}
             value={monitorTarget}
             onChange={(e) => setMonitorTarget(e.target.value)}
             className="input-dark text-xs"
@@ -477,6 +524,11 @@ export function AskComposer({
             <option value={360}>Every 6 hours</option>
             <option value={1440}>Daily</option>
           </select>
+          {monitorKind === "research" && (
+            <p className="sm:col-span-4 rounded-md border border-[#b7cbb3] bg-[#edf5e9] px-2.5 py-2 text-[11px] text-[#254b35]">
+              Each scheduled run performs bounded ASK Research, refreshes this monitor&apos;s customer dataset, and records changed leads in Monitor History.
+            </p>
+          )}
         </div>
       )}
 
@@ -528,9 +580,16 @@ export function AskComposer({
         </select>
         <select
           aria-label="Target country"
-          value={country}
-          onChange={(e) => setCountry(e.target.value)}
+          multiple
+          value={countries.length ? countries : [""]}
+          onChange={(e) => {
+            const selected = Array.from(e.target.selectedOptions, (option) => option.value);
+            // “All Countries” is a true neutral state. If it is selected,
+            // clear any previous country choices so no country filter is sent.
+            setCountries(selected.includes("") ? [] : selected);
+          }}
           className="input-dark text-xs"
+          size={1}
         >
           <option value="">All Countries</option>
           {COMMON_COUNTRIES.map((c) => (
@@ -545,7 +604,7 @@ export function AskComposer({
           onChange={(e) => setCategory(e.target.value)}
           className="input-dark text-xs"
         >
-          <option value="">All Ag Categories</option>
+          <option value="">All Agriculture</option>
           {AG_CATEGORIES.map((c) => (
             <option key={c.slug} value={c.slug}>
               {c.name}
@@ -701,19 +760,26 @@ export function AskComposer({
                 <input
                   type="file"
                   accept=".pdf,.csv,.xlsx,.txt"
+                  disabled={uploadingAttachment}
                   className="sr-only"
-                  onChange={(e) => handleFileAttachment(e.target.files?.[0] || null)}
+                  onChange={(e) => {
+                    void handleFileAttachment(e.target.files?.[0] || null);
+                    e.currentTarget.value = "";
+                  }}
                 />
               </label>
             </div>
+            {uploadingAttachment && <p role="status" className="text-[11px] text-[#4b5548]">Uploading and indexing document…</p>}
+            {attachmentError && <p role="alert" className="text-[11px] text-[#a52d35]">{attachmentError}</p>}
             {attachments.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {attachments.map((att, idx) => (
                   <span
                     key={idx}
-                    className="rounded border border-[#dedfd4] bg-[#fffefa] px-2 py-0.5 text-[11px] text-[#20291f]"
+                    className="inline-flex items-center gap-1 rounded border border-[#dedfd4] bg-[#fffefa] px-2 py-0.5 text-[11px] text-[#20291f]"
                   >
                     {att.name}
+                    <button type="button" aria-label={`Remove ${att.name}`} onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))} className="font-bold text-[#737c6d]">×</button>
                   </span>
                 ))}
               </div>
@@ -748,11 +814,11 @@ export function AskComposer({
           )}
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || uploadingAttachment}
             className="btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs"
           >
             <Play className="h-3.5 w-3.5" />
-            {submitting ? "Running..." : `Run ${mode.toUpperCase()}`}
+            {uploadingAttachment ? "Indexing…" : submitting ? "Running..." : `Run ${mode.toUpperCase()}`}
           </button>
         </div>
       </div>

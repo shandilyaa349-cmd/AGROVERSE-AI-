@@ -20,7 +20,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
 
@@ -73,6 +73,55 @@ class AskMessage(Base):
         UUID(as_uuid=True), ForeignKey("research_jobs.id", ondelete="SET NULL"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class AskDocument(Base):
+    """An uploaded, private document indexed for ASK within one organization."""
+
+    __tablename__ = "ask_documents"
+    __table_args__ = (
+        CheckConstraint("status = 'ready'", name="ck_ask_document_status"),
+        Index("ix_ask_documents_org_created", "organization_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    uploaded_by_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    stored_file_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("stored_files.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(120), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="ready")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class AskDocumentChunk(Base):
+    """Extracted text chunk with the source location needed to cite it."""
+
+    __tablename__ = "ask_document_chunks"
+    __table_args__ = (
+        UniqueConstraint("document_id", "chunk_index", name="uq_ask_document_chunk_index"),
+        Index("ix_ask_document_chunks_org_document", "organization_id", "document_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("ask_documents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    page_number: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    location: Mapped[str] = mapped_column(String(180), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    document: Mapped[AskDocument] = relationship(lazy="joined")
 
 
 class ResearchTask(Base):
@@ -252,10 +301,12 @@ class ContactObservation(Base):
     label: Mapped[str] = mapped_column(String(40), nullable=False, default="general")
     syntax_valid: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     mx_checked: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    domain_matches_website: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     is_published_official: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     source_url: Mapped[str] = mapped_column(String(500), nullable=False)
     retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     opt_out_status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 

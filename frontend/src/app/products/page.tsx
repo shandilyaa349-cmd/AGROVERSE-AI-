@@ -1,7 +1,7 @@
 "use client";
 
 import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Download, Filter, Search, SlidersHorizontal } from "lucide-react";
 import { apiFetch, buildQueryString } from "@/lib/api";
 import { API_BASE_URL, AG_CATEGORIES, COMMON_COUNTRIES, COMMON_UNITS } from "@/lib/constants";
@@ -12,7 +12,9 @@ import { ProductCard } from "@/components/ProductCard";
 import { EmptyState, ErrorBanner, LoadingSkeleton } from "@/components/StateFeedback";
 
 function ProductsContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
+  const searchParamsString = searchParams.toString();
   const { isAuthenticated } = useAuth();
 
   const [q, setQ] = useState(searchParams.get("q") || "");
@@ -37,6 +39,81 @@ function ProductsContent() {
   const selectedProducts = useRef(new Map<string, ProductOut>());
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const requestSequence = useRef(0);
+  const syncingFromUrl = useRef(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(searchParamsString);
+    syncingFromUrl.current = true;
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      setQ(params.get("q") || "");
+      setCategory(params.get("category") || "");
+      setOriginCountry(params.get("origin_country") || "");
+      setDestinationCountry(params.get("destination_country") || "");
+      setHsCode(params.get("hs_code") || "");
+      setMinMoq(params.get("min_moq") || "");
+      setMaxMoq(params.get("max_moq") || "");
+      setUnit(params.get("unit") || "");
+      setAvailability(params.get("availability") || "");
+      setVerificationStatus(params.get("verification_status") || "");
+      setIncludeDemo(params.get("include_demo") !== "false");
+      setSort(params.get("sort") || "newest");
+      const nextPage = Number(params.get("page") || "1");
+      setPage(Number.isFinite(nextPage) && nextPage > 0 ? Math.floor(nextPage) : 1);
+    });
+    return () => {
+      active = false;
+    };
+  }, [searchParamsString]);
+
+  useEffect(() => {
+    if (syncingFromUrl.current) {
+      syncingFromUrl.current = false;
+      return;
+    }
+
+    const params = new URLSearchParams(searchParamsString);
+    const setOrDelete = (key: string, value: string | undefined) => {
+      if (value) params.set(key, value);
+      else params.delete(key);
+    };
+    setOrDelete("q", q.trim() || undefined);
+    setOrDelete("category", category || undefined);
+    setOrDelete("origin_country", originCountry || undefined);
+    setOrDelete("destination_country", destinationCountry || undefined);
+    setOrDelete("hs_code", hsCode.trim() || undefined);
+    setOrDelete("min_moq", minMoq || undefined);
+    setOrDelete("max_moq", maxMoq || undefined);
+    setOrDelete("unit", unit || undefined);
+    setOrDelete("availability", availability || undefined);
+    setOrDelete("verification_status", verificationStatus || undefined);
+    setOrDelete("include_demo", includeDemo ? undefined : "false");
+    setOrDelete("sort", sort === "newest" ? undefined : sort);
+    setOrDelete("page", page > 1 ? String(page) : undefined);
+
+    const nextQuery = params.toString();
+    if (nextQuery !== searchParamsString) {
+      router.replace(`/products${nextQuery ? `?${nextQuery}` : ""}`, { scroll: false });
+    }
+  }, [
+    availability,
+    category,
+    destinationCountry,
+    hsCode,
+    includeDemo,
+    maxMoq,
+    minMoq,
+    originCountry,
+    page,
+    q,
+    router,
+    searchParamsString,
+    sort,
+    unit,
+    verificationStatus,
+  ]);
 
   const queryParams = useCallback(
     () => ({
@@ -72,12 +149,16 @@ function ProductsContent() {
     ]
   );
 
-  const fetchProducts = useCallback(async () => {
+  const fetchProducts = useCallback(async (signal?: AbortSignal) => {
+    const requestId = ++requestSequence.current;
+    setLoading(true);
     try {
       const qs = buildQueryString(queryParams());
       const res = await apiFetch<PaginatedResponse<ProductOut>>(`/products${qs}`, {
         auth: false,
+        signal,
       });
+      if (signal?.aborted || requestId !== requestSequence.current) return;
       setItems(res.items || []);
       setTotal(res.total || 0);
       setError(null);
@@ -88,19 +169,24 @@ function ProductsContent() {
         metadata: { scope: "products", result_count: res.total || 0 },
       });
     } catch (err) {
+      if (signal?.aborted || requestId !== requestSequence.current) return;
       setError(err);
     } finally {
-      setLoading(false);
+      if (!signal?.aborted && requestId === requestSequence.current) {
+        setLoading(false);
+      }
     }
   }, [queryParams, category, originCountry]);
 
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
     Promise.resolve().then(() => {
-      if (active) return fetchProducts();
+      if (active) void fetchProducts(controller.signal);
     });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [fetchProducts]);
 

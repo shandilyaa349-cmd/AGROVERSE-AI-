@@ -1,11 +1,15 @@
 """Database engine, session factory, and PostgreSQL RLS session context helpers."""
 
+import os
+import ssl
 import uuid
 from contextlib import contextmanager
 from typing import Generator, Optional
 
 from sqlalchemy import create_engine, event, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 
@@ -14,22 +18,73 @@ class Base(DeclarativeBase):
     pass
 
 
-def _make_engine(url: str):
-    return create_engine(
-        url,
-        pool_pre_ping=True,
-        pool_size=10,
-        max_overflow=20,
-        future=True,
-    )
+def _make_engine(url: str, *, hyperdrive: bool | None = None):
+    # Neon connection strings commonly include libpq-only options such as
+    # `sslmode=require`. pg8000 uses an SSL connection by default for the
+    # `postgresql+pg8000` dialect but rejects that query parameter.
+    parsed_url = make_url(url)
+    if hyperdrive is None:
+        # Compatibility for callers outside the Worker bridge. Worker engines
+        # pass their binding state explicitly so app/admin TLS cannot bleed.
+        hyperdrive = bool(os.environ.get("AGROVERSE_HYPERDRIVE"))
+    worker_runtime = bool(os.environ.get("AGROVERSE_WORKER_RUNTIME"))
+    if parsed_url.drivername == "postgresql+pg8000":
+        unsupported_options = [
+            option
+            for option in ("sslmode", "channel_binding")
+            if option in parsed_url.query
+        ]
+        if unsupported_options:
+            url = parsed_url.difference_update_query(unsupported_options)
+    connect_args = {}
+    if parsed_url.drivername == "postgresql+pg8000" and not hyperdrive:
+        # Direct PostgreSQL connections must verify both the certificate chain
+        # and hostname. If the runtime has no trusted CA roots, fail closed and
+        # use Hyperdrive or configure a trusted CA bundle; never downgrade TLS.
+        tls = ssl.create_default_context()
+        tls.verify_mode = ssl.CERT_REQUIRED
+        tls.check_hostname = True
+        connect_args["ssl_context"] = tls
+    engine_options = {
+        "connect_args": connect_args,
+        "future": True,
+    }
+    if hyperdrive or worker_runtime:
+        # Worker isolates cannot safely reuse Python DB sockets across requests.
+        engine_options["poolclass"] = NullPool
+    else:
+        engine_options.update({"pool_pre_ping": True, "pool_size": 10, "max_overflow": 20})
+    return create_engine(url, **engine_options)
 
 
 settings = get_settings()
-engine = _make_engine(settings.DATABASE_URL)
-admin_engine = _make_engine(settings.DATABASE_ADMIN_URL)
+engine = _make_engine(
+    settings.DATABASE_URL,
+    hyperdrive=os.environ.get("AGROVERSE_HYPERDRIVE_DATABASE_URL") == "1",
+)
+admin_engine = _make_engine(
+    settings.DATABASE_ADMIN_URL,
+    hyperdrive=os.environ.get("AGROVERSE_HYPERDRIVE_ADMIN_DATABASE_URL") == "1",
+)
 
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
 AdminSessionLocal = sessionmaker(bind=admin_engine, autoflush=False, autocommit=False, expire_on_commit=False)
+
+
+def configure_engines() -> None:
+    """Rebind sessions after Worker bindings become available."""
+    global engine, admin_engine
+    settings = get_settings()
+    engine = _make_engine(
+        settings.DATABASE_URL,
+        hyperdrive=os.environ.get("AGROVERSE_HYPERDRIVE_DATABASE_URL") == "1",
+    )
+    admin_engine = _make_engine(
+        settings.DATABASE_ADMIN_URL,
+        hyperdrive=os.environ.get("AGROVERSE_HYPERDRIVE_ADMIN_DATABASE_URL") == "1",
+    )
+    SessionLocal.configure(bind=engine)
+    AdminSessionLocal.configure(bind=admin_engine)
 
 
 def _apply_rls_to_connection(conn, ctx: dict[str, str]) -> None:
@@ -64,6 +119,13 @@ def set_rls_context(
     db.info["rls_ctx"] = ctx
     if db.in_transaction():
         _apply_rls_to_connection(db, ctx)
+
+
+def get_admin_session() -> Session:
+    """Create an internal system session with transaction-scoped RLS bypass."""
+    db = AdminSessionLocal()
+    set_rls_context(db, role="system", bypass=True)
+    return db
 
 
 def get_db() -> Generator[Session, None, None]:

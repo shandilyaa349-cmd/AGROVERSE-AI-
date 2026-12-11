@@ -71,7 +71,7 @@ def test_resend_webhook_records_suppression(monkeypatch) -> None:
         "get_settings",
         lambda: SimpleNamespace(EMAIL_WEBHOOK_SECRET="webhook-test"),
     )
-    monkeypatch.setattr(email_api, "AdminSessionLocal", lambda: FakeDb())
+    monkeypatch.setattr(email_api, "get_admin_session", lambda: FakeDb())
     monkeypatch.setattr(
         email_api,
         "record_email_suppression",

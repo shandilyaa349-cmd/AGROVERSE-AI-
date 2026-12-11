@@ -1,0 +1,143 @@
+from __future__ import annotations
+
+import io
+import uuid
+from types import SimpleNamespace
+
+import pytest
+from reportlab.pdfgen import canvas
+
+from app.models.ask import AskDocumentChunk
+from app.services.ask_documents import (
+    DocumentExtractionError,
+    extract_document,
+    rank_document_chunks,
+    retrieve_document_chunks,
+)
+
+
+def _pdf_with_pages() -> bytes:
+    output = io.BytesIO()
+    pdf = canvas.Canvas(output)
+    pdf.drawString(72, 720, "Page one introduction")
+    pdf.showPage()
+    pdf.drawString(72, 720, "Basmati rice buyer contract volume 500 tonnes")
+    pdf.save()
+    return output.getvalue()
+
+
+def test_document_extraction_failure_is_reported_without_partial_text() -> None:
+    with pytest.raises(DocumentExtractionError, match="could not be extracted"):
+        extract_document("broken.pdf", "application/pdf", b"not a PDF")
+
+
+def test_csv_extraction_keeps_line_ranges_for_citations() -> None:
+    pages = extract_document("buyers.csv", "text/csv", b"company,country\nRice House,IN\n")
+
+    assert len(pages) == 1
+    assert pages[0].location == "Lines 1-2"
+    assert "Rice House" in pages[0].text
+
+
+def test_pdf_chunks_keep_exact_page_citation_mapping() -> None:
+    pages = extract_document("contracts.pdf", "application/pdf", _pdf_with_pages())
+    rows = [
+        SimpleNamespace(
+            document_id=uuid.uuid4(),
+            page_number=page.page_number,
+            location=page.location,
+            content=page.text,
+            document=SimpleNamespace(original_filename="contracts.pdf"),
+        )
+        for page in pages
+    ]
+
+    results = rank_document_chunks(rows, query="basmati buyer contract volume")
+
+    assert results[0].page_number == 2
+    assert results[0].location == "Page 2"
+    assert results[0].filename == "contracts.pdf"
+
+
+def test_retrieval_is_scoped_to_requested_tenant_and_documents() -> None:
+    tenant_id, other_tenant_id = uuid.uuid4(), uuid.uuid4()
+    allowed_id, other_document_id = uuid.uuid4(), uuid.uuid4()
+    rows = [
+        SimpleNamespace(
+            organization_id=tenant_id,
+            document_id=allowed_id,
+            page_number=4,
+            location="Page 4",
+            content="Basmati buyer annual contract quantity",
+            document=SimpleNamespace(original_filename="buyer-report.pdf"),
+        ),
+        SimpleNamespace(
+            organization_id=other_tenant_id,
+            document_id=other_document_id,
+            page_number=1,
+            location="Page 1",
+            content="Basmati buyer annual contract quantity",
+            document=SimpleNamespace(original_filename="other-tenant.pdf"),
+        ),
+    ]
+
+    class Query:
+        def __init__(self, values):
+            self.values = values
+            self.tenant_filter = None
+            self.document_filter = None
+
+        def filter(self, *clauses):
+            for clause in clauses:
+                if getattr(clause.left, "name", None) == "organization_id":
+                    self.tenant_filter = clause.right.value
+                if getattr(clause.left, "name", None) == "document_id":
+                    self.document_filter = clause.right.value
+            return self
+
+        def all(self):
+            return [
+                row for row in self.values
+                if row.organization_id == self.tenant_filter and row.document_id in self.document_filter
+            ]
+
+    class FakeDb:
+        def query(self, model):
+            assert model is AskDocumentChunk
+            return Query(rows)
+
+    results = retrieve_document_chunks(
+        FakeDb(),
+        organization_id=tenant_id,
+        document_ids=[allowed_id],
+        query="Basmati buyer contract",
+    )
+
+    assert len(results) == 1
+    assert results[0].document_id == allowed_id
+    assert results[0].filename == "buyer-report.pdf"
+
+
+def test_retrieval_ranks_relevant_chunks_ahead_of_unrelated_text() -> None:
+    document_id = uuid.uuid4()
+    rows = [
+        SimpleNamespace(
+            document_id=document_id,
+            page_number=1,
+            location="Page 1",
+            content="Climate and rainfall patterns affect crop yields.",
+            document=SimpleNamespace(original_filename="climate.pdf"),
+        ),
+        SimpleNamespace(
+            document_id=document_id,
+            page_number=7,
+            location="Page 7",
+            content="Basmati rice buyer annual contract volume and price terms.",
+            document=SimpleNamespace(original_filename="contracts.pdf"),
+        ),
+    ]
+
+    results = rank_document_chunks(rows, query="basmati rice buyer contract terms")
+
+    assert results[0].filename == "contracts.pdf"
+    assert results[0].page_number == 7

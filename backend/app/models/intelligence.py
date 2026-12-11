@@ -13,9 +13,11 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     Numeric,
     String,
     Text,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -43,6 +45,7 @@ class ResearchJob(Base):
             name="ck_research_job_status",
         ),
         Index("ix_research_jobs_org_status", "organization_id", "status"),
+        Index("ix_research_jobs_dispatch", "status", "next_attempt_at", "lease_expires_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -68,6 +71,10 @@ class ResearchJob(Base):
     result_summary: Mapped[Optional[dict[str, Any]]] = mapped_column(JSONB, nullable=True)
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    execution_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    lease_token: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True)
+    lease_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_attempt_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
@@ -83,6 +90,20 @@ class TradeObservation(Base):
             name="ck_trade_obs_type",
         ),
         Index("ix_trade_obs_hs_reporter", "hs_code", "reporter_country", "partner_country"),
+        Index(
+            "uq_trade_observations_aggregate_identity",
+            "source_id",
+            "dataset_id",
+            "hs_code",
+            "reporter_country",
+            "partner_country",
+            "period_label",
+            "trade_flow",
+            unique=True,
+            postgresql_where=text("observation_type = 'aggregate_trade_flow'"),
+            postgresql_nulls_not_distinct=True,
+            sqlite_where=text("observation_type = 'aggregate_trade_flow'"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)

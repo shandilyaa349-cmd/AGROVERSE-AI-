@@ -1,0 +1,21 @@
+services:
+  ask-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command:
+      - sh
+      - -c
+      - python -m scripts.ensure_runtime_role && alembic upgrade head && python -m app.ask_worker
+    env_file:
+      - .env.oci
+    environment:
+      APP_ENV: production
+      ASK_WORKER_POLL_SECONDS: "5"
+      MONITOR_SCHEDULER_ENABLED: "false"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

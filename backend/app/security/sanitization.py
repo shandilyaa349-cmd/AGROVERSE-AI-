@@ -29,6 +29,7 @@ _MAGIC_HEADERS: dict[str, tuple[bytes, ...]] = {
     ".png": (b"\x89PNG\r\n\x1a\n",),
     ".jpg": (b"\xff\xd8\xff",),
     ".jpeg": (b"\xff\xd8\xff",),
+    ".xlsx": (b"PK\x03\x04",),
 }
 
 
@@ -46,7 +47,7 @@ class AllowedUploadPolicy:
 
     max_bytes: int = 10 * 1024 * 1024
     allowed_extensions: frozenset[str] = frozenset(
-        {".pdf", ".png", ".jpg", ".jpeg", ".webp", ".csv", ".txt"}
+        {".pdf", ".png", ".jpg", ".jpeg", ".webp", ".csv", ".txt", ".xlsx"}
     )
     allowed_mime_types: frozenset[str] = frozenset(
         {
@@ -57,6 +58,7 @@ class AllowedUploadPolicy:
             "text/csv",
             "text/plain",
             "application/csv",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         }
     )
 

@@ -8,10 +8,22 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import text
 
 from app.core.config import get_settings
-from app.core.database import SessionLocal
+from app.core.database import SessionLocal, get_admin_session
 
 router = APIRouter(tags=["health"])
 logger = logging.getLogger("agroverse.health")
+
+
+@router.get("/")
+def api_root() -> dict[str, str]:
+    """Describe the API when a client opens the version prefix directly."""
+    settings = get_settings()
+    return {
+        "service": settings.APP_NAME,
+        "version": "v1",
+        "health": "/health",
+        "status": "ok",
+    }
 
 
 @router.get("/health")
@@ -40,7 +52,20 @@ def ready() -> dict[str, str]:
         ).mappings().one_or_none()
         if role is None or role["is_superuser"] or role["bypasses_rls"]:
             raise RuntimeError("Database runtime role must be a non-superuser with NOBYPASSRLS")
-        return {"status": "ready", "database": "connected"}
+        admin_db = get_admin_session()
+        try:
+            admin_context = admin_db.execute(
+                text("SELECT current_setting('app.bypass_rls', true) = 'true'")
+            ).scalar_one()
+            if not admin_context:
+                raise RuntimeError("Internal database session did not receive its RLS context")
+        finally:
+            admin_db.close()
+        return {
+            "status": "ready",
+            "database": "connected",
+            "admin_database": "connected",
+        }
     except Exception as exc:
         logger.warning("Readiness check failed: %s", exc)
         raise HTTPException(

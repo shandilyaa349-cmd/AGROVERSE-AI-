@@ -37,6 +37,18 @@ export interface AskCitation {
   source_type?: string;
   retrieved_at?: string;
   excerpt?: string;
+  document_id?: string;
+  page_number?: number | null;
+  location?: string;
+}
+
+export interface AskDocument {
+  id: string;
+  original_filename: string;
+  content_type: string;
+  size_bytes: number;
+  status: "ready";
+  created_at: string;
 }
 
 export interface AskMessage {
@@ -109,10 +121,12 @@ export interface ContactObservation {
   label?: string;
   syntax_valid?: boolean;
   mx_checked?: boolean | null;
+  domain_matches_website?: boolean | null;
   is_published_official?: boolean;
   source_url?: string | null;
   opt_out_status?: string;
   retrieved_at?: string | null;
+  notes?: string | null;
 }
 
 export interface RegistryCheck {
@@ -181,13 +195,16 @@ export interface FetchResultItem {
 
 export interface AskJobResults {
   job: AskJob;
+  answer_markdown?: string | null;
   report_markdown?: string | null;
   coverage?: string | null;
   limitations?: string[];
   search_results?: SearchResultItem[];
   fetch_results?: FetchResultItem[];
+  citations?: AskCitation[];
   discovered_companies?: DiscoveredCompany[];
   evidence_observations?: EvidenceObservation[];
+  evidences?: EvidenceObservation[];
 }
 
 export interface BrowserSession {
@@ -197,8 +214,8 @@ export interface BrowserSession {
   current_url?: string | null;
   timeout_minutes: number;
   screenshot_url?: string | null;
+  extracted_text?: string | null;
   expires_at?: string | null;
-  last_extract?: Record<string, unknown> | null;
   created_at?: string;
 }
 

@@ -10,7 +10,7 @@ import { trackEvent } from "@/lib/analytics";
 import type { PaginatedResponse, RFQOut } from "@/lib/types";
 import { DemoBadge, StatusPill } from "@/components/StatusBadges";
 import { EmptyState, ErrorBanner, LoadingSkeleton } from "@/components/StateFeedback";
-import { TurnstileField } from "@/components/TurnstileField";
+import { TURNSTILE_ENABLED, TurnstileField } from "@/components/TurnstileField";
 import { TrustBoundaryNotice } from "@/components/TrustBoundaryNotice";
 
 export default function RfqsPage() {
@@ -104,6 +104,7 @@ export default function RfqsPage() {
       setCreateError(err);
     } finally {
       setSubmitting(false);
+      setTurnstileToken("");
     }
   };
 
@@ -320,10 +321,14 @@ export default function RfqsPage() {
             />
           </div>
 
-          <TurnstileField value={turnstileToken} onChange={setTurnstileToken} />
+          <TurnstileField value={turnstileToken} onChange={setTurnstileToken} action="rfq" />
 
           <div className="flex gap-2">
-            <button type="submit" disabled={submitting} className="btn-primary px-4 py-2 text-xs">
+            <button
+              type="submit"
+              disabled={submitting || (TURNSTILE_ENABLED && !turnstileToken)}
+              className="btn-primary px-4 py-2 text-xs"
+            >
               {submitting ? "Publishing RFQ..." : "Publish RFQ"}
             </button>
             <button

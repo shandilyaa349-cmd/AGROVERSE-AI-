@@ -52,6 +52,8 @@ from .schemas import (
     SearchResultItem,
     utc_now,
 )
+from .ssrf_transport import PinnedHTTPTransport
+from .tinyfish_client import TinyFishClient, TinyFishProviderError
 
 # ---------------------------------------------------------------------------
 # Section 5.7 Official Candidate Source Capability Matrix (11 India + 5 Intl)
@@ -338,16 +340,38 @@ class _StdlibHtmlExtractor(HTMLParser):
 class SearchProvider:
     """Private SearXNG JSON search with curated Section 5.7 official source fallback."""
 
-    def __init__(self, searxng_base_url: str | None = None, timeout_seconds: float = 10.0) -> None:
+    def __init__(
+        self,
+        searxng_base_url: str | None = None,
+        timeout_seconds: float = 10.0,
+        tinyfish_client: TinyFishClient | None = None,
+        tinyfish_mode: str | None = None,
+    ) -> None:
         self.searxng_base_url = (searxng_base_url or os.getenv("SEARXNG_BASE_URL", "")).strip().rstrip("/")
         self.timeout_seconds = timeout_seconds
+        self.tinyfish = tinyfish_client or TinyFishClient(timeout_seconds=timeout_seconds)
+        self.tinyfish_mode = (tinyfish_mode or self.tinyfish.mode).strip().lower()
 
     def is_searxng_configured(self) -> bool:
         return bool(self.searxng_base_url)
 
+    def _search_tinyfish(self, request: SearchRequest) -> SearchResponse:
+        return self.tinyfish.search(request)
+
     def search(self, request: SearchRequest) -> SearchResponse:
         errors: list[str] = []
         results: list[SearchResultItem] = []
+
+        # TinyFish is an explicit cloud opt-in. In ``primary`` mode it is tried
+        # before local SearXNG; in ``fallback`` mode it fills the gap when the
+        # private search service is absent or unavailable.
+        if self.tinyfish.configured and self.tinyfish_mode == "primary":
+            try:
+                response = self._search_tinyfish(request)
+                if response.results:
+                    return response
+            except TinyFishProviderError as exc:
+                errors.append(str(exc))
 
         # 1. Try private SearXNG JSON if configured
         if self.searxng_base_url:
@@ -399,6 +423,15 @@ class SearchProvider:
             except (httpx.HTTPError, ValueError, OSError) as exc:
                 errors.append(f"SearXNG search unavailable ({type(exc).__name__}); using curated source registry.")
 
+        if self.tinyfish.configured and self.tinyfish_mode == "fallback" and not results:
+            try:
+                response = self._search_tinyfish(request)
+                if response.results:
+                    response.upstream_errors.extend(errors)
+                    return response
+            except TinyFishProviderError as exc:
+                errors.append(str(exc))
+
         # 2. Fallback: curated official public agricultural portals matching country/query (zero fabricated leads)
         q_lower = request.query.lower()
         target_country = (request.country or "").upper()
@@ -429,22 +462,47 @@ class SearchProvider:
             provider_used="curated_source_registry",
             results=results,
             upstream_errors=errors,
-            degraded=bool(self.searxng_base_url),
+            # Curated portals are a truthful fallback, but they are not broad
+            # company discovery. Surface that degraded capability to ASK so
+            # the UI can explain the missing provider instead of implying a
+            # worldwide company search succeeded.
+            degraded=True,
         )
 
 
 class FetchProvider:
     """SSRF-protected public URL fetcher with cache, selectors, and PDF/HTML extraction."""
 
-    def __init__(self, *, timeout_seconds: float = 12.0, cache_ttl_seconds: int = 300) -> None:
+    def __init__(
+        self,
+        *,
+        timeout_seconds: float = 12.0,
+        cache_ttl_seconds: int = 300,
+        tinyfish_client: TinyFishClient | None = None,
+        tinyfish_mode: str | None = None,
+    ) -> None:
         self.timeout_seconds = timeout_seconds
         self.cache_ttl_seconds = cache_ttl_seconds
         self._lock = threading.Lock()
         self._cache: dict[str, tuple[float, FetchUrlResult]] = {}
+        self.tinyfish = tinyfish_client or TinyFishClient(timeout_seconds=timeout_seconds)
+        self.tinyfish_mode = (tinyfish_mode or self.tinyfish.mode).strip().lower()
 
     def fetch_batch(self, request: FetchRequest) -> FetchResponse:
         if len(request.urls) > 10:
             raise AskBudgetExceededError("fetch_batch_urls", len(request.urls), 10)
+
+        if self.tinyfish.configured and self.tinyfish_mode == "primary":
+            try:
+                return self.tinyfish.fetch(request)
+            except (TinyFishProviderError, SSRFBlockedError) as exc:
+                # Preserve the local implementation as a safe fallback when
+                # a paid provider is unavailable or rejects a target.
+                tinyfish_error = str(exc)
+            else:
+                tinyfish_error = ""
+        else:
+            tinyfish_error = ""
 
         results: list[FetchUrlResult] = []
         rejected: list[str] = []
@@ -483,27 +541,59 @@ class FetchProvider:
                     self._cache[cache_key] = (time.monotonic(), res.model_copy(deep=True))
             results.append(res)
 
+        if self.tinyfish.configured and self.tinyfish_mode == "fallback":
+            failed_urls = [r.url for r in results if not r.ok]
+            if failed_urls:
+                try:
+                    cloud = self.tinyfish.fetch(
+                        request.model_copy(update={"urls": failed_urls, "cache_preference": "bypass_cache"})
+                    )
+                    by_url = {r.url: r for r in cloud.results}
+                    results = [by_url.get(r.url, r) if not r.ok else r for r in results]
+                except (TinyFishProviderError, SSRFBlockedError) as exc:
+                    tinyfish_error = str(exc)
+
+        if tinyfish_error:
+            for result in results:
+                if not result.ok:
+                    result.metadata = {**result.metadata, "tinyfish_error": tinyfish_error}
+
         return FetchResponse(results=results, rejected_urls=rejected)
 
     def _fetch_single(self, url: str, request: FetchRequest) -> FetchUrlResult:
         current_url = url
         max_redirects = 4
+        raw_content = b""
         try:
-            with httpx.Client(follow_redirects=False, timeout=self.timeout_seconds) as client:
-                resp: httpx.Response | None = None
-                for _ in range(max_redirects + 1):
-                    resp = client.get(
+            resp: httpx.Response | None = None
+            for _ in range(max_redirects + 1):
+                # Re-resolve and validate each hop immediately before connecting. The
+                # transport pins TCP to this answer while HTTPX retains the URL host
+                # for the Host header, TLS SNI, and certificate hostname verification.
+                target = validate_public_url(current_url)
+                with httpx.Client(
+                    transport=PinnedHTTPTransport(target),
+                    follow_redirects=False,
+                    timeout=self.timeout_seconds,
+                    trust_env=False,
+                ) as client:
+                    with client.stream(
+                        "GET",
                         current_url,
                         headers={"User-Agent": "AGROVERSE-AI-ASK/2.5 (+public-research)"},
-                    )
-                    if resp.is_redirect and "location" in resp.headers:
-                        next_url = urljoin(current_url, resp.headers["location"])
-                        validate_redirect_url(next_url)
-                        current_url = next_url
-                        continue
-                    break
-                assert resp is not None
-                enforce_response_byte_cap(len(resp.content), DEFAULT_MAX_FETCH_BYTES)
+                    ) as streamed:
+                        resp = streamed
+                        if streamed.is_redirect and "location" in streamed.headers:
+                            next_url = urljoin(current_url, streamed.headers["location"])
+                        else:
+                            raw_content = self._read_response_with_cap(streamed)
+                            next_url = None
+                if next_url:
+                    validate_redirect_url(next_url)
+                    current_url = next_url
+                    continue
+                break
+            assert resp is not None
         except (SSRFBlockedError, ResponseSizeExceededError) as exc:
             return FetchUrlResult(url=url, ok=False, format=request.format, error=str(exc))
         except (httpx.HTTPError, OSError) as exc:
@@ -515,6 +605,10 @@ class FetchProvider:
             )
 
         content_type = resp.headers.get("content-type", "").lower()
+        try:
+            response_text = raw_content.decode(getattr(resp, "encoding", None) or "utf-8", errors="replace")
+        except LookupError:
+            response_text = raw_content.decode("utf-8", errors="replace")
         if resp.status_code >= 400:
             return FetchUrlResult(
                 url=url,
@@ -531,14 +625,14 @@ class FetchProvider:
         images: list[str] = []
 
         if "application/pdf" in content_type or current_url.lower().endswith(".pdf"):
-            extracted_text = self._extract_pdf_text(resp.content)
+            extracted_text = self._extract_pdf_text(raw_content)
             metadata["parser"] = "pypdf"
         elif "application/json" in content_type:
-            extracted_text = resp.text
+            extracted_text = response_text
             metadata["parser"] = "json"
         else:
             extracted_text, meta_html, links, images = self._extract_html(
-                resp.text,
+                response_text,
                 current_url,
                 request.format,
                 request.include_selectors,
@@ -555,7 +649,7 @@ class FetchProvider:
         structured_data = None
         if request.format == "json":
             try:
-                parsed = json.loads(resp.text)
+                parsed = json.loads(response_text)
                 structured_data = parsed if isinstance(parsed, dict) else {"data": parsed}
             except ValueError:
                 structured_data = {"raw_text": fenced["wrapped_text"]}
@@ -573,6 +667,31 @@ class FetchProvider:
             images=images if request.extract_images else [],
             retrieved_at=utc_now(),
         )
+
+    @staticmethod
+    def _read_response_with_cap(response: httpx.Response, max_bytes: int | None = None) -> bytes:
+        """Read a streamed response in bounded chunks, never buffering past the cap."""
+        limit = DEFAULT_MAX_FETCH_BYTES if max_bytes is None else max_bytes
+        content_length = response.headers.get("content-length")
+        if content_length:
+            try:
+                if int(content_length) > limit:
+                    raise ResponseSizeExceededError(
+                        f"Response exceeds the {limit}-byte fetch limit."
+                    )
+            except ValueError:
+                pass
+
+        body = bytearray()
+        for chunk in response.iter_bytes():
+            remaining = limit - len(body)
+            if len(chunk) > remaining:
+                raise ResponseSizeExceededError(
+                    f"Response exceeds the {limit}-byte fetch limit."
+                )
+            body.extend(chunk)
+        enforce_response_byte_cap(len(body), limit)
+        return bytes(body)
 
     @staticmethod
     def _extract_pdf_text(raw_bytes: bytes) -> str:
@@ -675,6 +794,162 @@ class RegistryProvider:
     """Section 5.7 official source capability catalog & truthful verification provider."""
 
     @staticmethod
+    def _credentialed_check(
+        *,
+        registry_type: str,
+        country_code: str,
+        registration_id: str | None,
+        company_name: str | None,
+        identifier_masked: str | None,
+    ) -> RegistryCheckResult | None:
+        """Run an operator-configured official registry API conservatively.
+
+        DGFT/APEDA publish aggregate trade information through separate adapters.
+        Their registry lookups are partner/onboarding gated, so they use their
+        own endpoint and credential variables here.  A response is considered
+        verified only when the endpoint explicitly says the identifier is valid;
+        a generic 200 response is never treated as proof of registration.
+        """
+        registry_config = {
+            "IEC": (
+                "DGFT_REGISTRY_API_BASE_URL",
+                "DGFT_REGISTRY_API_KEY",
+                "DGFT_REGISTRY_API_PATH",
+                "https://www.dgft.gov.in/",
+            ),
+            "APEDA_RCMC": (
+                "APEDA_REGISTRY_API_BASE_URL",
+                "APEDA_REGISTRY_API_KEY",
+                "APEDA_REGISTRY_API_PATH",
+                "https://apeda.gov.in/",
+            ),
+        }.get(registry_type)
+        official_urls = {
+            "GSTIN": "https://www.gst.gov.in/",
+            "CIN_LLPIN": "https://www.mca.gov.in/",
+            "FSSAI": "https://foscos.fssai.gov.in/",
+            "OTHER": "https://www.dgft.gov.in/",
+        }
+        # Country-specific adapters are preferred. The generic adapter is for
+        # an approved authority/partner endpoint that can handle the supplied
+        # registry_type and country_code, covering registries not yet given a
+        # dedicated adapter without pretending that a public portal is open.
+        if registry_config is None:
+            registry_config = (
+                "REGISTRY_API_BASE_URL",
+                "REGISTRY_API_KEY",
+                "REGISTRY_API_PATH",
+                official_urls.get(registry_type, "https://www.dgft.gov.in/"),
+            )
+        if registry_config is None:
+            return None
+
+        base_var, key_var, path_var, official_url = registry_config
+        base_url = os.getenv(base_var, "").strip()
+        api_key = os.getenv(key_var, "").strip()
+        api_path = os.getenv(path_var, "").strip()
+        if not (base_url and api_key and api_path):
+            return None
+
+        endpoint = f"{base_url.rstrip('/')}/{api_path.lstrip('/')}"
+        try:
+            validate_public_url(endpoint)
+            response = httpx.get(
+                endpoint,
+                params={
+                    "registration_id": registration_id or "",
+                    "company_name": company_name or "",
+                    "registry_type": registry_type,
+                    "country_code": country_code,
+                },
+                headers={"X-API-Key": api_key},
+                timeout=8.0,
+            )
+            if response.status_code == 404:
+                return RegistryCheckResult(
+                    registry_type=registry_type,
+                    jurisdiction=country_code,
+                    identifier_masked=identifier_masked,
+                    status="not_found",
+                    source_url=official_url,
+                    limitations="The configured official registry endpoint returned HTTP 404.",
+                )
+            response.raise_for_status()
+            payload = response.json()
+            if not isinstance(payload, dict):
+                raise ValueError("registry response must be a JSON object")
+
+            raw_status = str(
+                payload.get("status")
+                or payload.get("verification_status")
+                or payload.get("registration_status")
+                or ""
+            ).strip().lower()
+            explicit_valid = payload.get("isValid")
+            if explicit_valid is None:
+                explicit_valid = payload.get("valid")
+            if explicit_valid is None:
+                explicit_valid = payload.get("verified")
+
+            truthy = explicit_valid is True or (
+                isinstance(explicit_valid, str)
+                and explicit_valid.strip().lower() in {"true", "valid", "verified", "active"}
+            )
+            falsy = explicit_valid is False or (
+                isinstance(explicit_valid, str)
+                and explicit_valid.strip().lower() in {"false", "invalid", "not_found", "revoked", "expired"}
+            )
+            if raw_status in {"verified", "valid", "active", "registered"}:
+                truthy = True
+            elif raw_status in {"not_found", "invalid", "revoked", "expired"}:
+                falsy = True
+
+            safe_summary = {
+                "provider": "configured_official_registry_api",
+                "status": raw_status or None,
+                "name": payload.get("name") or payload.get("company_name") or payload.get("legal_name"),
+            }
+            if truthy:
+                return RegistryCheckResult(
+                    registry_type=registry_type,
+                    jurisdiction=country_code,
+                    identifier_masked=identifier_masked,
+                    status="verified",
+                    source_url=official_url,
+                    raw_summary=safe_summary,
+                )
+            if falsy:
+                return RegistryCheckResult(
+                    registry_type=registry_type,
+                    jurisdiction=country_code,
+                    identifier_masked=identifier_masked,
+                    status="not_found",
+                    source_url=official_url,
+                    raw_summary=safe_summary,
+                )
+            return RegistryCheckResult(
+                registry_type=registry_type,
+                jurisdiction=country_code,
+                identifier_masked=identifier_masked,
+                status="restricted_manual",
+                source_url=official_url,
+                limitations=(
+                    "The configured endpoint responded without an explicit valid/invalid result; "
+                    "manual evidence review is required."
+                ),
+                raw_summary=safe_summary,
+            )
+        except (httpx.HTTPError, SSRFBlockedError, ValueError, TypeError) as exc:
+            return RegistryCheckResult(
+                registry_type=registry_type,
+                jurisdiction=country_code,
+                identifier_masked=identifier_masked,
+                status="error",
+                source_url=official_url,
+                limitations=f"Configured official registry lookup failed safely: {type(exc).__name__}",
+            )
+
+    @staticmethod
     def list_sources() -> list[dict[str, Any]]:
         return [
             {
@@ -705,6 +980,16 @@ class RegistryProvider:
         reg = registry_type.strip().upper()
         cc = country_code.strip().upper()
         masked = _mask_reg_id(registration_id)
+
+        credentialed_result = RegistryProvider._credentialed_check(
+            registry_type=reg,
+            country_code=cc,
+            registration_id=registration_id,
+            company_name=company_name,
+            identifier_masked=masked,
+        )
+        if credentialed_result is not None:
+            return credentialed_result
 
         if reg == "UK_COMPANIES_HOUSE" and os.getenv("UK_COMPANIES_HOUSE_API_KEY", "").strip():
             api_key = os.environ["UK_COMPANIES_HOUSE_API_KEY"].strip()
@@ -1034,5 +1319,86 @@ class MonitorEvaluator:
             diff_summary=diff_summary,
             snapshot_excerpt=excerpt,
             alert_dedupe_key=f"{rule_id}:{snap_hash[:16]}",
+            should_notify=should_notify,
+        )
+
+    def evaluate_topic_monitor(
+        self,
+        *,
+        rule_id: str,
+        target_value: str,
+        previous_hash: str | None = None,
+        previous_excerpt: str | None = None,
+        condition_prompt: str = "",
+    ) -> MonitorEvalResult:
+        """Search the live agriculture sources for topic/RFQ watches.
+
+        Topic monitors must evaluate evidence, not the rule's own text. The
+        same SearchProvider policy and provenance rules used by ASK are reused
+        here, so local curated sources remain available and configured SearXNG
+        or TinyFish can provide fresher public results.
+        """
+        response = SearchProvider().search(
+            SearchRequest(query=target_value, limit=10, country=None)
+        )
+        if not response.results:
+            error = "; ".join(response.upstream_errors) or "No public search results returned."
+            return MonitorEvalResult(
+                rule_id=rule_id,
+                target_value=target_value,
+                status="failed",
+                error=error,
+            )
+
+        lines = [
+            f"{item.title.strip()} | {item.url} | {item.snippet.strip()}"
+            for item in response.results
+        ]
+        normalized = "\n".join(line for line in lines if line.strip())
+        snapshot_hash = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+        excerpt = normalized[:1200]
+
+        if previous_hash is None:
+            return MonitorEvalResult(
+                rule_id=rule_id,
+                target_value=target_value,
+                status="changed",
+                snapshot_hash=snapshot_hash,
+                diff_summary="Initial live search baseline captured.",
+                snapshot_excerpt=excerpt,
+                alert_dedupe_key=f"{rule_id}:{snapshot_hash[:16]}",
+                should_notify=True,
+            )
+
+        if snapshot_hash == previous_hash:
+            return MonitorEvalResult(
+                rule_id=rule_id,
+                target_value=target_value,
+                status="unchanged",
+                snapshot_hash=snapshot_hash,
+                diff_summary="No public search result changes detected.",
+                snapshot_excerpt=excerpt,
+                should_notify=False,
+            )
+
+        diff_lines = list(
+            difflib.unified_diff(
+                (previous_excerpt or "").splitlines(),
+                excerpt.splitlines(),
+                lineterm="",
+                n=2,
+            )
+        )
+        diff_summary = "\n".join(diff_lines[:20]) if diff_lines else "Public search result set changed."
+        condition_tokens = [t for t in (condition_prompt or "").lower().split() if len(t) >= 4]
+        should_notify = not condition_tokens or any(tok in normalized.lower() for tok in condition_tokens)
+        return MonitorEvalResult(
+            rule_id=rule_id,
+            target_value=target_value,
+            status="changed",
+            snapshot_hash=snapshot_hash,
+            diff_summary=diff_summary,
+            snapshot_excerpt=excerpt,
+            alert_dedupe_key=f"{rule_id}:{snapshot_hash[:16]}",
             should_notify=should_notify,
         )

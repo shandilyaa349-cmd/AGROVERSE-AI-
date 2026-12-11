@@ -3,13 +3,25 @@
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from fastapi.responses import StreamingResponse
-from sqlalchemy import asc, desc
+from sqlalchemy import asc, desc, text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -19,6 +31,8 @@ from app.models import (
     AgentEvent,
     ApprovalEvent,
     AskConversation,
+    AskDocument,
+    AskDocumentChunk,
     AskMessage,
     BrowserProfileMetadata,
     BrowserSession,
@@ -34,8 +48,11 @@ from app.models import (
     OrgQuota,
     RegistryCheck,
     ResearchJob,
+    ResearchTask,
+    StoredFile,
 )
 from app.schemas.ask import (
+    AskDocumentOut,
     AskJobCreate,
     AskJobOut,
     AskMessageCreate,
@@ -55,8 +72,10 @@ from app.schemas.ask import (
     MonitorRunOut,
     VaultSecretCreate,
 )
-from app.security.ask_guards import AskBudgetExceededError
-from app.services.ask_store import execute_ask_job, export_dataset_bytes, populate_dataset_rows
+from app.security.sanitization import AllowedUploadPolicy, UploadValidationError, validate_upload
+from app.services.ask_documents import DocumentExtractionError, chunk_extracted_pages, extract_document
+from app.services.ask_reports import build_ask_report_pdf
+from app.services.ask_store import export_dataset_bytes, populate_dataset_rows
 from app.services.audit import record_audit_log
 from app.services.browser_sessions import (
     run_browser_action,
@@ -65,13 +84,17 @@ from app.services.browser_sessions import (
     stop_browser_session,
 )
 from app.services.monitor_scheduler import execute_monitor_rule
+from app.services.storage import get_storage
+from app.services.tinyfish_research import poll_tinyfish_research_job
 from app.services.vault import serialize_vault_meta, store_vault_secret
 from app.trade_ai.ask import OllamaChatClient
 from app.trade_ai.ask.integrations import integrations_feature_enabled
 from app.trade_ai.ask.mcp_client import mcp_client_enabled
 from app.trade_ai.ask.mcp_server import mcp_server_enabled
+from app.trade_ai.ask.tinyfish_client import TinyFishClient
 
 router = APIRouter(prefix="/api/ask", tags=["ask"])
+logger = logging.getLogger("agroverse.ask")
 
 
 def _check_ask_quota(db: Session, org_id: uuid.UUID) -> None:
@@ -83,9 +106,178 @@ def _check_ask_quota(db: Session, org_id: uuid.UUID) -> None:
         )
 
 
+def _lock_ask_idempotency(db: Session, org_id: uuid.UUID, key: str) -> None:
+    """Serialize same-key submissions until the request transaction commits."""
+    if len(key) > 120:
+        raise HTTPException(status_code=422, detail="Idempotency-Key is too long.")
+    if db.bind and db.bind.dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+                   {"key": f"ask:{org_id}:{key}"})
+
+
+def _validate_ask_attachments(
+    db: Session, *, attachments: list[dict], org_id: uuid.UUID
+) -> tuple[list[dict], list[uuid.UUID]]:
+    """Resolve uploaded document references from authoritative tenant-owned rows."""
+    document_ids: list[uuid.UUID] = []
+    urls: list[dict] = []
+    for item in attachments:
+        if not isinstance(item, dict):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid attachment reference.")
+        raw_id = item.get("document_id")
+        if raw_id:
+            try:
+                document_ids.append(uuid.UUID(str(raw_id)))
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid document reference.") from exc
+        elif item.get("url"):
+            urls.append({"name": str(item.get("name") or "source-link")[:255], "url": str(item["url"])[:1000], "kind": "url"})
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Upload the selected document before sending the research request.",
+            )
+
+    unique_ids = list(dict.fromkeys(document_ids))
+    documents = (
+        db.query(AskDocument)
+        .filter(
+            AskDocument.organization_id == org_id,
+            AskDocument.id.in_(unique_ids),
+            AskDocument.status == "ready",
+        )
+        .all()
+        if unique_ids
+        else []
+    )
+    if len(documents) != len(unique_ids):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="One or more attached documents were not found.")
+    document_map = {doc.id: doc for doc in documents}
+    resolved = [
+        {
+            "document_id": str(doc_id),
+            "name": document_map[doc_id].original_filename,
+            "kind": "document",
+        }
+        for doc_id in unique_ids
+    ]
+    return [*urls, *resolved], unique_ids
+
+
 # ---------------------------------------------------------------------------
 # Conversations & Messages
 # ---------------------------------------------------------------------------
+
+
+@router.post("/documents", response_model=AskDocumentOut, status_code=status.HTTP_201_CREATED)
+async def upload_ask_document(
+    request: Request,
+    file: UploadFile = File(...),
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
+) -> AskDocumentOut:
+    """Upload, validate, extract, and index a private ASK document for the caller's organization."""
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    settings = get_settings()
+    data = await file.read(settings.MAX_UPLOAD_BYTES + 1)
+    if len(data) > settings.MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="Document exceeds the upload size limit.")
+
+    try:
+        validated = validate_upload(
+            filename=file.filename or "document.txt",
+            content_type=file.content_type or "application/octet-stream",
+            data=data,
+            policy=AllowedUploadPolicy(
+                max_bytes=settings.MAX_UPLOAD_BYTES,
+                allowed_extensions=frozenset({".pdf", ".csv", ".xlsx", ".txt"}),
+            ),
+        )
+        extracted_pages = extract_document(validated.safe_filename, validated.content_type, data)
+        chunks = chunk_extracted_pages(extracted_pages)
+    except UploadValidationError as exc:
+        code = status.HTTP_413_CONTENT_TOO_LARGE if exc.code in {"file_too_large", "oversize_upload"} else status.HTTP_422_UNPROCESSABLE_ENTITY
+        raise HTTPException(status_code=code, detail=str(exc)) from exc
+    except DocumentExtractionError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+
+    quota = db.query(OrgQuota).filter(OrgQuota.organization_id == auth.org_id).first()
+    if quota and quota.storage_bytes_used + len(data) > quota.storage_bytes_limit:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Organization private storage quota exceeded.")
+
+    security_runtime = getattr(request.app.state, "security_runtime", None)
+    if security_runtime is not None:
+        security_runtime.quotas.consume(str(auth.org_id), "uploads", 1)
+        security_runtime.quotas.consume(str(auth.org_id), "storage_bytes", len(data))
+
+    stored = None
+    try:
+        stored = get_storage().save_private_upload(
+            org_id=auth.org_id,
+            purpose="ask_document",
+            filename=validated.safe_filename,
+            content_type=validated.content_type,
+            data=data,
+            max_bytes=settings.MAX_UPLOAD_BYTES,
+        )
+        stored_file = StoredFile(
+            organization_id=auth.org_id,
+            uploaded_by_user_id=auth.user_id,
+            purpose="ask_document",
+            original_filename=stored.safe_filename,
+            content_type=stored.content_type,
+            size_bytes=stored.size_bytes,
+            sha256_hex=stored.sha256_hex,
+            storage_key=stored.storage_key,
+            quarantine_status=stored.quarantine_status,
+            is_private=True,
+        )
+        db.add(stored_file)
+        db.flush()
+        document = AskDocument(
+            organization_id=auth.org_id,
+            uploaded_by_user_id=auth.user_id,
+            stored_file_id=stored_file.id,
+            original_filename=stored.safe_filename,
+            content_type=stored.content_type,
+            size_bytes=stored.size_bytes,
+        )
+        db.add(document)
+        db.flush()
+        db.add_all([
+            AskDocumentChunk(
+                organization_id=auth.org_id,
+                document_id=document.id,
+                chunk_index=index,
+                page_number=chunk["page_number"],
+                location=chunk["location"],
+                content=chunk["content"],
+            )
+            for index, chunk in enumerate(chunks)
+        ])
+        if quota:
+            quota.storage_bytes_used += stored.size_bytes
+        record_audit_log(
+            db,
+            action="ask.document_uploaded",
+            resource_type="ask_document",
+            resource_id=str(document.id),
+            actor_user_id=auth.user_id,
+            actor_org_id=auth.org_id,
+            request=request,
+            metadata={"size_bytes": stored.size_bytes, "chunk_count": len(chunks), "content_type": stored.content_type},
+        )
+        db.commit()
+        db.refresh(document)
+        return AskDocumentOut.model_validate(document)
+    except Exception:
+        db.rollback()
+        if stored is not None:
+            try:
+                get_storage().delete_private_object(stored.storage_key)
+            except Exception:
+                logger.exception("Could not clean up an ASK upload after indexing failed")
+        raise
 
 
 @router.get("/conversations", response_model=list[ConversationOut])
@@ -161,6 +353,7 @@ def send_conversation_message(
     conversation_id: uuid.UUID,
     payload: AskMessageCreate,
     request: Request,
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
     auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_rls_db),
 ) -> dict:
@@ -169,14 +362,32 @@ def send_conversation_message(
     if not conv or conv.organization_id != auth.org_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
 
+    if idempotency_key:
+        _lock_ask_idempotency(db, auth.org_id, idempotency_key)
+        existing = db.query(ResearchJob).filter(
+            ResearchJob.organization_id == auth.org_id,
+            ResearchJob.idempotency_key == idempotency_key,
+            ResearchJob.conversation_id == conv.id,
+        ).first()
+        if existing:
+            message = db.query(AskMessage).filter(
+                AskMessage.job_id == existing.id, AskMessage.role == "user"
+            ).first()
+            if message:
+                return {"message": AskMessageOut.model_validate(message).model_dump(mode="json"),
+                        "job": AskJobOut.model_validate(existing).model_dump(mode="json")}
+
     _check_ask_quota(db, auth.org_id)
+    normalized_attachments, document_ids = _validate_ask_attachments(
+        db, attachments=payload.attachments, org_id=auth.org_id
+    )
 
     user_msg = AskMessage(
         conversation_id=conv.id,
         organization_id=auth.org_id,
         role="user",
         content=payload.content.strip(),
-        attachments_json=payload.attachments,
+        attachments_json=normalized_attachments,
     )
     db.add(user_msg)
     db.flush()
@@ -193,23 +404,22 @@ def send_conversation_message(
             "filters": payload.filters,
             "max_records": payload.max_records,
             "output_schema": payload.output_schema,
+            "browser_profile_id": str(payload.browser_profile_id) if payload.browser_profile_id else None,
             "extra_params": payload.extra_params,
+            "document_ids": [str(document_id) for document_id in document_ids],
+            "dispatch_mode": "worker_cron",
         },
         budget_json=payload.budget or {"max_records": payload.max_records or 10},
         status="queued",
+        idempotency_key=idempotency_key,
     )
     db.add(job)
     db.flush()
     user_msg.job_id = job.id
 
-    try:
-        execute_ask_job(db, job=job, org_id=auth.org_id, user_id=auth.user_id, role=auth.role)
-    except AskBudgetExceededError as exc:
-        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)) from exc
-
     record_audit_log(
         db,
-        action="ask.message_job_executed",
+        action="ask.message_job_queued",
         resource_type="research_job",
         resource_id=str(job.id),
         actor_user_id=auth.user_id,
@@ -257,6 +467,7 @@ def launch_ask_job(
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
 
     if idempotency_key:
+        _lock_ask_idempotency(db, auth.org_id, idempotency_key)
         existing = (
             db.query(ResearchJob)
             .filter(
@@ -277,18 +488,13 @@ def launch_ask_job(
         job_type=f"ask_{payload.mode}",
         mode=payload.mode,
         depth=payload.depth,
-        query_params={"goal": payload.goal.strip(), **payload.input_params},
+        query_params={"goal": payload.goal.strip(), **payload.input_params, "dispatch_mode": "worker_cron"},
         budget_json=payload.budget,
         idempotency_key=idempotency_key,
         status="queued",
     )
     db.add(job)
     db.flush()
-
-    try:
-        execute_ask_job(db, job=job, org_id=auth.org_id, user_id=auth.user_id, role=auth.role)
-    except AskBudgetExceededError as exc:
-        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)) from exc
 
     record_audit_log(
         db,
@@ -313,6 +519,7 @@ def get_ask_job(
     job = db.get(ResearchJob, job_id)
     if not job or job.organization_id != auth.org_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ASK job not found.")
+    poll_tinyfish_research_job(db, job=job)
     return AskJobOut.model_validate(job)
 
 
@@ -328,6 +535,7 @@ def stream_ask_job_events(
     job = db.get(ResearchJob, job_id)
     if not job or job.organization_id != auth.org_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ASK job not found.")
+    poll_tinyfish_research_job(db, job=job)
 
     effective_since = since_seq
     if last_event_id and last_event_id.isdigit():
@@ -367,10 +575,38 @@ def cancel_ask_job(
     job = db.get(ResearchJob, job_id)
     if not job or job.organization_id != auth.org_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ASK job not found.")
+    poll_tinyfish_research_job(db, job=job)
     job.cancel_requested = True
     if job.status in {"queued", "running"}:
+        tinyfish = (job.query_params or {}).get("tinyfish_research") or {}
+        if tinyfish.get("research_run_id"):
+            try:
+                TinyFishClient().cancel_research_run(str(tinyfish["research_run_id"]))
+            except Exception as exc:
+                logger.warning("TinyFish research cancellation failed for job %s: %s", job.id, exc)
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail="TinyFish could not confirm cancellation; the job remains active.",
+                ) from exc
         job.status = "cancelled"
         job.completed_at = datetime.now(timezone.utc)
+        task = (
+            db.query(ResearchTask)
+            .filter(ResearchTask.job_id == job.id, ResearchTask.tool_name == "tinyfish_research")
+            .first()
+        )
+        if task and task.status == "running":
+            task.status = "cancelled"
+            task.completed_at = job.completed_at
+        if tinyfish.get("research_run_id"):
+            seq = db.query(AgentEvent).filter(AgentEvent.job_id == job.id).count() + 1
+            db.add(AgentEvent(
+                job_id=job.id,
+                organization_id=job.organization_id,
+                seq=seq,
+                event_type="cancelled",
+                payload_json={"tool": "tinyfish_research", "status": "CANCELLED"},
+            ))
     db.commit()
     return AskJobOut.model_validate(job)
 
@@ -385,9 +621,24 @@ def retry_ask_job(
     job = db.get(ResearchJob, job_id)
     if not job or job.organization_id != auth.org_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ASK job not found.")
+    if job.status not in {"failed", "cancelled"}:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only failed or cancelled jobs can be retried.")
     _check_ask_quota(db, auth.org_id)
     job.cancel_requested = False
-    execute_ask_job(db, job=job, org_id=auth.org_id, user_id=auth.user_id, role=auth.role)
+    job.status = "queued"
+    job.error_message = None
+    job.completed_at = None
+    job.result_summary = None
+    job.execution_attempts = 0
+    job.lease_token = None
+    job.lease_expires_at = None
+    job.next_attempt_at = None
+    params = dict(job.query_params or {})
+    params["dispatch_mode"] = "worker_cron"
+    if job.provider_used == "tinyfish_research":
+        params.pop("tinyfish_research", None)
+    job.query_params = params
+    db.commit()
     return AskJobOut.model_validate(job)
 
 
@@ -401,6 +652,7 @@ def get_ask_job_results(
     job = db.get(ResearchJob, job_id)
     if not job or job.organization_id != auth.org_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ASK job not found.")
+    poll_tinyfish_research_job(db, job=job)
 
     companies = (
         db.query(DiscoveredCompany)
@@ -444,6 +696,7 @@ def get_ask_job_results(
         "plan_steps": summary.get("plan_steps", []),
         "search_results": summary.get("search_results", []),
         "fetch_results": summary.get("fetch_results", []),
+        "citations": summary.get("citations", []),
         "discovered_companies": [
             {
                 "id": str(c.id),
@@ -467,9 +720,12 @@ def get_ask_job_results(
                         "label": ct.label,
                         "syntax_valid": ct.syntax_valid,
                         "mx_checked": ct.mx_checked,
+                        "domain_matches_website": ct.domain_matches_website,
                         "is_published_official": ct.is_published_official,
                         "source_url": ct.source_url,
                         "opt_out_status": ct.opt_out_status,
+                        "retrieved_at": ct.retrieved_at.isoformat(),
+                        "notes": ct.notes,
                     }
                     for ct in contacts
                     if ct.discovered_company_id == c.id
@@ -483,6 +739,7 @@ def get_ask_job_results(
                         "status": rc.status,
                         "source_url": rc.source_url,
                         "limitations": rc.limitations,
+                        "checked_at": rc.checked_at.isoformat(),
                     }
                     for rc in checks
                     if rc.discovered_company_id == c.id
@@ -524,6 +781,48 @@ def get_ask_job_results(
         "outreach_draft_preview": summary.get("outreach_draft_preview"),
         "limitations": summary.get("limitations", []),
     }
+
+
+@router.get("/jobs/{job_id}/report.pdf")
+def download_ask_report_pdf(
+    job_id: uuid.UUID,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
+) -> Response:
+    """Download the completed ASK run as an evidence-preserving PDF."""
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    job = db.get(ResearchJob, job_id)
+    if not job or job.organization_id != auth.org_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ASK job not found.")
+    if job.status not in {"completed", "partial"}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Research report is not ready while ASK job is '{job.status}'.",
+        )
+    companies = db.query(DiscoveredCompany).filter(DiscoveredCompany.job_id == job_id).all()
+    company_ids = [company.id for company in companies]
+    contacts = (
+        db.query(ContactObservation).filter(ContactObservation.discovered_company_id.in_(company_ids)).all()
+        if company_ids
+        else []
+    )
+    checks = (
+        db.query(RegistryCheck).filter(RegistryCheck.discovered_company_id.in_(company_ids)).all()
+        if company_ids
+        else []
+    )
+    data = build_ask_report_pdf(
+        goal=str((job.query_params or {}).get("goal") or "Agricultural trade research"),
+        result_summary=dict(job.result_summary or {}),
+        companies=companies,
+        contacts=contacts,
+        checks=checks,
+    )
+    return Response(
+        content=data,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="ask-report-{str(job_id)[:8]}.pdf"'},
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -736,7 +1035,7 @@ def run_monitor_now(
     rule = db.get(MonitorRule, rule_id)
     if not rule or rule.organization_id != auth.org_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Monitor rule not found.")
-    run = execute_monitor_rule(db, rule)
+    run = execute_monitor_rule(db, rule, role=auth.role)
     return MonitorRunOut.model_validate(run)
 
 
@@ -1000,11 +1299,29 @@ def get_ask_providers_status(
 
     active_model = settings.OLLAMA_MODEL if settings.OLLAMA_MODEL in ollama_models else (ollama_models[0] if ollama_models else None)
     searx_status = "connected" if settings.SEARXNG_BASE_URL else "not_configured"
+    tinyfish = TinyFishClient()
     pw_status = "connected"
+    pw_error: str | None = None
     try:
         import playwright  # noqa: F401
-    except ImportError:
+    except ImportError as exc:
         pw_status = "not_installed"
+        pw_error = str(exc)
+
+    playwright_payload = {
+        "available": pw_status == "connected",
+        "status": pw_status,
+        "error": pw_error,
+    }
+    searx_payload = {
+        "available": searx_status == "connected",
+        "configured": bool(settings.SEARXNG_BASE_URL),
+    }
+    flags_payload = {
+        "ASK_OPTIONAL_INTEGRATIONS_ENABLED": integrations_feature_enabled(),
+        "ASK_MCP_CLIENT_ENABLED": mcp_client_enabled(),
+        "ASK_MCP_SERVER_ENABLED": mcp_server_enabled(),
+    }
 
     return {
         "active_provider": "deterministic",
@@ -1016,6 +1333,10 @@ def get_ask_providers_status(
             "installed_models": ollama_models,
             "error": ollama_error,
         },
+        # Compatibility aliases consumed by the existing ASK drawer UI.
+        "searxng": searx_payload,
+        "playwright": playwright_payload,
+        "flags": flags_payload,
         "local_runtime": {
             "ollama": {
                 "status": ollama_status,
@@ -1030,12 +1351,9 @@ def get_ask_providers_status(
                 "status": searx_status,
                 "configured": bool(settings.SEARXNG_BASE_URL),
             },
-            "playwright_chromium": {"status": pw_status},
+            "tinyfish": tinyfish.status(),
+            "playwright_chromium": playwright_payload,
             "deterministic_fallback": {"status": "connected"},
         },
-        "feature_flags": {
-            "ASK_OPTIONAL_INTEGRATIONS_ENABLED": integrations_feature_enabled(),
-            "ASK_MCP_CLIENT_ENABLED": mcp_client_enabled(),
-            "ASK_MCP_SERVER_ENABLED": mcp_server_enabled(),
-        },
+        "feature_flags": flags_payload,
     }

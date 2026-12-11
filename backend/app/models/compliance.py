@@ -33,7 +33,7 @@ class StoredFile(Base):
     __table_args__ = (
         CheckConstraint("size_bytes > 0", name="ck_stored_file_size_positive"),
         CheckConstraint(
-            "purpose IN ('verification_evidence', 'trade_document', 'product_spec', 'message_attachment')",
+            "purpose IN ('verification_evidence', 'trade_document', 'product_spec', 'message_attachment', 'ask_document')",
             name="ck_stored_file_purpose",
         ),
         CheckConstraint(

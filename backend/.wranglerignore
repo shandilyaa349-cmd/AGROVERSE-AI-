@@ -1,0 +1,13 @@
+.venv/
+.venv-workers/
+.venv-workers-local/
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+*.pyc
+tests/
+scripts/
+storage_data/
+requirements.legacy.txt
+*.log
+pylock.toml

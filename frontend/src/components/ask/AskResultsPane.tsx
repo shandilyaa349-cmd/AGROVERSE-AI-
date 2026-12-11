@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Activity,
   Search,
@@ -17,8 +17,8 @@ import {
   ExternalLink,
   Mail,
 } from "lucide-react";
-import { apiFetch, getStoredTokens } from "@/lib/api";
-import { askApi } from "@/lib/ask-api";
+import { ApiClientError, apiFetch, getStoredTokens } from "@/lib/api";
+import { API_ORIGIN, askApi } from "@/lib/ask-api";
 import type {
   AskAgentEvent,
   AskJob,
@@ -79,6 +79,56 @@ export function AskResultsPane({
 }) {
   const [browserActionUrl, setBrowserActionUrl] = useState("");
   const [browserSelector, setBrowserSelector] = useState("");
+  const [browserScreenshotSrc, setBrowserScreenshotSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    let objectUrl: string | null = null;
+
+    const loadScreenshot = async () => {
+      if (!browserSession?.screenshot_url) {
+        setBrowserScreenshotSrc(null);
+        return;
+      }
+
+      const resolveUrl = (url: string) =>
+        url.startsWith("http") ? url : `${API_ORIGIN}${url}`;
+      const { accessToken } = getStoredTokens();
+      const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
+
+      try {
+        let currentUrl = resolveUrl(browserSession.screenshot_url);
+        let response = await fetch(currentUrl, { headers });
+
+        // Screenshot download tokens are intentionally short-lived. Refresh the
+        // serialized session once when an old conversation has a stale preview.
+        if (!response.ok && browserSession.id) {
+          const refreshed = await askApi.getBrowserSession(browserSession.id);
+          if (cancelled) return;
+          setBrowserSession(refreshed);
+          if (!refreshed.screenshot_url) {
+            setBrowserScreenshotSrc(null);
+            return;
+          }
+          currentUrl = resolveUrl(refreshed.screenshot_url);
+          response = await fetch(currentUrl, { headers });
+        }
+
+        if (!response.ok) throw new Error(`Browser preview unavailable (${response.status})`);
+        const blob = await response.blob();
+        objectUrl = URL.createObjectURL(blob);
+        if (!cancelled) setBrowserScreenshotSrc(objectUrl);
+      } catch {
+        if (!cancelled) setBrowserScreenshotSrc(null);
+      }
+    };
+
+    void loadScreenshot();
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [browserSession?.id, browserSession?.screenshot_url, setBrowserSession]);
 
   const tabs: Array<{ id: AskResultTab; label: string; icon: React.ReactNode }> = [
     { id: "events", label: "Plan & Events", icon: <Activity className="h-3.5 w-3.5" /> },
@@ -93,11 +143,54 @@ export function AskResultsPane({
     },
   ];
 
+  const discoveredCompanies = results?.discovered_companies || [];
+  const searchResults = results?.search_results || [];
+  const fetchedResults = results?.fetch_results || [];
+  const evidenceUrls = [
+    ...(results?.evidence_observations || []),
+    ...(results?.evidences || []),
+  ]
+    .map((e) => e.source_url)
+    .filter((url): url is string => Boolean(url));
+  const sourceCount = new Set([
+    ...searchResults.map((item) => item.url),
+    ...fetchedResults.map((item) => item.url),
+    ...evidenceUrls,
+  ]).size;
+  const missingFieldCounts = discoveredCompanies.reduce<Record<string, number>>((counts, company) => {
+    const hasEmail = company.contacts?.some((contact) => contact.contact_type === "email");
+    const hasPhone = company.contacts?.some((contact) => contact.contact_type === "phone");
+    const hasRegistryVerification = company.registry_checks?.some((check) => check.status === "verified");
+    if (!company.website) counts.website = (counts.website || 0) + 1;
+    if (!hasEmail) counts.email = (counts.email || 0) + 1;
+    if (!hasPhone) counts.phone = (counts.phone || 0) + 1;
+    if (!hasRegistryVerification) counts.registry = (counts.registry || 0) + 1;
+    return counts;
+  }, {});
+  const missingSummary = Object.entries(missingFieldCounts)
+    .map(([field, count]) => `${field} (${count})`)
+    .join(" · ");
+  const hasResearchOutput = Boolean(activeJob || results);
+
   const handleBrowserAction = async (
     action: "navigate" | "click" | "scroll" | "extract"
   ) => {
     if (!browserSession) return;
+
+    const restartExpiredSession = async () => {
+      const restarted = await askApi.startBrowserSession({
+        start_url: browserSession.current_url || browserSession.start_url,
+        timeout_minutes: browserSession.timeout_minutes,
+      });
+      setBrowserSession(restarted);
+      onNotice("The previous Browser session expired. A fresh isolated session is ready; retry the action.");
+    };
+
     try {
+      if (browserSession.status === "expired") {
+        await restartExpiredSession();
+        return;
+      }
       const updated = await askApi.runBrowserAction(browserSession.id, {
         action,
         url: action === "navigate" ? browserActionUrl.trim() : undefined,
@@ -106,6 +199,19 @@ export function AskResultsPane({
       setBrowserSession(updated);
       onNotice(`Browser ${action} completed.`);
     } catch (err) {
+      if (
+        err instanceof ApiClientError &&
+        err.status === 409 &&
+        /expired/i.test(err.message)
+      ) {
+        try {
+          await restartExpiredSession();
+          return;
+        } catch (restartError) {
+          onError(restartError);
+          return;
+        }
+      }
       onError(err);
     }
   };
@@ -126,6 +232,26 @@ export function AskResultsPane({
       a.href = url;
       a.download = `ask-dataset-${datasetId.slice(0, 8)}.${format}`;
       a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      onError(err);
+    }
+  };
+
+  const handleDownloadResearchPdf = async () => {
+    if (!activeJob?.id) return;
+    try {
+      const { accessToken } = getStoredTokens();
+      const res = await fetch(askApi.reportUrl(activeJob.id), {
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+      });
+      if (!res.ok) throw new Error(`PDF export failed (${res.status})`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `ask-report-${activeJob.id.slice(0, 8)}.pdf`;
+      anchor.click();
       URL.revokeObjectURL(url);
     } catch (err) {
       onError(err);
@@ -160,6 +286,90 @@ export function AskResultsPane({
 
   return (
     <section aria-label="ASK live workspace results" className="panel flex flex-col p-4 sm:p-5">
+      {hasResearchOutput && (
+        <div className="mb-4 rounded-lg border border-[#b7cbb3] bg-[#edf5e9] p-3.5 text-xs text-[#254b35]">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                <h2 className="text-sm font-semibold">Research snapshot</h2>
+                {activeJob && (
+                  <span className="rounded bg-white/70 px-2 py-0.5 text-[10px] font-semibold uppercase">
+                    {activeJob.status}
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 text-[11px] text-[#4b5548]">
+                Results stay visible here while you move between Leads, sources, Browser, datasets, and Monitor history.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {discoveredCompanies.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("leads")}
+                  className="rounded-md border border-[#254b35] bg-[#254b35] px-2.5 py-1.5 text-[11px] font-semibold text-white"
+                >
+                  Review leads
+                </button>
+              )}
+              {searchResults.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("search_fetch")}
+                  className="rounded-md border border-[#9fbea0] bg-white/70 px-2.5 py-1.5 text-[11px] font-semibold"
+                >
+                  Review sources
+                </button>
+              )}
+              {activeJob && ["completed", "partial"].includes(activeJob.status) && (
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadResearchPdf()}
+                  className="rounded-md border border-[#9fbea0] bg-white/70 px-2.5 py-1.5 text-[11px] font-semibold"
+                >
+                  Download report
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="mt-3 grid gap-2 sm:grid-cols-4">
+            <div className="rounded-md border border-[#c9ddc5] bg-white/55 px-2.5 py-2">
+              <p className="text-[10px] uppercase tracking-wide text-[#687363]">Leads found</p>
+              <p className="mt-0.5 text-base font-semibold">{discoveredCompanies.length}</p>
+            </div>
+            <div className="rounded-md border border-[#c9ddc5] bg-white/55 px-2.5 py-2">
+              <p className="text-[10px] uppercase tracking-wide text-[#687363]">Sources</p>
+              <p className="mt-0.5 text-base font-semibold">{sourceCount}</p>
+            </div>
+            <div className="rounded-md border border-[#c9ddc5] bg-white/55 px-2.5 py-2">
+              <p className="text-[10px] uppercase tracking-wide text-[#687363]">Search / fetched</p>
+              <p className="mt-0.5 text-base font-semibold">{searchResults.length} / {fetchedResults.length}</p>
+            </div>
+            <div className="rounded-md border border-[#c9ddc5] bg-white/55 px-2.5 py-2">
+              <p className="text-[10px] uppercase tracking-wide text-[#687363]">Missing / restricted</p>
+              <p className="mt-0.5 truncate text-[11px] font-semibold" title={missingSummary || "None recorded"}>
+                {missingSummary || "None recorded"}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-start gap-2 rounded-md border border-[#ead7b5] bg-[#fff8e8] px-2.5 py-2 text-[11px] text-[#76551f]">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <p>
+              <span className="font-semibold">Next actions:</span>{" "}
+              {discoveredCompanies.length > 0
+                ? "review lead evidence and buyer intent, then create approval-gated outreach drafts only for suitable contacts"
+                : searchResults.length > 0
+                ? "review the source pages and fetch permitted company pages to turn public evidence into leads"
+                : "run Research with a specific commodity and customer count to discover evidence-backed leads"}
+              {missingSummary ? "; resolve missing fields through permitted verification or manual evidence review." : "."}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Tabs */}
       <div className="mb-4 flex flex-wrap gap-1.5 border-b border-[#dedfd4] pb-3" role="tablist">
         {tabs.map((t) => {
@@ -240,11 +450,23 @@ export function AskResultsPane({
             </div>
           )}
 
-          {results?.report_markdown && (
+          {(results?.answer_markdown || results?.report_markdown) && (
             <div className="rounded-lg border border-[#dedfd4] bg-[#fffefa] p-4">
-              <h3 className="text-sm font-semibold text-[#20291f]">Cited Research Summary</h3>
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="text-sm font-semibold text-[#20291f]">Cited Research Summary</h3>
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadResearchPdf()}
+                  aria-label="Download research report PDF"
+                  title="Download research report PDF"
+                  className="btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[11px]"
+                  disabled={!activeJob || !["completed", "partial"].includes(activeJob.status)}
+                >
+                  <Download className="h-3 w-3" /> Download research report
+                </button>
+              </div>
               <pre className="mt-2 whitespace-pre-wrap font-sans text-xs leading-relaxed text-[#20291f]">
-                {results.report_markdown}
+                {results.answer_markdown || results.report_markdown}
               </pre>
               {results.limitations && results.limitations.length > 0 && (
                 <div className="mt-3 rounded border border-[#e5d0aa] bg-[#f6ead4] p-2.5 text-[11px] text-[#83561a]">
@@ -387,20 +609,20 @@ export function AskResultsPane({
                 </div>
               </div>
 
-              {browserSession.screenshot_url && (
+              {browserScreenshotSrc && (
                 <div className="overflow-hidden rounded-lg border border-[#dedfd4] bg-[#fffefa] p-2">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={browserSession.screenshot_url}
+                    src={browserScreenshotSrc}
                     alt="Isolated ASK browser preview"
                     className="max-h-72 w-full object-contain"
                   />
                 </div>
               )}
 
-              {browserSession.last_extract && (
+              {browserSession.extracted_text && (
                 <pre className="max-h-48 overflow-auto rounded border border-[#dedfd4] bg-[#f7f6f1] p-2.5 font-mono text-[11px]">
-                  {JSON.stringify(browserSession.last_extract, null, 2)}
+                  {browserSession.extracted_text}
                 </pre>
               )}
             </>
@@ -413,7 +635,7 @@ export function AskResultsPane({
         <div className="space-y-3 text-xs">
           {monitors.length === 0 ? (
             <p className="text-[#4b5548]">
-              Use Monitor mode to create a persistent watch rule for an agricultural portal or topic.
+              Use Monitor mode to watch a source or schedule recurring customer research that refreshes its tenant-owned dataset.
             </p>
           ) : (
             <div className="space-y-2">
@@ -423,7 +645,7 @@ export function AskResultsPane({
                     <div>
                       <strong className="text-[#20291f]">{m.name}</strong>
                       <span className="ml-2 rounded bg-[#fffefa] px-2 py-0.5 text-[10px] uppercase">
-                        {m.status}
+                        {m.target_type === "rfq_watch" ? "customer research" : m.status}
                       </span>
                       <p className="mt-0.5 font-mono text-[11px] text-[#4b5548]">{m.target_value}</p>
                     </div>
@@ -634,6 +856,11 @@ export function AskResultsPane({
                       Activity: <strong>{comp.buyer_activity_status || "unknown"}</strong> ·{" "}
                       Verification: <strong>{comp.verification_state || "discovered"}</strong>
                     </p>
+                    <p className="mt-1 text-[11px] text-[#687363]">
+                      {comp.buyer_activity_status === "active"
+                        ? "Active intent evidence found in a live sourcing, RFQ, procurement, or buying-requirement statement."
+                        : "Buyer intent not confirmed; product or import relevance alone does not mean this company wants your quantity."}
+                    </p>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {comp.lead_score && (
@@ -670,20 +897,49 @@ export function AskResultsPane({
                 {comp.contacts && comp.contacts.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-2">
                     {comp.contacts.map((c, idx) => (
-                      <span key={idx} className="rounded border border-[#dedfd4] bg-[#fffefa] px-2 py-0.5 text-[11px]">
+                      <span
+                        key={idx}
+                        className="rounded border border-[#dedfd4] bg-[#fffefa] px-2 py-0.5 text-[11px]"
+                        title={c.notes || "Public contact observation; ownership and deliverability are not proven."}
+                      >
                         {c.contact_type}: {c.normalized_value}
+                        {c.contact_type === "email" && (
+                          <span className="ml-1 text-[10px] text-[#687363]">
+                            · domain {c.domain_matches_website === true ? "match" : c.domain_matches_website === false ? "differs" : "unknown"}
+                            {c.mx_checked === true ? " · MX" : c.mx_checked === false ? " · no MX" : " · MX unknown"}
+                          </span>
+                        )}
+                        {c.retrieved_at && (
+                          <span className="ml-1 text-[10px] text-[#687363]">
+                            · checked {new Date(c.retrieved_at).toLocaleDateString()}
+                          </span>
+                        )}
                       </span>
                     ))}
                   </div>
                 )}
 
                 {comp.registry_checks && comp.registry_checks.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {comp.registry_checks.map((rc, idx) => (
-                      <span key={idx} className="rounded border border-[#dedfd4] bg-[#fffefa] px-2 py-0.5 text-[11px]">
-                        {rc.registry_type}: {rc.status}
-                      </span>
-                    ))}
+                  <div className="mt-2 space-y-2">
+                    <div className="flex flex-wrap gap-2">
+                      {comp.registry_checks.map((rc, idx) => (
+                        <span key={idx} className="rounded border border-[#dedfd4] bg-[#fffefa] px-2 py-0.5 text-[11px]">
+                          {rc.registry_type}: {rc.status}
+                        </span>
+                      ))}
+                    </div>
+                    {comp.registry_checks.some((rc) => rc.status === "restricted_manual") && (
+                      <div className="flex flex-wrap items-center gap-2 rounded border border-[#ead7b5] bg-[#fff8e8] px-2 py-1.5 text-[11px] text-[#76551f]">
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                        <span>
+                          Official registry access is restricted for this record. It is not marked verified; submit permitted evidence for review in the{" "}
+                          <a href="/verification" className="font-semibold underline underline-offset-2">
+                            verification vault
+                          </a>
+                          .
+                        </span>
+                      </div>
+                    )}
                   </div>
                 )}
               </article>

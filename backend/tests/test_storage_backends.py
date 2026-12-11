@@ -87,3 +87,14 @@ def test_s3_storage_rejects_non_private_keys(monkeypatch) -> None:
         backend.create_presigned_download_url(storage_key="public/file.txt", expires_seconds=120)
 
     assert exc_info.value.status_code == 400
+
+
+def test_s3_storage_fails_clearly_when_optional_dependency_is_disabled(monkeypatch) -> None:
+    monkeypatch.setattr(storage, "boto3", None)
+    monkeypatch.setattr(storage, "BotoConfig", None)
+
+    with pytest.raises(HTTPException) as exc_info:
+        storage.S3PrivateStorage(_settings())
+
+    assert exc_info.value.status_code == 503
+    assert "boto3 dependency is unavailable" in str(exc_info.value.detail)

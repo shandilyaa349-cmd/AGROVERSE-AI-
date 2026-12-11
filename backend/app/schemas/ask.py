@@ -62,6 +62,17 @@ class AskMessageOut(BaseModel):
     created_at: datetime
 
 
+class AskDocumentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    original_filename: str
+    content_type: str
+    size_bytes: int
+    status: str
+    created_at: datetime
+
+
 class AskJobCreate(BaseModel):
     conversation_id: Optional[uuid.UUID] = None
     mode: str = Field(

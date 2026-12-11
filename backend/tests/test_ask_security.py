@@ -5,7 +5,9 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
+import httpcore
 import pytest
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +22,7 @@ from app.security.ask_guards import (  # noqa: E402
     PluginSecurityError,
     ResponseSizeExceededError,
     SSRFBlockedError,
+    ValidatedTarget,
     VaultCrypto,
     VaultCryptoError,
     check_mcp_tool_policy,
@@ -38,6 +41,7 @@ from app.security.ask_guards import (  # noqa: E402
     wrap_untrusted_content,
 )
 from app.security.secret_scanner import DEFAULT_EXCLUDE_DIRS, scan_directory_for_secrets  # noqa: E402
+from app.trade_ai.ask.ssrf_transport import PinnedNetworkBackend  # noqa: E402
 
 
 def _public_dns(_host: str, _port: int) -> list[str]:
@@ -87,6 +91,43 @@ def test_ssrf_blocks_dns_rebinding_to_private_or_metadata_ip() -> None:
     # Redirect target to private IP is also blocked
     with pytest.raises(SSRFBlockedError):
         validate_redirect_url("http://10.10.0.1/admin", resolver=_public_dns)
+
+
+def test_fetch_transport_pins_validated_dns_answer_across_rebinding() -> None:
+    dns_answers = iter((["93.184.216.34"], ["127.0.0.1"]))
+    resolver = lambda _host, _port: next(dns_answers)  # noqa: E731
+    target = validate_public_url("https://rebind.agro-example.com/data", resolver=resolver)
+
+    # Model a fresh DNS lookup at connection time returning a private address.
+    assert resolver(target.host, target.port) == ["127.0.0.1"]
+
+    class RecordingBackend:
+        connected_host: str | None = None
+        stream = object()
+
+        def connect_tcp(self, host: str, port: int, **_kwargs: object) -> object:
+            self.connected_host = host
+            return self.stream
+
+    backend = RecordingBackend()
+    pinned = PinnedNetworkBackend(target, backend=backend)  # type: ignore[arg-type]
+
+    assert pinned.connect_tcp(target.host, target.port) is backend.stream
+    assert backend.connected_host == "93.184.216.34"
+
+
+def test_pinned_transport_rejects_an_unvalidated_origin() -> None:
+    target = ValidatedTarget(
+        url="https://example.com/",
+        scheme="https",
+        host="example.com",
+        port=443,
+        resolved_ips=("93.184.216.34",),
+    )
+    pinned = PinnedNetworkBackend(target)
+
+    with pytest.raises(httpcore.ConnectError, match="origin does not match"):
+        pinned.connect_tcp("other.example.com", 443)
 
 
 def test_ssrf_allows_valid_public_url_and_enforces_batch_and_byte_caps() -> None:
@@ -174,6 +215,38 @@ def test_vault_encryption_key_rotation_and_masking() -> None:
         {"model": "llama3.2:3b", "api_key": "raw-key", "nested": {"client_secret": "abc"}}
     )
     assert cleaned_cfg == {"model": "llama3.2:3b", "api_key": "[REDACTED]", "nested": {"client_secret": "[REDACTED]"}}
+
+
+def test_vault_crypto_never_falls_back_to_jwt_secret(monkeypatch) -> None:
+    pytest.importorskip("cryptography")
+    monkeypatch.delenv("ASK_VAULT_MASTER_KEY", raising=False)
+    monkeypatch.setenv("JWT_SECRET_KEY", "jwt-signing-secret-that-must-not-encrypt-vault")
+    with pytest.raises(VaultCryptoError, match="dedicated Vault master secret"):
+        VaultCrypto()
+
+
+def test_dedicated_vault_key_reads_legacy_development_ciphertext(monkeypatch) -> None:
+    pytest.importorskip("cryptography")
+    from app.services import vault as vault_service
+
+    jwt_key = "legacy-jwt-signing-secret-that-was-used-for-vault"
+    vault_key = "dedicated-vault-secret-for-new-ciphertext"
+    legacy = VaultCrypto(master_secret=jwt_key, key_version="v1")
+    ciphertext = legacy.encrypt_secret("legacy-value")
+    monkeypatch.setattr(
+        vault_service,
+        "get_settings",
+        lambda: SimpleNamespace(
+            APP_ENV="development",
+            VAULT_MASTER_KEY=vault_key,
+            JWT_SECRET_KEY=jwt_key,
+        ),
+    )
+
+    current = vault_service.get_vault_crypto()
+    assert current.decrypt_secret(ciphertext) == "legacy-value"
+    rotated = current.rotate_ciphertext(ciphertext)
+    assert current.decrypt_secret(rotated) == "legacy-value"
 
 
 # ---------------------------------------------------------------------------
