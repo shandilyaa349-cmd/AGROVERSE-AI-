@@ -30,11 +30,12 @@ def upgrade() -> None:
     )
     op.create_index("ix_api_rate_limit_windows_expires_at", "api_rate_limit_windows", ["expires_at"])
     if op.get_bind().dialect.name == "postgresql":
-        op.execute("""DO $$ BEGIN
-            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agroverse_runtime') THEN
-                GRANT SELECT, INSERT, UPDATE, DELETE ON api_rate_limit_windows TO agroverse_runtime;
-            END IF;
-        END $$""")
+        for role in ("agroverse", "agroverse_runtime"):
+            op.execute(f"""DO $$ BEGIN
+                IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{role}') THEN
+                    GRANT SELECT, INSERT, UPDATE, DELETE ON api_rate_limit_windows TO {role};
+                END IF;
+            END $$""")
 
 
 def downgrade() -> None:

@@ -2,6 +2,8 @@
 
 import os
 
+SECURE_WORKER_ENVIRONMENTS = {"staging", "production"}
+
 
 def _pg8000_url(value) -> str:
     return str(value).replace("postgresql://", "postgresql+pg8000://", 1)
@@ -43,3 +45,64 @@ def load_database_bindings(env, environ: dict[str, str] | None = None) -> None:
         # set the RLS bypass GUC explicitly for their bounded system operations.
         target["DATABASE_ADMIN_URL"] = target["DATABASE_URL"]
         target["AGROVERSE_HYPERDRIVE_ADMIN_DATABASE_URL"] = "1"
+
+
+def validate_worker_bindings(env) -> None:
+    """Fail closed when a Cloudflare deployment would fall back to local defaults.
+
+    This check only runs for the Worker runtime. Local FastAPI development keeps
+    its documented loopback defaults, while a public Worker must explicitly
+    declare its environment, both database paths, and security/provider controls.
+    """
+    app_env = getattr(env, "APP_ENV", None)
+    if app_env is None or not str(app_env).strip():
+        raise RuntimeError("Cloudflare Worker requires an APP_ENV binding; refusing local development defaults.")
+    environment = str(app_env).strip().lower()
+    if environment not in SECURE_WORKER_ENVIRONMENTS:
+        raise RuntimeError(
+            f"Cloudflare Worker APP_ENV must be staging or production, got '{environment}'."
+        )
+
+    missing = []
+    for name in (
+        "FRONTEND_URL",
+        "CORS_ORIGINS",
+        "JWT_SECRET_KEY",
+        "VAULT_MASTER_KEY",
+        "TURNSTILE_SITE_KEY",
+        "TURNSTILE_SECRET_KEY",
+        "RESEND_API_KEY",
+        "EMAIL_WEBHOOK_SECRET",
+        "EMAIL_UNSUBSCRIBE_URL",
+        "EMAIL_BACKEND",
+        "EMAIL_FROM",
+        "EMAIL_DOMAIN_VERIFIED",
+        "STORAGE_BACKEND",
+        "S3_BUCKET_NAME",
+        "S3_ACCESS_KEY_ID",
+        "S3_SECRET_ACCESS_KEY",
+        "OPENAI_COMPAT_BASE_URL",
+        "OPENAI_COMPAT_MODEL",
+        "OPENAI_COMPAT_API_KEY",
+    ):
+        value = getattr(env, name, None)
+        if value is None or not str(value).strip():
+            missing.append(name)
+    if missing:
+        raise RuntimeError(
+            "Cloudflare Worker secure bindings are incomplete: " + ", ".join(missing)
+        )
+
+    runtime = getattr(env, "HYPERDRIVE", None)
+    admin = getattr(env, "HYPERDRIVE_ADMIN", None)
+    if getattr(runtime, "connectionString", None) is None:
+        raise RuntimeError("Cloudflare Worker requires an isolated HYPERDRIVE runtime binding.")
+    if getattr(admin, "connectionString", None) is None:
+        raise RuntimeError("Cloudflare Worker requires a distinct HYPERDRIVE_ADMIN binding.")
+
+    turnstile_enforce = getattr(env, "TURNSTILE_ENFORCE", None)
+    if str(turnstile_enforce).strip().lower() not in {"1", "true", "yes", "on"}:
+        raise RuntimeError("TURNSTILE_ENFORCE must be true in secure Worker environments.")
+    fallback = getattr(env, "AI_ALLOW_DETERMINISTIC_FALLBACK", None)
+    if str(fallback).strip().lower() in {"1", "true", "yes", "on"}:
+        raise RuntimeError("AI_ALLOW_DETERMINISTIC_FALLBACK must be false in secure Worker environments.")

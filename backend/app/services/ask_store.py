@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import SessionLocal, set_rls_context
+from app.core.state_machine import apply_state_transition
 from app.models import (
     AgentEvent,
     AskConversation,
@@ -158,7 +159,19 @@ def execute_ask_job(
     )
 
     if lease_token is None:
-        job.status = "running"
+        apply_state_transition(
+            db,
+            job,
+            "status",
+            "running",
+            workflow="ask_job",
+            actor_role=role,
+            resource_type="research_job",
+            resource_id=job.id,
+            actor_user_id=user_id,
+            actor_org_id=org_id,
+            metadata={"trigger": "synchronous_execution"},
+        )
         job.started_at = datetime.now(timezone.utc)
         db.flush()
 
@@ -233,7 +246,19 @@ def execute_ask_job(
     effective_max_records = int((run_res.usage_summary or {}).get("budget_max_records") or max_records)
     max_records = max(max_records, effective_max_records)
 
-    job.status = run_res.status
+    apply_state_transition(
+        db,
+        job,
+        "status",
+        run_res.status,
+        workflow="ask_job",
+        actor_role=role,
+        resource_type="research_job",
+        resource_id=job.id,
+        actor_user_id=user_id,
+        actor_org_id=org_id,
+        metadata={"trigger": "orchestrator_completion", "provider": run_res.provider_used},
+    )
     job.provider_used = run_res.provider_used
     job.usage_summary_json = run_res.usage_summary
     job.completed_at = datetime.now(timezone.utc)
@@ -411,7 +436,19 @@ def execute_ask_job(
                 )
 
     if monitor_dataset is not None:
-        monitor_dataset.status = "partial" if run_res.status != "completed" else "completed"
+        apply_state_transition(
+            db,
+            monitor_dataset,
+            "status",
+            "partial" if run_res.status != "completed" else "completed",
+            workflow="dataset",
+            actor_role=role,
+            resource_type="dataset",
+            resource_id=monitor_dataset.id,
+            actor_user_id=user_id,
+            actor_org_id=org_id,
+            metadata={"trigger": "ask_job_completion"},
+        )
         monitor_dataset.updated_at = datetime.now(timezone.utc)
 
     # Persist top-level evidences not tied to a single company
@@ -447,10 +484,23 @@ def execute_ask_job(
             schema_json=[f.model_dump() for f in run_res.dataset_result.schema_fields],
             filters_json=filters,
             target_count=max_records,
-            status="partial" if run_res.dataset_result.partial else "completed",
+            status="running",
         )
         db.add(ds)
         db.flush()
+        apply_state_transition(
+            db,
+            ds,
+            "status",
+            "partial" if run_res.dataset_result.partial else "completed",
+            workflow="dataset",
+            actor_role=role,
+            resource_type="dataset",
+            resource_id=ds.id,
+            actor_user_id=user_id,
+            actor_org_id=org_id,
+            metadata={"trigger": "dataset_result"},
+        )
         for row in run_res.dataset_result.rows:
             db.add(
                 DatasetRow(
@@ -641,8 +691,30 @@ def populate_dataset_rows(
             )
             db.add(dr)
             created.append(dr)
-        dataset.status = "partial" if ds_res.partial else "completed"
+        apply_state_transition(
+            db,
+            dataset,
+            "status",
+            "partial" if ds_res.partial else "completed",
+            workflow="dataset",
+            actor_role="system",
+            resource_type="dataset",
+            resource_id=dataset.id,
+            actor_org_id=org_id,
+            metadata={"trigger": "dataset_population"},
+        )
     else:
-        dataset.status = "completed"
+        apply_state_transition(
+            db,
+            dataset,
+            "status",
+            "completed",
+            workflow="dataset",
+            actor_role="system",
+            resource_type="dataset",
+            resource_id=dataset.id,
+            actor_org_id=org_id,
+            metadata={"trigger": "dataset_population"},
+        )
     db.commit()
     return created

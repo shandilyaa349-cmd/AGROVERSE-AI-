@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from app.core.worker_bindings import load_database_bindings
+from app.core.worker_bindings import load_database_bindings, validate_worker_bindings
 
 
 def test_runtime_hyperdrive_is_reused_for_internal_admin_sessions_without_admin_binding():
@@ -58,3 +58,47 @@ def test_admin_session_sets_system_rls_context(monkeypatch):
 
     assert database.get_admin_session() is session
     assert calls == [(session, {"role": "system", "bypass": True})]
+
+
+def test_secure_worker_requires_explicit_environment_and_admin_binding():
+    env = SimpleNamespace(APP_ENV="staging")
+    try:
+        validate_worker_bindings(env)
+    except RuntimeError as exc:
+        assert "secure bindings are incomplete" in str(exc)
+    else:  # pragma: no cover
+        raise AssertionError("Expected incomplete secure Worker bindings to fail closed")
+
+
+def test_secure_worker_requires_distinct_admin_hyperdrive():
+    values = {
+        "APP_ENV": "staging",
+        "FRONTEND_URL": "https://frontend-staging.example",
+        "CORS_ORIGINS": "https://frontend-staging.example",
+        "JWT_SECRET_KEY": "jwt-secret-value-that-is-longer-than-32-bytes",
+        "VAULT_MASTER_KEY": "vault-secret-value-that-is-longer-than-32-bytes",
+        "TURNSTILE_SITE_KEY": "site-key",
+        "TURNSTILE_SECRET_KEY": "turnstile-secret",
+        "RESEND_API_KEY": "resend-secret",
+        "EMAIL_WEBHOOK_SECRET": "webhook-secret",
+        "EMAIL_UNSUBSCRIBE_URL": "https://frontend-staging.example/unsubscribe",
+        "OPENAI_COMPAT_BASE_URL": "https://api.example/v1",
+        "OPENAI_COMPAT_MODEL": "model",
+        "OPENAI_COMPAT_API_KEY": "provider-secret",
+        "TURNSTILE_ENFORCE": "true",
+        "AI_ALLOW_DETERMINISTIC_FALLBACK": "false",
+        "EMAIL_BACKEND": "resend",
+        "EMAIL_FROM": "notifications@staging.agroverse.ai",
+        "EMAIL_DOMAIN_VERIFIED": "true",
+        "STORAGE_BACKEND": "r2",
+        "S3_BUCKET_NAME": "agroverse-private-staging",
+        "S3_ACCESS_KEY_ID": "storage-access",
+        "S3_SECRET_ACCESS_KEY": "storage-secret",
+        "HYPERDRIVE": SimpleNamespace(connectionString="postgresql://runtime"),
+    }
+    try:
+        validate_worker_bindings(SimpleNamespace(**values))
+    except RuntimeError as exc:
+        assert "distinct HYPERDRIVE_ADMIN" in str(exc)
+    else:  # pragma: no cover
+        raise AssertionError("Expected missing admin Hyperdrive binding to fail closed")

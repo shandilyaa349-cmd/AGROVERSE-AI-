@@ -1,0 +1,75 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "agroverse-api-staging",
+  "main": "worker.py",
+  "compatibility_date": "2026-12-09",
+  "compatibility_flags": ["python_workers"],
+  "vars": {
+    "APP_ENV": "staging",
+    "DEBUG": "false",
+    "FRONTEND_URL": "https://frontend-staging.shandilyaa349.workers.dev",
+    "CORS_ORIGINS": "https://frontend-staging.shandilyaa349.workers.dev",
+    "EMAIL_BACKEND": "resend",
+    "STORAGE_BACKEND": "r2",
+    "AI_PROVIDER": "openai_compatible",
+    "AI_ALLOW_DETERMINISTIC_FALLBACK": "false",
+    "AGROVERSE_AI_PROVIDER": "openai_compatible",
+    "OPENAI_COMPAT_BASE_URL": "https://api.groq.com/openai/v1",
+    "OPENAI_COMPAT_MODEL": "openai/gpt-oss-120b",
+    "TURNSTILE_MODE": "live",
+    "TURNSTILE_ENFORCE": "true",
+    "TURNSTILE_FAIL_CLOSED": "true",
+    "MONITOR_SCHEDULER_ENABLED": "false",
+    "SCHEDULER_MAX_JOBS_PER_TICK": "5",
+    "SCHEDULER_MAX_MONITOR_RULES_PER_TICK": "5",
+    "ASK_OPTIONAL_INTEGRATIONS_ENABLED": "false",
+    "ASK_MCP_CLIENT_ENABLED": "false",
+    "ASK_MCP_SERVER_ENABLED": "false",
+    "TINYFISH_ENABLED": "false",
+    "TINYFISH_MODE": "off"
+  },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "00000000000000000000000000000000"
+    },
+    {
+      "binding": "HYPERDRIVE_ADMIN",
+      "id": "00000000000000000000000000000001"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "PRIVATE_STORAGE",
+      "bucket_name": "agroverse-private-staging"
+    }
+  ],
+  "ai": {
+    "binding": "AI"
+  },
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
+  "python_modules": {
+    "exclude": [
+      "**/*.pyc",
+      "**/__pycache__/**",
+      "**/boto3/**",
+      "**/boto3-*.dist-info/**",
+      "**/botocore/**",
+      "**/botocore-*.dist-info/**",
+      "**/s3transfer/**",
+      "**/s3transfer-*.dist-info/**",
+      "**/jmespath/**",
+      "**/jmespath-*.dist-info/**",
+      "**/urllib3/**",
+      "**/urllib3-*.dist-info/**"
+    ]
+  },
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  }
+}

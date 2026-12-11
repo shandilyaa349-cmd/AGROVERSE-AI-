@@ -5,18 +5,45 @@
   "compatibility_date": "2026-12-09",
   "compatibility_flags": ["python_workers"],
   "vars": {
+    "APP_ENV": "production",
     "FRONTEND_URL": "https://frontend.shandilyaa349.workers.dev",
     "CORS_ORIGINS": "https://frontend.shandilyaa349.workers.dev",
+    "EMAIL_BACKEND": "resend",
+    "STORAGE_BACKEND": "r2",
+    "AI_PROVIDER": "openai_compatible",
+    "AI_ALLOW_DETERMINISTIC_FALLBACK": "false",
     "AGROVERSE_AI_PROVIDER": "openai_compatible",
     "OPENAI_COMPAT_BASE_URL": "https://api.groq.com/openai/v1",
-    "OPENAI_COMPAT_MODEL": "openai/gpt-oss-120b"
+    "OPENAI_COMPAT_MODEL": "openai/gpt-oss-120b",
+    "TURNSTILE_MODE": "live",
+    "TURNSTILE_ENFORCE": "true",
+    "TURNSTILE_FAIL_CLOSED": "true",
+    "MONITOR_SCHEDULER_ENABLED": "false",
+    "SCHEDULER_MAX_JOBS_PER_TICK": "5",
+    "SCHEDULER_MAX_MONITOR_RULES_PER_TICK": "5"
   },
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
       "id": "d31718ee3ad34bc4998d111de6b6b18c"
+    },
+    {
+      "binding": "HYPERDRIVE_ADMIN",
+      "id": "00000000000000000000000000000000"
     }
   ],
+  "r2_buckets": [
+    {
+      "binding": "PRIVATE_STORAGE",
+      "bucket_name": "agroverse-private"
+    }
+  ],
+  "ai": {
+    "binding": "AI"
+  },
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
   "python_modules": {
     "exclude": [
       "**/*.pyc",

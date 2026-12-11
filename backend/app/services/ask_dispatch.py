@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import or_
 
 from app.core.database import SessionLocal, get_admin_session, set_rls_context
+from app.core.state_machine import apply_state_transition
 from app.models import ResearchJob
 from app.models.organization import Membership
 
@@ -43,7 +44,19 @@ def claim_next_job() -> tuple[uuid.UUID, uuid.UUID, uuid.UUID, str, uuid.UUID] |
         )
         for job in jobs:
             if job.cancel_requested or job.execution_attempts >= MAX_ATTEMPTS:
-                job.status = "cancelled" if job.cancel_requested else "failed"
+                apply_state_transition(
+                    db,
+                    job,
+                    "status",
+                    "cancelled" if job.cancel_requested else "failed",
+                    workflow="ask_job",
+                    actor_role="worker",
+                    resource_type="research_job",
+                    resource_id=job.id,
+                    actor_user_id=job.requested_by_user_id,
+                    actor_org_id=job.organization_id,
+                    metadata={"trigger": "claim_recovery", "attempts": job.execution_attempts},
+                )
                 job.error_message = None if job.cancel_requested else "Research stopped after repeated interrupted attempts."
                 job.completed_at = now
                 continue
@@ -52,12 +65,36 @@ def claim_next_job() -> tuple[uuid.UUID, uuid.UUID, uuid.UUID, str, uuid.UUID] |
                 Membership.organization_id == job.organization_id,
             ).first()
             if membership is None:
-                job.status = "failed"
+                apply_state_transition(
+                    db,
+                    job,
+                    "status",
+                    "failed",
+                    workflow="ask_job",
+                    actor_role="worker",
+                    resource_type="research_job",
+                    resource_id=job.id,
+                    actor_user_id=job.requested_by_user_id,
+                    actor_org_id=job.organization_id,
+                    metadata={"trigger": "claim_membership_check"},
+                )
                 job.error_message = "Requesting user no longer belongs to this organization."
                 job.completed_at = now
                 continue
             token = uuid.uuid4()
-            job.status = "running"
+            apply_state_transition(
+                db,
+                job,
+                "status",
+                "running",
+                workflow="ask_job",
+                actor_role="worker",
+                resource_type="research_job",
+                resource_id=job.id,
+                actor_user_id=job.requested_by_user_id,
+                actor_org_id=job.organization_id,
+                metadata={"trigger": "claim"},
+            )
             job.started_at = now
             job.lease_token = token
             job.lease_expires_at = now + LEASE_DURATION
@@ -100,11 +137,35 @@ def run_next_job() -> bool:
                 job.lease_token = None
                 job.lease_expires_at = None
                 if job.execution_attempts >= MAX_ATTEMPTS:
-                    job.status = "failed"
+                    apply_state_transition(
+                        db,
+                        job,
+                        "status",
+                        "failed",
+                        workflow="ask_job",
+                        actor_role="worker",
+                        resource_type="research_job",
+                        resource_id=job.id,
+                        actor_user_id=job.requested_by_user_id,
+                        actor_org_id=job.organization_id,
+                        metadata={"trigger": "background_exception", "attempts": job.execution_attempts},
+                    )
                     job.error_message = "Research failed after repeated attempts."
                     job.completed_at = _now()
                 else:
-                    job.status = "queued"
+                    apply_state_transition(
+                        db,
+                        job,
+                        "status",
+                        "queued",
+                        workflow="ask_job",
+                        actor_role="worker",
+                        resource_type="research_job",
+                        resource_id=job.id,
+                        actor_user_id=job.requested_by_user_id,
+                        actor_org_id=job.organization_id,
+                        metadata={"trigger": "background_retry", "attempts": job.execution_attempts},
+                    )
                     job.next_attempt_at = _now() + timedelta(minutes=2 ** job.execution_attempts)
                 db.commit()
     return True

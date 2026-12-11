@@ -70,6 +70,9 @@ class Settings(BaseSettings):
     OPENAI_COMPAT_BASE_URL: str = ""
     OPENAI_COMPAT_API_KEY: str = ""
     OPENAI_COMPAT_MODEL: str = ""
+    # Development/test may use the deterministic taxonomy helper. Secure
+    # environments must opt in explicitly; provider outages must be visible.
+    AI_ALLOW_DETERMINISTIC_FALLBACK: bool = True
 
     # Section 7 Optional Integrations, Plugins & MCP (disabled by default)
     ASK_OPTIONAL_INTEGRATIONS_ENABLED: bool = False
@@ -80,6 +83,8 @@ class Settings(BaseSettings):
     ASK_FETCH_MAX_URLS: int = 10
     MONITOR_SCHEDULER_ENABLED: bool = True
     MONITOR_SCHEDULER_INTERVAL_SECONDS: int = 60
+    SCHEDULER_MAX_JOBS_PER_TICK: int = 5
+    SCHEDULER_MAX_MONITOR_RULES_PER_TICK: int = 5
     # Optional TinyFish web layer.  It is never used unless both the feature
     # flag and TINYFISH_ENABLED are true and a server-side key is present.
     TINYFISH_ENABLED: bool = False
@@ -131,26 +136,32 @@ class Settings(BaseSettings):
 
 
 def validate_production_configuration(settings: Settings) -> None:
-    """Refuse startup when a public deployment still contains local-only defaults."""
-    if settings.APP_ENV.strip().lower() != "production":
+    """Refuse startup when a secure deployment still contains local-only defaults.
+
+    ``staging`` intentionally uses the same fail-closed checks as production so
+    a staging deployment can exercise the real security boundary before release.
+    Local development and tests keep their explicit offline defaults.
+    """
+    environment = settings.APP_ENV.strip().lower()
+    if environment not in {"staging", "production"}:
         return
 
     errors: list[str] = []
     if settings.DEMO_SEED_PASSWORD.strip():
-        errors.append("DEMO_SEED_PASSWORD must be empty in production")
+        errors.append("DEMO_SEED_PASSWORD must be empty in secure environments")
     if settings.DEBUG:
-        errors.append("DEBUG must be false")
+        errors.append("DEBUG must be false in secure environments")
     if len(settings.JWT_SECRET_KEY) < 32 or settings.JWT_SECRET_KEY.startswith("change-me-local-dev-only"):
-        errors.append("JWT_SECRET_KEY must be a strong production secret")
+        errors.append("JWT_SECRET_KEY must be a strong secure-environment secret")
     vault_key = settings.VAULT_MASTER_KEY.strip()
     if not vault_key:
-        errors.append("VAULT_MASTER_KEY must be configured as a dedicated production secret")
+        errors.append("VAULT_MASTER_KEY must be configured as a dedicated secure-environment secret")
     elif vault_key == settings.JWT_SECRET_KEY:
         errors.append("VAULT_MASTER_KEY must be different from JWT_SECRET_KEY")
 
     frontend = urlparse(settings.FRONTEND_URL)
     if frontend.scheme != "https" or not frontend.netloc:
-        errors.append("FRONTEND_URL must be an HTTPS public origin")
+        errors.append("FRONTEND_URL must be an HTTPS public origin in secure environments")
     origins = settings.cors_origin_list
     if not origins or "*" in origins:
         errors.append("CORS_ORIGINS must list explicit HTTPS frontend origins")
@@ -160,11 +171,11 @@ def validate_production_configuration(settings: Settings) -> None:
     for name, database_url in (("DATABASE_URL", settings.DATABASE_URL), ("DATABASE_ADMIN_URL", settings.DATABASE_ADMIN_URL)):
         hostname = (urlparse(database_url).hostname or "").lower()
         if hostname in {"", "localhost", "127.0.0.1", "::1"}:
-            errors.append(f"{name} must point to managed/private production PostgreSQL")
+            errors.append(f"{name} must point to managed/private secure-environment PostgreSQL")
 
     storage_backend = settings.STORAGE_BACKEND.strip().lower()
     if storage_backend not in {"s3", "r2", "minio"}:
-        errors.append("STORAGE_BACKEND must be s3, r2, or minio in production")
+        errors.append("STORAGE_BACKEND must be s3, r2, or minio in secure environments")
     if not settings.S3_BUCKET_NAME.strip() or not settings.S3_ACCESS_KEY_ID.strip() or not settings.S3_SECRET_ACCESS_KEY.strip():
         errors.append("S3_BUCKET_NAME, S3_ACCESS_KEY_ID, and S3_SECRET_ACCESS_KEY are required")
     try:
@@ -187,6 +198,20 @@ def validate_production_configuration(settings: Settings) -> None:
         errors.append("TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY are required")
     if not settings.TURNSTILE_ENFORCE:
         errors.append("TURNSTILE_ENFORCE must be true")
+
+    if settings.AI_ALLOW_DETERMINISTIC_FALLBACK:
+        errors.append("AI_ALLOW_DETERMINISTIC_FALLBACK must be false in secure environments")
+    provider = settings.AI_PROVIDER.strip().lower()
+    if provider in {"fallback", "deterministic"}:
+        errors.append("AI_PROVIDER must select a live provider in secure environments")
+    if provider in {"auto", "openai_compatible"} and (
+        not settings.OPENAI_COMPAT_BASE_URL.strip()
+        or not settings.OPENAI_COMPAT_API_KEY.strip()
+        or not settings.OPENAI_COMPAT_MODEL.strip()
+    ):
+        errors.append("OPENAI_COMPAT_BASE_URL, OPENAI_COMPAT_API_KEY, and OPENAI_COMPAT_MODEL are required for the configured AI provider")
+    if provider == "ollama" and not settings.OLLAMA_BASE_URL.strip():
+        errors.append("OLLAMA_BASE_URL is required when AI_PROVIDER=ollama")
 
     if errors:
         raise RuntimeError("Production configuration is incomplete: " + "; ".join(errors))

@@ -5,7 +5,7 @@ import os
 from workers import WorkerEntrypoint, asgi
 from workers import env as worker_env
 
-from app.core.worker_bindings import load_database_bindings
+from app.core.worker_bindings import load_database_bindings, validate_worker_bindings
 
 os.environ.setdefault("MONITOR_SCHEDULER_ENABLED", "false")
 os.environ.setdefault("AGROVERSE_SKIP_DEMO_SEED", "true")
@@ -24,8 +24,12 @@ _SCALAR_BINDINGS = (
     "ASK_OPTIONAL_INTEGRATIONS_ENABLED", "TINYFISH_ENABLED", "TINYFISH_MODE",
     "TINYFISH_API_KEY", "TINYFISH_TIMEOUT_SECONDS", "TINYFISH_RESEARCH_URL",
     "TINYFISH_SEARCH_URL", "TINYFISH_FETCH_URL", "TINYFISH_BROWSER_URL",
-    "AGROVERSE_AI_PROVIDER", "OPENAI_COMPAT_BASE_URL",
-    "OPENAI_COMPAT_MODEL", "OPENAI_COMPAT_API_KEY",
+    "AI_PROVIDER", "AGROVERSE_AI_PROVIDER", "OPENAI_COMPAT_BASE_URL",
+    "OPENAI_COMPAT_MODEL", "OPENAI_COMPAT_API_KEY", "AI_ALLOW_DETERMINISTIC_FALLBACK",
+    "TURNSTILE_MODE", "TURNSTILE_FAIL_CLOSED", "S3_PRESIGNED_URL_TTL_SECONDS",
+    "MAX_UPLOAD_BYTES", "MONITOR_SCHEDULER_ENABLED", "SCHEDULER_MAX_JOBS_PER_TICK",
+    "SCHEDULER_MAX_MONITOR_RULES_PER_TICK", "ASK_MCP_CLIENT_ENABLED", "ASK_MCP_SERVER_ENABLED",
+    "OLLAMA_BASE_URL", "OLLAMA_MODEL", "SEARXNG_BASE_URL",
 )
 
 
@@ -55,6 +59,7 @@ def _load_runtime_settings(env) -> None:
 class Default(WorkerEntrypoint):
     def _configure(self):
         global _runtime_configured
+        validate_worker_bindings(self.env)
         _load_runtime_settings(self.env)
         if not _runtime_configured:
             from app.core.config import get_settings
@@ -68,3 +73,27 @@ class Default(WorkerEntrypoint):
         self._configure()
 
         return await asgi.fetch(app, request, self.env, self.ctx)
+
+    async def scheduled(self, controller=None, env=None, ctx=None):
+        """Run durable ASK jobs and monitor maintenance from a Cloudflare Cron trigger.
+
+        Jobs are claimed with a PostgreSQL lease, retried with bounded backoff,
+        and marked failed after the existing maximum-attempt policy. This keeps
+        long work out of the originating HTTP request and allows another tick to
+        recover an interrupted lease.
+        """
+        self._configure()
+        from app.core.config import get_settings
+        from app.services.scheduler_tick import run_scheduler_tick
+
+        settings = get_settings()
+        result = run_scheduler_tick(
+            max_jobs=max(1, int(settings.SCHEDULER_MAX_JOBS_PER_TICK)),
+            max_monitor_rules=max(1, int(settings.SCHEDULER_MAX_MONITOR_RULES_PER_TICK)),
+        )
+        import logging
+
+        logging.getLogger("agroverse.worker").info(
+            "Cloudflare scheduler tick completed",
+            extra={"jobs_processed": result["jobs_processed"], "monitor_rules_processed": result["monitor_rules_processed"]},
+        )

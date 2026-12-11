@@ -17,6 +17,15 @@ DEFAULT_EXCLUDE_DIRS = frozenset(
         ".pytest_cache",
         ".mypy_cache",
         ".local-pgdata",
+        ".venv-workers",
+        ".venv-workers-local",
+        ".worker-build",
+        ".worker-build2",
+        ".worker-build3",
+        ".wrangler",
+        "python_modules",
+        "python_modules_slim",
+        ".cloudflare",
     }
 )
 

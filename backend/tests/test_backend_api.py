@@ -146,7 +146,7 @@ def test_catalog_search_non_ag_enforcement_and_safe_csv(client: TestClient) -> N
 
     # Approve supplier company so products are publicly visible
     comps = client.get(
-        "/api/v1/companies",
+        "/api/v1/companies?page_size=100",
         headers=sup_headers,
     ).json()["items"]
     own_comp = next(c for c in comps if c["organization_id"] == sup["org"]["id"])

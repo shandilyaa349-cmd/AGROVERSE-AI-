@@ -1,7 +1,11 @@
 function resolveApiBaseUrl(): string {
-  const raw = (
-    process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8001/api/v1"
-  ).replace(/\/$/, "");
+  const configured = process.env.NEXT_PUBLIC_API_URL?.trim();
+  if (!configured && process.env.NODE_ENV === "production") {
+    throw new Error(
+      "NEXT_PUBLIC_API_URL must be configured for production builds; refusing to call localhost."
+    );
+  }
+  const raw = (configured || "http://127.0.0.1:8001/api/v1").replace(/\/$/, "");
   return raw.endsWith("/api/v1") ? raw : `${raw}/api/v1`;
 }
 

@@ -19,6 +19,7 @@ from app.core.categories import (
 )
 from app.core.database import set_rls_context
 from app.core.security import AuthContext, get_current_auth, get_rls_db, require_roles
+from app.core.state_machine import TransitionViolation, apply_state_transition
 from app.models import RFQ, Company, OrgQuota, Product, Quote
 from app.schemas.common import PaginatedResponse
 from app.schemas.trade import QuoteCreate, QuoteOut, QuoteStatusPatch, RFQCreate, RFQOut, RFQUpdate
@@ -340,8 +341,24 @@ def submit_quote(
 
     if rfq.status == "open":
         # Transition RFQ from open -> quoted after supplier quote is persisted under supplier RLS
+        try:
+            apply_state_transition(
+                db,
+                rfq,
+                "status",
+                "quoted",
+                workflow="rfq",
+                actor_role=auth.role,
+                resource_type="rfq",
+                resource_id=rfq.id,
+                actor_user_id=auth.user_id,
+                actor_org_id=auth.org_id,
+                request=request,
+                metadata={"trigger": "quote_submitted"},
+            )
+        except TransitionViolation as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
         set_rls_context(db, bypass=True)
-        rfq.status = "quoted"
         db.flush()
         set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
 
@@ -391,11 +408,43 @@ def update_quote_status(
         if rfq.buyer_org_id != auth.org_id and auth.role != "admin":
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only RFQ buyer owner can review/accept/reject quote.")
 
-    quote.status = payload.status
+    try:
+        apply_state_transition(
+            db,
+            quote,
+            "status",
+            payload.status,
+            workflow="quote",
+            actor_role=auth.role,
+            resource_type="quote",
+            resource_id=quote.id,
+            actor_user_id=auth.user_id,
+            actor_org_id=auth.org_id,
+            request=request,
+            metadata={"rfq_id": str(rfq.id)},
+        )
+    except TransitionViolation as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     if payload.notes is not None:
         quote.notes = payload.notes
     if payload.status == "accepted":
-        rfq.status = "awarded"
+        try:
+            apply_state_transition(
+                db,
+                rfq,
+                "status",
+                "awarded",
+                workflow="rfq",
+                actor_role=auth.role,
+                resource_type="rfq",
+                resource_id=rfq.id,
+                actor_user_id=auth.user_id,
+                actor_org_id=auth.org_id,
+                request=request,
+                metadata={"trigger": "quote_accepted", "quote_id": str(quote.id)},
+            )
+        except TransitionViolation as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
         notify_organization(
             db,
             organization_id=quote.supplier_org_id,

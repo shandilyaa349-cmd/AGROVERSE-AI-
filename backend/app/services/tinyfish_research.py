@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 
 from sqlalchemy.orm import Session
 
+from app.core.state_machine import apply_state_transition
 from app.models import AgentEvent, AskConversation, AskMessage, ResearchJob, ResearchTask
 from app.trade_ai.ask.tinyfish_client import TinyFishClient, TinyFishProviderError
 
@@ -50,6 +51,22 @@ def _task(db: Session, job: ResearchJob) -> ResearchTask | None:
     )
 
 
+def _transition_job(db: Session, job: ResearchJob, target: str, *, trigger: str) -> None:
+    apply_state_transition(
+        db,
+        job,
+        "status",
+        target,
+        workflow="ask_job",
+        actor_role="worker",
+        resource_type="research_job",
+        resource_id=job.id,
+        actor_user_id=getattr(job, "requested_by_user_id", None),
+        actor_org_id=job.organization_id,
+        metadata={"trigger": trigger, "provider": "tinyfish_research"},
+    )
+
+
 def start_tinyfish_research_job(
     db: Session,
     *,
@@ -80,7 +97,7 @@ def start_tinyfish_research_job(
         requested_mode = "deep"
 
     now = _now()
-    job.status = "running"
+    _transition_job(db, job, "running", trigger="tinyfish_start")
     job.provider_used = "tinyfish_research"
     job.started_at = job.started_at or now
     params["tinyfish_research"] = {
@@ -126,7 +143,7 @@ def start_tinyfish_research_job(
             "retry_requires_operator": True,
         }
         job.query_params = params
-        job.status = "failed"
+        _transition_job(db, job, "failed", trigger="tinyfish_start_error")
         job.error_message = "TinyFish Research could not confirm a run ID; automatic retry was prevented."
         job.completed_at = now
         task.status = "failed"
@@ -188,7 +205,7 @@ def poll_tinyfish_research_job(db: Session, *, job: ResearchJob) -> bool:
         params["tinyfish_research"] = state
         job.query_params = params
         if exc.status_code in {403, 404} or state["poll_errors"] >= 8:
-            job.status = "failed"
+            _transition_job(db, job, "failed", trigger="tinyfish_poll_error")
             job.error_message = "TinyFish Research status could not be retrieved. Check provider access and run history."
             job.completed_at = now
             task = _task(db, job)
@@ -209,7 +226,7 @@ def poll_tinyfish_research_job(db: Session, *, job: ResearchJob) -> bool:
     params["tinyfish_research"] = state
     job.query_params = params
     job.provider_used = "tinyfish_research"
-    job.status = "running"
+    _transition_job(db, job, "running", trigger="tinyfish_poll")
 
     deep_result = data.get("deep_result") if isinstance(data.get("deep_result"), dict) else {}
     quick_result = data.get("quick_result") if isinstance(data.get("quick_result"), dict) else {}
@@ -250,16 +267,21 @@ def poll_tinyfish_research_job(db: Session, *, job: ResearchJob) -> bool:
         task = _task(db, job)
         if status_value == "COMPLETED" and report:
             termination = str(deep_result.get("termination_reason") or "")
-            job.status = "partial" if termination == "synthesis_failed" else "completed"
+            _transition_job(
+                db,
+                job,
+                "partial" if termination == "synthesis_failed" else "completed",
+                trigger="tinyfish_completed",
+            )
             if task:
                 task.status = "completed"
                 task.output_json = {"status": status_value, "citation_count": len(citations)}
         elif status_value == "CANCELLED":
-            job.status = "cancelled"
+            _transition_job(db, job, "cancelled", trigger="tinyfish_cancelled")
             if task:
                 task.status = "cancelled"
         else:
-            job.status = "failed"
+            _transition_job(db, job, "failed", trigger="tinyfish_failed")
             provider_error = data.get("error")
             job.error_message = (
                 str(provider_error.get("message") or provider_error.get("code") or "TinyFish research failed.")[:300]

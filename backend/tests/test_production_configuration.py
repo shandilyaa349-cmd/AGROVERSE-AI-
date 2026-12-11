@@ -26,6 +26,11 @@ def _valid_production_settings() -> Settings:
         TURNSTILE_SITE_KEY="0x4AAAAAAA",
         TURNSTILE_SECRET_KEY="0x4BBBBBBB",
         TURNSTILE_ENFORCE=True,
+        AI_PROVIDER="openai_compatible",
+        AI_ALLOW_DETERMINISTIC_FALLBACK=False,
+        OPENAI_COMPAT_BASE_URL="https://api.agroverse.example/v1",
+        OPENAI_COMPAT_API_KEY="provider-secret",
+        OPENAI_COMPAT_MODEL="agroverse-model",
         DEMO_SEED_PASSWORD="",
     )
 
