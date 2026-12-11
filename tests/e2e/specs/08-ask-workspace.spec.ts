@@ -71,7 +71,19 @@ test.describe('V2.5 ASK Workspace (/ask) & Local-First Execution', () => {
     expect(msgRes.status(), await msgRes.text()).toBe(201);
     const msgBody = await msgRes.json();
     const jobId = msgBody.job.id;
-    expect(['completed', 'partial']).toContain(msgBody.job.status);
+    expect(['queued', 'running', 'completed', 'partial']).toContain(msgBody.job.status);
+
+    // Production dispatch is asynchronous. CI runs the same worker process, so
+    // wait for the committed job to reach a terminal state before reading its
+    // event stream and structured result.
+    let jobStatus = msgBody.job.status as string;
+    for (let attempt = 0; attempt < 60 && ['queued', 'running'].includes(jobStatus); attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const jobRes = await request.get(`${BACKEND_URL}/api/ask/jobs/${jobId}`, { headers });
+      expect(jobRes.status(), await jobRes.text()).toBe(200);
+      jobStatus = (await jobRes.json()).status;
+    }
+    expect(['completed', 'partial']).toContain(jobStatus);
 
     // 3. SSE stream & Last-Event-ID reconnect
     const sseAll = await request.get(`${BACKEND_URL}/api/ask/jobs/${jobId}/events`, { headers });

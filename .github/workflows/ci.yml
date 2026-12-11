@@ -242,9 +242,11 @@ jobs:
           set -euo pipefail
           (cd backend && uvicorn app.main:app --host 127.0.0.1 --port 8000) &
           BACK_PID=$!
+          (cd backend && python -m app.ask_worker) &
+          WORKER_PID=$!
           (cd frontend && npm run start -- -p 3000 -H 127.0.0.1) &
           FRONT_PID=$!
-          trap "kill $BACK_PID $FRONT_PID 2>/dev/null || true" EXIT
+          trap "kill $BACK_PID $WORKER_PID $FRONT_PID 2>/dev/null || true" EXIT
           for i in $(seq 1 30); do
             if curl -sf http://127.0.0.1:8000/health >/dev/null && curl -sf http://127.0.0.1:3000 >/dev/null; then
               break
