@@ -37,7 +37,10 @@ def _make_engine(url: str, *, hyperdrive: bool | None = None):
         if unsupported_options:
             url = parsed_url.difference_update_query(unsupported_options)
     connect_args = {}
-    if parsed_url.drivername == "postgresql+pg8000" and not hyperdrive:
+    runtime_env = (os.environ.get("APP_ENV") or "development").strip().lower()
+    local_loopback = (parsed_url.host or "").lower() in {"localhost", "127.0.0.1", "::1"}
+    local_plaintext = runtime_env in {"development", "test"} and local_loopback
+    if parsed_url.drivername == "postgresql+pg8000" and not hyperdrive and not local_plaintext:
         # Direct PostgreSQL connections must verify both the certificate chain
         # and hostname. If the runtime has no trusted CA roots, fail closed and
         # use Hyperdrive or configure a trusted CA bundle; never downgrade TLS.
@@ -45,6 +48,11 @@ def _make_engine(url: str, *, hyperdrive: bool | None = None):
         tls.verify_mode = ssl.CERT_REQUIRED
         tls.check_hostname = True
         connect_args["ssl_context"] = tls
+    elif parsed_url.drivername == "postgresql+pg8000" and local_plaintext:
+        # The documented local PostgreSQL cluster is intentionally initialized
+        # without SSL. Keep this exception limited to loopback development/test
+        # connections; staging and production still require verified TLS.
+        connect_args["ssl_context"] = False
     engine_options = {
         "connect_args": connect_args,
         "future": True,

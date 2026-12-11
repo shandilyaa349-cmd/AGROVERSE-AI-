@@ -54,6 +54,17 @@ from app.models.organization import (
     RefreshToken,
     User,
 )
+from app.models.outreach import (
+    OutreachActivity,
+    OutreachApproval,
+    OutreachAuditEvent,
+    OutreachCampaign,
+    OutreachCampaignStep,
+    OutreachEvidence,
+    OutreachMessageDraft,
+    OutreachProspect,
+    OutreachReply,
+)
 from app.models.trade import (
     RFQ,
     InquiryThread,
@@ -103,6 +114,15 @@ __all__ = [
     "OrgQuota",
     "Organization",
     "OutreachDraft",
+    "OutreachActivity",
+    "OutreachApproval",
+    "OutreachAuditEvent",
+    "OutreachCampaign",
+    "OutreachCampaignStep",
+    "OutreachEvidence",
+    "OutreachMessageDraft",
+    "OutreachProspect",
+    "OutreachReply",
     "PasswordResetToken",
     "Product",
     "ProviderConfigMetadata",

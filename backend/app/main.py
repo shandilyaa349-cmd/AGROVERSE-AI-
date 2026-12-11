@@ -23,6 +23,7 @@ from app.api.v1 import (
     leads,
     messaging,
     orders,
+    outreach,
     platform,
     rfqs,
     verification,
@@ -30,7 +31,9 @@ from app.api.v1 import (
 from app.core.config import get_settings, validate_production_configuration
 from app.core.database import SessionLocal, get_admin_session, set_rls_context
 from app.core.security import AuthContext, get_current_auth
+from app.crm_campaigns.router import router as crm_campaigns_router
 from app.models import Company, OrgQuota, Product
+from app.outreach_crm.research_router import router as outreach_research_router
 from app.services.email import get_email_adapter
 from app.services.seed import seed_demo_data
 
@@ -277,6 +280,7 @@ def create_app() -> FastAPI:
     app.include_router(rfqs.router, prefix=prefix)
     app.include_router(messaging.router, prefix=prefix)
     app.include_router(orders.router, prefix=prefix)
+    app.include_router(outreach.router, prefix=prefix)
     app.include_router(verification.router, prefix=prefix)
     app.include_router(leads.router, prefix=prefix)
     app.include_router(admin.router, prefix=prefix)
@@ -285,6 +289,8 @@ def create_app() -> FastAPI:
     if security_router is not None:
         app.include_router(security_router, prefix=f"{prefix}/security")
     app.include_router(ask_router)
+    app.include_router(crm_campaigns_router, prefix=prefix)
+    app.include_router(outreach_research_router, prefix=prefix)
 
     # Mount @trade-ai extension router
     app.include_router(_build_trade_ai_router(app))

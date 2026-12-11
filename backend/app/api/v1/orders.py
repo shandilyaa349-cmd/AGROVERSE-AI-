@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import set_rls_context
 from app.core.security import AuthContext, get_current_auth, get_rls_db
+from app.core.state_machine import TransitionViolation, apply_state_transition
 from app.core.trade_execution import TRADE_EXECUTION_INTEGRATIONS
 from app.models import RFQ, OrderRecord, Quote, ShipmentDocumentStatus
 from app.schemas.trade import (
@@ -181,7 +182,22 @@ def update_order_status(
     order = _get_party_order(db, order_id, auth)
     if auth.role == "moderator":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Moderators have read-only order access.")
-    order.status = payload.status
+    try:
+        apply_state_transition(
+            db,
+            order,
+            "status",
+            payload.status,
+            workflow="order",
+            actor_role=auth.role,
+            resource_type="order_record",
+            resource_id=order.id,
+            actor_user_id=auth.user_id,
+            actor_org_id=auth.org_id,
+            request=request,
+        )
+    except TransitionViolation as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     record_audit_log(
         db,
         action="order.status_updated",
@@ -214,12 +230,30 @@ def add_shipment_or_document_status(
         order_id=order.id,
         record_type=payload.record_type,
         doc_or_milestone_name=payload.doc_or_milestone_name.strip(),
-        status=payload.status,
+        status="pending",
         reference_note=payload.reference_note,
         file_id=payload.file_id,
         updated_by_user_id=auth.user_id,
     )
     db.add(item)
+    db.flush()
+    try:
+        apply_state_transition(
+            db,
+            item,
+            "status",
+            payload.status,
+            workflow="shipment_document",
+            actor_role=auth.role,
+            resource_type="shipment_document_status",
+            resource_id=item.id,
+            actor_user_id=auth.user_id,
+            actor_org_id=auth.org_id,
+            request=request,
+            metadata={"order_id": str(order.id), "milestone": payload.doc_or_milestone_name},
+        )
+    except TransitionViolation as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     record_audit_log(
         db,
         action="order.shipment_milestone_added",

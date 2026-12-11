@@ -12,6 +12,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal, set_rls_context
+from app.core.state_machine import apply_state_transition
 from app.models import DatasetDefinition, DatasetRow, MonitorRule, MonitorRun, ResearchJob
 from app.security.ask_guards import SSRFBlockedError, validate_public_url
 from app.services.notifications import notify_organization
@@ -90,6 +91,20 @@ def _execute_research_monitor_rule(db: Session, rule: MonitorRule, *, role: str)
 
     now = datetime.now(timezone.utc)
     dataset = _monitor_dataset(db, rule)
+    if dataset.status != "running":
+        apply_state_transition(
+            db,
+            dataset,
+            "status",
+            "running",
+            workflow="dataset",
+            actor_role=role,
+            resource_type="dataset",
+            resource_id=dataset.id,
+            actor_user_id=rule.user_id,
+            actor_org_id=rule.organization_id,
+            metadata={"trigger": "monitor_refresh"},
+        )
     goal = rule.target_value.strip()
     if rule.condition_prompt.strip():
         goal = f"{goal}. Prioritize this monitoring requirement: {rule.condition_prompt.strip()}"

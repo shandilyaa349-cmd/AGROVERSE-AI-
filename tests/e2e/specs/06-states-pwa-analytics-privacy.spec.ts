@@ -77,7 +77,7 @@ test.describe('Empty/Error/Loading States, PWA Manifest/SW, Analytics & Privacy 
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
 
-    await page.goto(`${FRONTEND_URL}/auth/login`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${FRONTEND_URL}/auth/login`, { waitUntil: 'networkidle' });
     await page.fill('input[type="email"]', 'buyer.demo@agroverse.example');
     await page.fill('input[type="password"]', DEMO_PASSWORD);
     await page.click('button[type="submit"]');

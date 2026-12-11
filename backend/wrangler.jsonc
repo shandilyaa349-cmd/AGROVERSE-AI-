@@ -5,6 +5,7 @@
   "compatibility_date": "2026-12-09",
   "compatibility_flags": ["python_workers"],
   "vars": {
+    "APP_ENV": "production",
     "FRONTEND_URL": "https://frontend.shandilyaa349.workers.dev",
     "CORS_ORIGINS": "https://frontend.shandilyaa349.workers.dev",
     "AGROVERSE_AI_PROVIDER": "openai_compatible",

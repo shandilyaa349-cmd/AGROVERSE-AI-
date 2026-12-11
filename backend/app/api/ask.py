@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.database import set_rls_context
 from app.core.security import AuthContext, get_current_auth, get_rls_db
+from app.core.state_machine import TransitionViolation, apply_state_transition
 from app.models import (
     AgentEvent,
     ApprovalEvent,
@@ -588,7 +589,22 @@ def cancel_ask_job(
                     status_code=status.HTTP_502_BAD_GATEWAY,
                     detail="TinyFish could not confirm cancellation; the job remains active.",
                 ) from exc
-        job.status = "cancelled"
+        try:
+            apply_state_transition(
+                db,
+                job,
+                "status",
+                "cancelled",
+                workflow="ask_job",
+                actor_role=auth.role,
+                resource_type="research_job",
+                resource_id=job.id,
+                actor_user_id=auth.user_id,
+                actor_org_id=auth.org_id,
+                metadata={"trigger": "user_cancel"},
+            )
+        except TransitionViolation as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
         job.completed_at = datetime.now(timezone.utc)
         task = (
             db.query(ResearchTask)
@@ -625,7 +641,22 @@ def retry_ask_job(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only failed or cancelled jobs can be retried.")
     _check_ask_quota(db, auth.org_id)
     job.cancel_requested = False
-    job.status = "queued"
+    try:
+        apply_state_transition(
+            db,
+            job,
+            "status",
+            "queued",
+            workflow="ask_job",
+            actor_role=auth.role,
+            resource_type="research_job",
+            resource_id=job.id,
+            actor_user_id=auth.user_id,
+            actor_org_id=auth.org_id,
+            metadata={"trigger": "user_retry"},
+        )
+    except TransitionViolation as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     job.error_message = None
     job.completed_at = None
     job.result_summary = None
@@ -1106,10 +1137,26 @@ def create_dataset(
         schema_json=payload.schema_json,
         filters_json=payload.filters_json,
         target_count=payload.target_count,
-        status="running",
+        status="draft",
     )
     db.add(ds)
     db.flush()
+    try:
+        apply_state_transition(
+            db,
+            ds,
+            "status",
+            "running",
+            workflow="dataset",
+            actor_role=auth.role,
+            resource_type="dataset",
+            resource_id=ds.id,
+            actor_user_id=auth.user_id,
+            actor_org_id=auth.org_id,
+            metadata={"trigger": "dataset_create"},
+        )
+    except TransitionViolation as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     rows = populate_dataset_rows(db, dataset=ds, org_id=auth.org_id)
     return DatasetOut(
         id=ds.id,
