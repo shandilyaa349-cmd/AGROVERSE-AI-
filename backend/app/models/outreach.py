@@ -347,5 +347,6 @@ __all__ = [
     "OutreachMessageDraft",
     "OutreachReply",
     "OutreachActivity",
-    "ApprovalEvent",
+    "OutreachApproval",
+    "OutreachAuditEvent",
 ]

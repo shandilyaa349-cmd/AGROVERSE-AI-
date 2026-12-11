@@ -16,6 +16,7 @@ from app.models import (
     OutreachProspect,
     OutreachReply,
 )
+from app.models import outreach as outreach_models
 
 OUTREACH_TABLES = {
     "outreach_prospects",
@@ -56,6 +57,11 @@ def test_outreach_models_include_campaign_step_and_approval_audit_state() -> Non
     assert "action" in OutreachAuditEvent.__table__.c
     assert "ck_outreach_approval_state" in {c.name for c in OutreachApproval.__table__.constraints}
     assert "ck_outreach_audit_resource_type" in {c.name for c in OutreachAuditEvent.__table__.constraints}
+
+
+def test_outreach_model_exports_reference_defined_models() -> None:
+    assert "ApprovalEvent" not in outreach_models.__all__
+    assert all(hasattr(outreach_models, name) for name in outreach_models.__all__)
 
 
 def test_outreach_migration_has_one_head_and_primary_keys_for_new_tables() -> None:
