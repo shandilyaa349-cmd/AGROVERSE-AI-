@@ -111,6 +111,8 @@ def test_discovery_persists_remote_schemas_disabled_until_granted(monkeypatch):
 
     assert result["tools"][0]["tool_name"] == "prospect_search"
     assert result["tools"][0]["is_enabled"] is False
+    assert result["tools"][0]["disabled_by_policy"] is False
+    assert result["tools"][0]["execution_policy"] == "blocked"
     stored = next(row for row in db.added if isinstance(row, IntegrationToolRegistry))
     assert stored.is_enabled is False
     assert stored.input_schema_json == tools[0]["input_schema"]
@@ -123,7 +125,11 @@ def test_discovery_persists_remote_schemas_disabled_until_granted(monkeypatch):
 def test_grant_requires_explicit_admin_confirmation_and_records_approval(monkeypatch):
     instance, catalog, auth = _context()
     namespace = f"mcp.{api._mcp_instance_slug(catalog, instance)}.prospect_search"
-    tool = SimpleNamespace(namespaced_tool_name=namespace, is_enabled=False)
+    tool = SimpleNamespace(
+        namespaced_tool_name=namespace,
+        is_enabled=False,
+        input_schema_json={"type": "object", "properties": {"query": {"type": "string"}}},
+    )
     grant = SimpleNamespace(allowed_tools_json=[])
     db = FakeDb(
         rows={IntegrationToolRegistry: [tool]},
@@ -603,7 +609,7 @@ def test_outbound_action_arguments_are_blocked_even_with_safe_policy(monkeypatch
 
 
 def test_mcp_operation_requires_exact_tool_and_value_allowlist(monkeypatch):
-    schema = {"type": "object", "properties": {"action": {"type": "string"}}}
+    schema = {"type": "object", "properties": {"action": {"type": "string"}, "query": {"type": "string"}}}
     assert api._mcp_contract_has_unreviewed_controls("prospect_search", schema)
     assert api._mcp_arguments_have_unreviewed_operation("prospect_search", {"action": "search"})
 
@@ -629,3 +635,45 @@ def test_remote_mcp_catalog_without_allowlist_fails_closed(monkeypatch):
     with pytest.raises(HTTPException) as exc_info:
         api._mcp_context(db, instance, auth.org_id)
     assert exc_info.value.status_code == 422
+
+
+@pytest.mark.parametrize("operation", ["enable", "disable", "rollback", "uninstall"])
+def test_mcp_lifecycle_requires_admin(monkeypatch, operation):
+    instance, catalog, auth = _context()
+    auth.role = "member"
+    db = FakeDb(objects={IntegrationCatalog: catalog})
+    monkeypatch.setattr(api, "set_rls_context", lambda *a, **kw: None)
+    monkeypatch.setattr(api, "_get_org_instance", lambda *a: instance)
+    monkeypatch.setattr(api, "integrations_feature_enabled", lambda: True)
+    with pytest.raises(HTTPException) as error:
+        getattr(api, operation + "_integration")(instance.id, auth, db)
+    assert error.value.status_code == 403
+    assert db.commits == 0 and not db.added
+
+
+@pytest.mark.parametrize("name,policy", [("unreviewed", "read_only"), ("prospect_search", "crm_write")])
+def test_remote_discovery_cannot_expand_local_policy(monkeypatch, name, policy):
+    instance, catalog, auth = _context()
+    prefix = f"mcp.{api._mcp_instance_slug(catalog, instance)}."
+    row = SimpleNamespace(namespaced_tool_name=prefix + name, input_schema_json={"type": "object"})
+    db = FakeDb(rows={IntegrationToolRegistry: [row]}, objects={IntegrationCatalog: catalog})
+    monkeypatch.setattr(api, "set_rls_context", lambda *a, **kw: None)
+    monkeypatch.setattr(api, "_get_org_instance", lambda *a: instance)
+    monkeypatch.setattr(api, "_active_mcp_grant", lambda *a: SimpleNamespace())
+    monkeypatch.setattr(api, "integrations_feature_enabled", lambda: True)
+    monkeypatch.setattr(api, "mcp_client_enabled", lambda: True)
+    with pytest.raises(HTTPException) as error:
+        api.grant_mcp_tools(
+            instance.id,
+            api.MCPToolGrantBody(tool_names=[name], tool_policies={name: policy}, approval_confirmed=True),
+            auth,
+            db,
+        )
+    assert error.value.status_code == 403 and db.commits == 0
+
+
+def test_search_requires_compatible_schema():
+    assert api._mcp_contract_has_unreviewed_controls("prospect_search", {"type": "object"})
+    assert api._mcp_contract_has_unreviewed_controls(
+        "prospect_search", {"properties": {"query": {"type": "string"}}, "required": ["query", "workspace"]}
+    )

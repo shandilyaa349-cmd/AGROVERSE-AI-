@@ -14,6 +14,9 @@ from jsonschema import Draft202012Validator, SchemaError, ValidationError
 from app.security.ask_guards import PluginSecurityError
 from app.trade_ai.ask.mcp_client import ASKMCPClient
 
+# Only the locally tested search contract is eligible for tenant approval.
+REVIEWED_TOOLS = {"prospect_search": "read_only"}
+
 
 def _validate_schema(schema: Any, *, label: str) -> dict[str, Any]:
     if not isinstance(schema, dict) or schema.get("type") != "object":
@@ -85,10 +88,12 @@ class SellbirdMCPAdapter:
         approval_confirmed: bool = False,
     ) -> dict[str, Any]:
         tool = self._tools.get(tool_name)
-        if tool is None or tool_name not in self.allowed_tools:
+        if tool is None or tool_name not in self.allowed_tools or tool_name not in REVIEWED_TOOLS:
             raise PluginSecurityError("sellbird_tool_not_allowed", "Sellbird tool has not been discovered and allowlisted")
         if not isinstance(arguments, dict):
             raise PluginSecurityError("sellbird_invalid_arguments", "Sellbird tool arguments must be an object")
+        if set(arguments) != {"query"} or not isinstance(arguments.get("query"), str) or not arguments["query"].strip():
+            raise PluginSecurityError("sellbird_invalid_arguments", "Expected only a nonempty search query")
         schema = tool["input_schema"]
         try:
             Draft202012Validator(schema).validate(arguments)

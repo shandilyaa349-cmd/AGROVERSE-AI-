@@ -39,7 +39,7 @@ from app.security.ask_guards import (
     validate_stdio_command,
 )
 from app.services.audit import record_audit_log
-from app.services.sellbird_mcp import SellbirdMCPAdapter
+from app.services.sellbird_mcp import REVIEWED_TOOLS, SellbirdMCPAdapter
 from app.services.vault import decrypt_vault_secret_value, store_vault_secret
 from app.trade_ai.ask.integrations import BUILTIN_INTEGRATION_CATALOG, integrations_feature_enabled
 from app.trade_ai.ask.mcp_client import mcp_client_enabled
@@ -120,6 +120,12 @@ def _mcp_schema_control_paths(schema: Any, prefix: str = "") -> list[tuple[str, 
 
 def _mcp_contract_has_unreviewed_controls(tool_name: str, schema: Any) -> bool:
     """Reject action controls without an exact, locally reviewed tool allowlist."""
+    if tool_name == "prospect_search":
+        fields = schema.get("properties", {}) if isinstance(schema, dict) else {}
+        if not isinstance(fields, dict) or not isinstance(fields.get("query"), dict):
+            return True
+        if fields["query"].get("type") != "string" or set(schema.get("required", [])) - {"query"}:
+            return True
     reviewed = _MCP_REVIEWED_OPERATIONS.get(tool_name, {})
     for path, key in _mcp_schema_control_paths(schema):
         allowed = reviewed.get(path) or reviewed.get(key)
@@ -649,6 +655,13 @@ def test_integration_connection(
     return {"status": status_res, "message": msg, "latency_ms": latency_ms}
 
 
+def _lifecycle_catalog(db: Session, inst: IntegrationInstance, auth: AuthContext) -> IntegrationCatalog:
+    cat = db.get(IntegrationCatalog, inst.catalog_id)
+    if not cat or (cat.integration_type == "mcp_remote" and auth.role not in {"admin", "moderator"}):
+        raise HTTPException(status_code=403, detail="Administrator review required for MCP changes")
+    return cat
+
+
 @router.post("/{instance_id}/enable")
 def enable_integration(
     instance_id: uuid.UUID,
@@ -657,7 +670,7 @@ def enable_integration(
 ) -> dict:
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     inst = _get_org_instance(db, instance_id, auth.org_id)
-    cat = db.get(IntegrationCatalog, inst.catalog_id)
+    cat = _lifecycle_catalog(db, inst, auth)
 
     is_external = bool(cat and cat.integration_type in {"cloud_model", "mcp_remote", "business_connector"})
     if is_external and not integrations_feature_enabled():
@@ -666,6 +679,8 @@ def enable_integration(
             detail="External optional integrations are disabled by policy (ASK_OPTIONAL_INTEGRATIONS_ENABLED=false).",
         )
 
+    if cat.integration_type == "mcp_remote" and not mcp_client_enabled():
+        raise HTTPException(status_code=403, detail="MCP client is disabled")
     inst.is_enabled = True
     if inst.status in {"disabled", "not_configured"}:
         inst.status = "connected" if (cat and cat.is_builtin) else "not_configured"
@@ -674,7 +689,7 @@ def enable_integration(
             instance_id=inst.id,
             organization_id=auth.org_id,
             granted_by_user_id=auth.user_id,
-            allowed_tools_json=cat.capabilities_json if cat else [],
+            allowed_tools_json=[] if cat.integration_type == "mcp_remote" else cat.capabilities_json,
             allowed_data_destinations_json=[],
             budget_caps_json={},
         )
@@ -701,7 +716,7 @@ def disable_integration(
 ) -> dict:
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     inst = _get_org_instance(db, instance_id, auth.org_id)
-    cat = db.get(IntegrationCatalog, inst.catalog_id)
+    cat = _lifecycle_catalog(db, inst, auth)
     inst.is_enabled = False
     inst.status = "disabled"
     db.query(IntegrationGrant).filter(
@@ -720,7 +735,7 @@ def rollback_integration(
 ) -> dict:
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     inst = _get_org_instance(db, instance_id, auth.org_id)
-    cat = db.get(IntegrationCatalog, inst.catalog_id)
+    cat = _lifecycle_catalog(db, inst, auth)
     lkg = (
         db.query(IntegrationVersion)
         .filter(
@@ -731,6 +746,8 @@ def rollback_integration(
         .first()
     )
     if lkg:
+        if cat.integration_type == "mcp_remote" and lkg.config_snapshot_json != inst.config_json:
+            raise HTTPException(status_code=409, detail="Use MCP configuration review to restore a different endpoint")
         inst.active_version = lkg.semver
         inst.config_json = lkg.config_snapshot_json
     db.commit()
@@ -745,6 +762,7 @@ def uninstall_integration(
 ) -> None:
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     inst = _get_org_instance(db, instance_id, auth.org_id)
+    _lifecycle_catalog(db, inst, auth)
     db.delete(inst)
     db.commit()
 
@@ -880,7 +898,8 @@ def discover_mcp_tools(
                 "server_read_only_hint": tool["is_read_only"],
                 "is_read_only": False,
                 "requires_confirmation": True,
-                "disabled_by_policy": row.execution_policy == "blocked",
+                "disabled_by_policy": tool["tool_name"] not in REVIEWED_TOOLS
+                or _mcp_contract_has_unreviewed_controls(tool["tool_name"], tool["input_schema"]),
                 "execution_policy": row.execution_policy,
                 "is_enabled": row.is_enabled,
             }
@@ -927,6 +946,8 @@ def grant_mcp_tools(
     if not tool_names:
         raise HTTPException(status_code=422, detail="At least one discovered tool name is required")
     policies = {name.strip(): policy for name, policy in payload.tool_policies.items()}
+    if any(REVIEWED_TOOLS.get(name) != policy for name, policy in policies.items()):
+        raise HTTPException(status_code=403, detail="Tool and capability require local review")
     if set(policies) != set(tool_names):
         raise HTTPException(
             status_code=422, detail="Choose an explicit capability policy for every granted tool"
@@ -1001,7 +1022,7 @@ def invoke_mcp_tool(
     )
     if registry_row is None or payload.tool_name not in (grant.allowed_tools_json or []):
         raise HTTPException(status_code=403, detail="Tool is not granted to this tenant integration")
-    if registry_row.execution_policy not in {"read_only", "draft_only", "crm_write"}:
+    if not registry_row.execution_policy or REVIEWED_TOOLS.get(payload.tool_name) != registry_row.execution_policy:
         raise HTTPException(status_code=403, detail="Tool has no locally reviewed execution capability")
     if _mcp_contract_has_unreviewed_controls(
         payload.tool_name, getattr(registry_row, "input_schema_json", {})
@@ -1010,14 +1031,14 @@ def invoke_mcp_tool(
             status_code=403,
             detail="MCP operation controls require an exact reviewed tool/action allowlist",
         )
-    if (not registry_row.is_read_only or registry_row.requires_confirmation) and auth.role not in {
+    if auth.role not in {
         "admin",
         "moderator",
     }:
         raise HTTPException(
             status_code=403, detail="Administrator review is required for this mutating MCP tool"
         )
-    if registry_row.requires_confirmation and not payload.approval_confirmed:
+    if not payload.approval_confirmed:
         raise HTTPException(
             status_code=409, detail="Explicit per-call confirmation is required for this MCP tool"
         )

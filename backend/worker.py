@@ -64,10 +64,11 @@ class Default(WorkerEntrypoint):
         validate_worker_bindings(self.env)
         _load_runtime_settings(self.env)
         if not _runtime_configured:
-            from app.core.config import get_settings
+            from app.core.config import get_settings, validate_production_configuration
             from app.core.database import configure_engines
 
             get_settings.cache_clear()
+            validate_production_configuration(get_settings())
             configure_engines()
             _runtime_configured = True
 
@@ -91,7 +92,8 @@ class Default(WorkerEntrypoint):
         settings = get_settings()
         result = run_scheduler_tick(
             max_jobs=max(1, int(settings.SCHEDULER_MAX_JOBS_PER_TICK)),
-            max_monitor_rules=max(1, int(settings.SCHEDULER_MAX_MONITOR_RULES_PER_TICK)),
+            max_monitor_rules=max(0, int(settings.SCHEDULER_MAX_MONITOR_RULES_PER_TICK))
+            if settings.MONITOR_SCHEDULER_ENABLED else 0,
         )
         import logging
 

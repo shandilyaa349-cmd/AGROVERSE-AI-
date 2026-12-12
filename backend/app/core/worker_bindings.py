@@ -1,12 +1,13 @@
 """Translate Cloudflare Hyperdrive bindings into database environment settings."""
 
 import os
+from urllib.parse import unquote, urlparse
 
 SECURE_WORKER_ENVIRONMENTS = {"staging", "production"}
 
 
 def _pg8000_url(value) -> str:
-    return str(value).replace("postgresql://", "postgresql+pg8000://", 1)
+    return "postgresql+pg8000://" + str(value).split("://", 1)[1]
 
 
 def load_database_bindings(env, environ: dict[str, str] | None = None) -> None:
@@ -105,10 +106,17 @@ def validate_worker_bindings(env) -> None:
 
     runtime = getattr(env, "HYPERDRIVE", None)
     admin = getattr(env, "HYPERDRIVE_ADMIN", None)
-    if getattr(runtime, "connectionString", None) is None:
-        raise RuntimeError("Cloudflare Worker requires an isolated HYPERDRIVE runtime binding.")
-    if getattr(admin, "connectionString", None) is None:
-        raise RuntimeError("Cloudflare Worker requires a distinct HYPERDRIVE_ADMIN binding.")
+
+    def database_role(binding, name):
+        url = urlparse(str(getattr(binding, "connectionString", "") or "").strip())
+        role = unquote(url.username or "").strip()
+        if url.scheme not in {"postgres", "postgresql"} or not role or not url.hostname:
+            raise RuntimeError(f"Cloudflare Worker requires a distinct {name} binding.")
+        return role
+
+    admin_role = database_role(admin, "HYPERDRIVE_ADMIN")
+    if database_role(runtime, "HYPERDRIVE") == admin_role:
+        raise RuntimeError("HYPERDRIVE_ADMIN must use a separate database role.")
 
     turnstile_enforce = getattr(env, "TURNSTILE_ENFORCE", None)
     if str(turnstile_enforce).strip().lower() not in {"1", "true", "yes", "on"}:

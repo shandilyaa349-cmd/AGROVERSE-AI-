@@ -772,7 +772,7 @@ export function AskDrawers({
                                     />
                                     <span>
                                       <strong>{tool.tool_name}</strong>
-                                      <span className="ml-2">{tool.disabled_by_policy ? "blocked until a local capability is assigned" : `remote read-only hint: ${tool.server_read_only_hint ? "yes" : "no"}; local capability: ${tool.execution_policy}`}</span>
+                                      <span className="ml-2">{tool.disabled_by_policy ? "Unavailable until the tool contract is reviewed" : `remote read-only hint: ${tool.server_read_only_hint ? "yes" : "no"}; local capability: ${tool.execution_policy}`}</span>
                                       <span className="block">{tool.description || "No description provided."}</span>
                                       <code className="mt-1 block whitespace-pre-wrap break-all">{JSON.stringify(tool.input_schema)}</code>
                                       <details className="mt-1">
@@ -790,9 +790,7 @@ export function AskDrawers({
                                         className="input-dark mt-1 text-[11px]"
                                       >
                                         <option value="blocked">Blocked (default)</option>
-                                        <option value="read_only">Read only</option>
-                                        <option value="draft_only">Create or update drafts</option>
-                                        <option value="crm_write">Prospect/contact CRM update</option>
+                                        {!tool.disabled_by_policy && <option value="read_only">Read only</option>}
                                       </select>
                                     </span>
                                   </label>

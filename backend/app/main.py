@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import uuid
 from contextlib import asynccontextmanager
@@ -75,7 +76,11 @@ async def lifespan(app: FastAPI):
             db.close()
     scheduler_stop = threading.Event()
     scheduler_thread = None
-    if settings.MONITOR_SCHEDULER_ENABLED and settings.APP_ENV.strip().lower() != "test":
+    if (
+        settings.MONITOR_SCHEDULER_ENABLED
+        and settings.APP_ENV.strip().lower() != "test"
+        and not os.environ.get("AGROVERSE_WORKER_RUNTIME")
+    ):
         from app.services.monitor_scheduler import start_monitor_scheduler
 
         scheduler_thread = start_monitor_scheduler(
