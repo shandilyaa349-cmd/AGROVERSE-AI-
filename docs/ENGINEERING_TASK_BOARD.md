@@ -36,3 +36,9 @@ No production database was accessed or changed. No Worker or Pages deployment, D
 The staging backend dry run completed with `-Environment staging -DryRun` after the R2 adapter change. Wrangler reported 1,977 modules and 36,105.10 KiB total upload (9,070.55 KiB gzip), then exited without deployment. The uncompressed upload is approximately 35.26 MiB, below Cloudflare's documented 64 MiB Worker limit. Hyperdrive IDs are placeholders; no real deployment or binding validation occurred.
 
 Focused R2/Worker/config/MCP tests: 51 passed. ASK API, document, storage, Worker binding, production configuration, and integration MCP regression tests: 61 passed. Ruff check passed for changed Python files. Commit `cff1587f2f87b16af61f99353df06102a218dc93` was pushed to `staging`; GitHub Actions run 50 (`48967689867`) concluded success, including backend lint/typecheck/migrations/pytest, frontend lint/typecheck/build, secret scan, Docker Compose validation, and Playwright E2E.
+
+## Follow-up from 58a1bad (CI 51 passed)
+
+- LOCAL PASSED / MOCK PASSED on 2bd19b3. Worker initialization validates settings before engines. Cron continues ASK with monitors disabled. Separate Hyperdrive identities are required. MCP lifecycle and grant policies restrict remote execution to the reviewed prospect_search query contract. 64 focused tests passed after independent review. Earlier full run before review adjustments had 242 passes and four skips.
+- MOCK PASSED on 8bc8b2d. Playwright trade-recovery.spec.ts covers retry after HTTP 503 and mobile India to UAE rice guidance. Both passed. Frontend typecheck and touched-file ESLint passed. Source links cover APEDA RCAC and Dubai Municipality procedures only.
+- BLOCKED for live acceptance. Verify the actual Sellbird contract before granting anything. Keep deployment, delivery and paid research on hold. Verify staging frontend origin against the final Worker hostname before rollout. Both release decisions remain NO-GO.

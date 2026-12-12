@@ -42,3 +42,9 @@ Updated: 2026-12-12. Production recommendation: **NO-GO**. Staging deployment re
 - Cloudflare staging dry run: 1,977 modules, 36,105.10 KiB uncompressed upload, 9,070.55 KiB gzip; no deployment.
 - Ollama real local inference: `llama3.2:1b` tool-call response passed; `qwen3:4b` tool-call response timed out at 30s on CPU. JSON inference and `nomic-embed-text` 768-D embedding passed.
 - No Neon branch, production database, Worker deployment, DNS, email delivery, live Sellbird, or TinyFish spend was touched.
+
+## Follow-up from 58a1bad (CI 51 passed)
+
+- LOCAL PASSED / MOCK PASSED on 2bd19b3. Worker initialization validates settings before engines. Cron continues ASK with monitors disabled. Separate Hyperdrive identities are required. MCP lifecycle and grant policies restrict remote execution to the reviewed prospect_search query contract. 64 focused tests passed after independent review. Earlier full run before review adjustments had 242 passes and four skips.
+- MOCK PASSED on 8bc8b2d. Playwright trade-recovery.spec.ts covers retry after HTTP 503 and mobile India to UAE rice guidance. Both passed. Frontend typecheck and touched-file ESLint passed. Source links cover APEDA RCAC and Dubai Municipality procedures only.
+- BLOCKED for live acceptance. Verify the actual Sellbird contract before granting anything. Keep deployment, delivery and paid research on hold. Verify staging frontend origin against the final Worker hostname before rollout. Both release decisions remain NO-GO.
