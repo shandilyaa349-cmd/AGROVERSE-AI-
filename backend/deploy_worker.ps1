@@ -32,12 +32,29 @@ if (Test-Path (Join-Path $backend "pylock.toml")) {
 }
 $stageModules = Join-Path $stage "python_modules"
 Copy-Item -LiteralPath $vendorSource -Destination $stageModules -Recurse
-foreach ($pattern in @("pypdf", "pypdf-*.dist-info", "openpyxl", "openpyxl-*.dist-info", "et_xmlfile", "et_xmlfile-*.dist-info")) {
-    Get-ChildItem -LiteralPath $optionalVendorSource -Directory -Filter $pattern -ErrorAction SilentlyContinue |
-        ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $stageModules -Recurse -Force }
+# The ASK PDF renderer imports ReportLab lazily. Its Python distribution
+# depends on Pillow (Pyodide wheel) and charset-normalizer.
+$documentPackages = @("pypdf", "openpyxl", "et_xmlfile", "reportlab", "PIL", "charset_normalizer")
+foreach ($package in $documentPackages) {
+    $distribution = if ($package -eq "PIL") { "pillow" } else { $package }
+    foreach ($pattern in @($package, "$distribution-*.dist-info")) {
+        Get-ChildItem -LiteralPath $optionalVendorSource -Directory -Filter $pattern -ErrorAction SilentlyContinue |
+            ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $stageModules -Recurse -Force }
+    }
 }
-foreach ($package in @("pypdf", "openpyxl", "et_xmlfile")) {
-    if (-not (Test-Path (Join-Path $stageModules $package))) { throw "Required document parser package '$package' is missing." }
+foreach ($package in $documentPackages) {
+    if (-not (Test-Path (Join-Path $stageModules $package))) { throw "Required document package '$package' is missing." }
+}
+
+$pillowRoot = Join-Path $stageModules "PIL"
+if (-not (Test-Path -LiteralPath (Join-Path $pillowRoot "_imaging.cpython-314-wasm32-emscripten.so"))) {
+    throw "Worker PDF support requires the CPython 3.14 Pyodide Pillow wheel."
+}
+foreach ($binary in Get-ChildItem -LiteralPath $pillowRoot -Recurse -File) {
+    if ($binary.Extension -in @(".pyd", ".dll", ".dylib", ".so") -and
+        $binary.Name -notlike "*.cpython-314-wasm32-emscripten.so") {
+        throw "Incompatible native Pillow module in Worker package."
+    }
 }
 
 $config = Get-Content -LiteralPath $sourceConfig -Raw | ConvertFrom-Json
