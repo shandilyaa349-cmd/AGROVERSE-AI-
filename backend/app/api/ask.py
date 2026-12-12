@@ -284,19 +284,11 @@ async def upload_ask_document(
                     page_number=chunk["page_number"],
                     location=chunk["location"],
                     content=chunk["content"],
+                    embedding=vectors[index] if vectors is not None else None,
                 )
                 for index, chunk in enumerate(chunks)
             ]
         )
-        if vectors is not None:
-            for row, vector in zip(
-                db.query(AskDocumentChunk)
-                .filter(AskDocumentChunk.document_id == document.id)
-                .order_by(AskDocumentChunk.chunk_index)
-                .all(),
-                vectors,
-            ):
-                row.embedding = vector
         if quota:
             quota.storage_bytes_used += stored.size_bytes
         record_audit_log(

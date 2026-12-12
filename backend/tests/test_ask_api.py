@@ -299,3 +299,64 @@ def test_section7_integrations_catalog_lifecycle_and_default_off(client: TestCli
 
     un = client.post(f"/api/v1/integrations/{inst_id}/uninstall", headers=h1)
     assert un.status_code == 204
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_upload_persists_chunk_embeddings(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, enabled: bool
+) -> None:
+    import uuid
+
+    from app.core.database import db_session_with_rls
+    from app.core.security import decode_jwt_token
+    from app.models.ask import AskDocumentChunk
+
+    token = _register(client)["access_token"]
+    auth = decode_jwt_token(token, expected_type="access")
+    monkeypatch.setattr(
+        "app.api.ask.embed_texts",
+        lambda texts: [[float(i + 1)] + [0.0] * 767 for i in range(len(texts))] if enabled else None,
+    )
+    response = client.post(
+        "/api/ask/documents",
+        headers={"Authorization": f"Bearer {token}"},
+        files={"file": ("test.txt", b"Test shipment reference. " * 250, "text/plain")},
+    )
+    assert response.status_code == 201
+    with db_session_with_rls(user_id=auth["sub"], org_id=auth["org_id"], role=auth["role"]) as db:
+        rows = (
+            db.query(AskDocumentChunk)
+            .filter_by(document_id=uuid.UUID(response.json()["id"]))
+            .order_by(AskDocumentChunk.chunk_index)
+            .all()
+        )
+        assert len(rows) > 1
+        for index, row in enumerate(rows):
+            if not enabled:
+                assert row.embedding is None
+                continue
+            assert row.embedding is not None
+            assert len(row.embedding) == 768
+            assert row.embedding[0] == index + 1
+
+
+def test_upload_provider_failure_leaves_no_document(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.database import db_session_with_rls
+    from app.core.security import decode_jwt_token
+    from app.models.ask import AskDocument
+    from app.services.ask_embeddings import EmbeddingProviderError
+
+    def unavailable(texts):
+        raise EmbeddingProviderError("Test provider unavailable")
+
+    token = _register(client)["access_token"]
+    auth = decode_jwt_token(token, expected_type="access")
+    monkeypatch.setattr("app.api.ask.embed_texts", unavailable)
+    response = client.post(
+        "/api/ask/documents",
+        headers={"Authorization": f"Bearer {token}"},
+        files={"file": ("failed.txt", b"Synthetic document.", "text/plain")},
+    )
+    assert response.status_code == 503
+    with db_session_with_rls(user_id=auth["sub"], org_id=auth["org_id"], role=auth["role"]) as db:
+        assert db.query(AskDocument).filter_by(organization_id=auth["org_id"]).count() == 0
