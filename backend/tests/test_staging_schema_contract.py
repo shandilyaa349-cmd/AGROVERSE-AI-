@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
-EXPECTED_ALEMBIC_HEAD = "ab12cd34ef56"
+EXPECTED_ALEMBIC_HEAD = "f4b5c6d7e8f9"
 
 
 def _required(name: str) -> str:
@@ -37,28 +37,68 @@ def test_isolated_neon_schema_roles_tls_and_rls_contract():
     admin_engine = _isolated_engine("AGROVERSE_ISOLATED_STAGING_ADMIN_DATABASE_URL")
     try:
         with runtime_engine.connect() as conn:
-            assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == EXPECTED_ALEMBIC_HEAD
-            assert conn.execute(text("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")).scalar_one() is True
-            role = conn.execute(text(
-                "SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user"
-            )).one()
+            assert (
+                conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+                == EXPECTED_ALEMBIC_HEAD
+            )
+            assert (
+                conn.execute(text("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")).scalar_one()
+                is True
+            )
+            role = conn.execute(
+                text("SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user")
+            ).one()
             assert role.rolsuper is False
             assert role.rolbypassrls is False
-            assert conn.execute(text(
-                "SELECT has_table_privilege(current_user, 'public.products', 'SELECT')"
-            )).scalar_one() is True
+            assert (
+                conn.execute(
+                    text("SELECT has_table_privilege(current_user, 'public.products', 'SELECT')")
+                ).scalar_one()
+                is True
+            )
 
-            for table in ("products", "companies", "rfqs", "ask_documents", "ask_document_chunks"):
-                protected = conn.execute(text(
-                    "SELECT relrowsecurity FROM pg_class WHERE oid = to_regclass(:table_name)"
-                ), {"table_name": f"public.{table}"}).scalar_one()
+            for table in ("ask_documents", "ask_document_chunks", "agent_memories"):
+                assert (
+                    conn.execute(
+                        text(
+                            "SELECT has_table_privilege(current_user, :table_name, 'SELECT,INSERT,UPDATE,DELETE')"
+                        ),
+                        {"table_name": f"public.{table}"},
+                    ).scalar_one()
+                    is True
+                ), f"Runtime role lacks CRUD grants on {table}"
+            assert (
+                conn.execute(
+                    text("SELECT has_type_privilege(current_user, 'public.vector', 'USAGE')")
+                ).scalar_one()
+                is True
+            )
+
+            for table in (
+                "products",
+                "companies",
+                "rfqs",
+                "ask_documents",
+                "ask_document_chunks",
+                "agent_memories",
+            ):
+                protected = conn.execute(
+                    text("SELECT relrowsecurity FROM pg_class WHERE oid = to_regclass(:table_name)"),
+                    {"table_name": f"public.{table}"},
+                ).scalar_one()
                 assert protected is True, f"RLS is not enabled for {table}"
 
         with admin_engine.connect() as conn:
-            assert conn.execute(text("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")).scalar_one() is True
-            assert conn.execute(text(
-                "SELECT has_table_privilege(current_user, 'public.organizations', 'SELECT')"
-            )).scalar_one() is True
+            assert (
+                conn.execute(text("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")).scalar_one()
+                is True
+            )
+            assert (
+                conn.execute(
+                    text("SELECT has_table_privilege(current_user, 'public.organizations', 'SELECT')")
+                ).scalar_one()
+                is True
+            )
     finally:
         runtime_engine.dispose()
         admin_engine.dispose()
@@ -80,11 +120,14 @@ def test_isolated_neon_two_tenant_read_isolation():
     try:
         with engine.connect() as conn:
             for current_org, other_org in ((org_a, org_b), (org_b, org_a)):
-                conn.execute(text("SELECT set_config('app.current_org_id', :org, false)"), {"org": current_org})
+                conn.execute(
+                    text("SELECT set_config('app.current_org_id', :org, false)"), {"org": current_org}
+                )
                 conn.execute(text("SELECT set_config('app.bypass_rls', 'false', false)"))
-                cross_tenant_rows = conn.execute(text(
-                    "SELECT count(*) FROM products WHERE organization_id = :other_org"
-                ), {"other_org": other_org}).scalar_one()
+                cross_tenant_rows = conn.execute(
+                    text("SELECT count(*) FROM products WHERE organization_id = :other_org"),
+                    {"other_org": other_org},
+                ).scalar_one()
                 assert cross_tenant_rows == 0, (
                     f"tenant {current_org} can read {cross_tenant_rows} product rows belonging to {other_org}"
                 )

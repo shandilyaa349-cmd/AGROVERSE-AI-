@@ -357,8 +357,26 @@ export interface IntegrationToolItem {
   id: string;
   namespaced_tool_name: string;
   description?: string | null;
+  input_schema?: Record<string, unknown>;
+  output_schema?: Record<string, unknown>;
   is_read_only: boolean;
   requires_confirmation: boolean;
+  is_enabled: boolean;
+}
+
+export type MCPExecutionPolicy = "blocked" | "read_only" | "draft_only" | "crm_write";
+
+export interface MCPDiscoveredTool {
+  tool_name: string;
+  namespaced_tool_name: string;
+  description?: string;
+  input_schema: Record<string, unknown>;
+  output_schema?: Record<string, unknown> | null;
+  server_read_only_hint: boolean;
+  is_read_only: false;
+  requires_confirmation: true;
+  disabled_by_policy: boolean;
+  execution_policy: MCPExecutionPolicy;
   is_enabled: boolean;
 }
 

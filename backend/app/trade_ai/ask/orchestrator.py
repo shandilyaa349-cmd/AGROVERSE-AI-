@@ -401,7 +401,8 @@ class ASKOrchestrator:
                                 "description": "Search official agricultural trade portals and public directories.",
                                 "parameters": {
                                     "type": "object",
-                                    "properties": {"query": {"type": "string"}, "country": {"type": "string"}},
+                                    "properties": {"query": {"type": "string", "pattern": r"\S", "minLength": 2, "maxLength": 400}, "country": {"type": "string"}},
+                                    "additionalProperties": False,
                                     "required": ["query"],
                                 },
                             },
@@ -409,11 +410,12 @@ class ASKOrchestrator:
                     ],
                     model=resolved_model,
                     max_tokens=160,
+                    charge_tokens=tracker.charge_tokens,
                 )
                 provider_used = f"ollama:{llm_res['model']}"
-                tokens = int(llm_res.get("eval_count", 0)) + int(llm_res.get("prompt_eval_count", 0))
-                if tokens > 0:
-                    tracker.charge_tokens(tokens)
+                # Advisory only. Model output can contain private document text.
+                # Only planner-derived public search terms go to external providers.
+                limitations.append("Ollama proposed a search. The approved planner selected the public query.")
             except (AskBudgetExceededError, httpx.HTTPError, TimeoutError, RuntimeError, ValueError, OSError) as exc:
                 degraded = True
                 limitations.append(f"Local Ollama tool-call unavailable ({type(exc).__name__}); deterministic planner executed.")
@@ -889,6 +891,7 @@ class ASKOrchestrator:
                     if synth_tokens > 0:
                         tracker.charge_tokens(synth_tokens)
                 except (AskBudgetExceededError, httpx.HTTPError, TimeoutError, RuntimeError, ValueError, OSError) as exc:
+                    degraded = True
                     limitations.append(f"Ollama answer synthesis skipped ({type(exc).__name__}); showing structured summary.")
 
             full_answer_markdown = (

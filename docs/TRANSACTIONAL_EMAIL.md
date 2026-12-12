@@ -17,7 +17,7 @@ RESEND_API_KEY=re_...
 EMAIL_FROM=notifications@your-verified-domain.com
 EMAIL_REPLY_TO=trade-desk@your-verified-domain.com
 EMAIL_DOMAIN_VERIFIED=true
-EMAIL_WEBHOOK_SECRET=<random-server-secret>
+EMAIL_WEBHOOK_SECRET=<Resend webhook signing secret, whsec_...>
 EMAIL_UNSUBSCRIBE_URL=https://your-domain.example/email/unsubscribe
 ```
 
@@ -27,7 +27,7 @@ The provider webhook must send bounce, complaint, spam, and unsubscribe events t
 POST /api/v1/email/webhooks/resend
 ```
 
-Use the `X-Email-Webhook-Secret` header with the same server-side secret. These events are stored in `email_suppressions`, and future Resend sends to those addresses fail closed with `suppressed` status. The secret and API key are never returned by the status endpoint.
+Resend sends Svix `svix-id`, `svix-timestamp`, and `svix-signature` headers. The endpoint verifies the signature over the original raw request body and rejects signatures outside a five-minute replay window before parsing or processing the event. Do not configure a generic shared-header token here. Verified bounce, complaint, spam, and unsubscribe events are stored in `email_suppressions`, and future Resend sends to those addresses fail closed with `suppressed` status. The signing secret and API key are never returned by the status endpoint.
 
 An admin or moderator can check readiness at `GET /api/v1/email/status`. A production local-inbox configuration is reported as blocked; it is never silently treated as delivered email.
 

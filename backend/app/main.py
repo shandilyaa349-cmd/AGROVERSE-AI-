@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import uuid
 from contextlib import asynccontextmanager
@@ -15,6 +16,7 @@ from fastapi.responses import JSONResponse
 from app.api.ask import router as ask_router
 from app.api.v1 import (
     admin,
+    agent_memory,
     auth,
     catalog,
     email,
@@ -74,7 +76,11 @@ async def lifespan(app: FastAPI):
             db.close()
     scheduler_stop = threading.Event()
     scheduler_thread = None
-    if settings.MONITOR_SCHEDULER_ENABLED and settings.APP_ENV.strip().lower() != "test":
+    if (
+        settings.MONITOR_SCHEDULER_ENABLED
+        and settings.APP_ENV.strip().lower() != "test"
+        and not os.environ.get("AGROVERSE_WORKER_RUNTIME")
+    ):
         from app.services.monitor_scheduler import start_monitor_scheduler
 
         scheduler_thread = start_monitor_scheduler(
@@ -304,6 +310,7 @@ def create_app() -> FastAPI:
     app.include_router(verification.router, prefix=prefix)
     app.include_router(leads.router, prefix=prefix)
     app.include_router(admin.router, prefix=prefix)
+    app.include_router(agent_memory.router, prefix=prefix)
     app.include_router(platform.router, prefix=prefix)
     app.include_router(integrations.router, prefix=prefix)
     if security_router is not None:

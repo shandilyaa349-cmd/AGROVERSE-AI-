@@ -27,7 +27,12 @@ from app.schemas.compliance import (
     VerificationOut,
 )
 from app.services.audit import record_audit_log
-from app.services.storage import get_storage
+from app.services.storage import (
+    create_presigned_download_url_async,
+    get_storage,
+    read_private_bytes_async,
+    save_private_upload_async,
+)
 
 router = APIRouter(tags=["verification-and-storage"])
 
@@ -121,7 +126,9 @@ def list_verification_evidence(
     if not rec:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Verification record not found.")
     if rec.organization_id != auth.org_id and auth.role not in {"admin", "moderator"}:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-tenant evidence access denied.")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Cross-tenant evidence access denied."
+        )
     items = (
         db.query(VerificationEvidence)
         .filter(VerificationEvidence.verification_record_id == verification_id)
@@ -166,7 +173,8 @@ async def upload_verification_evidence(
         sec.quotas.consume(str(auth.org_id), "storage_bytes", len(data))
 
     storage = get_storage()
-    stored = storage.save_private_upload(
+    stored = await save_private_upload_async(
+        storage,
         org_id=auth.org_id,
         purpose="verification_evidence",
         filename=file.filename or "evidence.pdf",
@@ -240,7 +248,9 @@ def get_evidence_download_token(
     if not ev:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Evidence document not found.")
     if ev.organization_id != auth.org_id and auth.role not in {"admin", "moderator"}:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-tenant download token denied.")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Cross-tenant download token denied."
+        )
 
     settings = get_settings()
     token, ttl = create_file_download_token(
@@ -269,7 +279,7 @@ def get_evidence_download_token(
 
 
 @router.get("/files/download/{token}")
-def download_private_file(
+async def download_private_file(
     token: str,
     request: Request,
     auth: AuthContext = Depends(get_current_auth),
@@ -279,7 +289,9 @@ def download_private_file(
     try:
         file_id = uuid.UUID(claims["file_id"])
     except (KeyError, ValueError) as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Malformed download token.") from exc
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Malformed download token."
+        ) from exc
 
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     stored = db.get(StoredFile, file_id)
@@ -287,12 +299,15 @@ def download_private_file(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found.")
 
     if stored.organization_id != auth.org_id and auth.role not in {"admin", "moderator"}:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-tenant file download denied.")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Cross-tenant file download denied."
+        )
     if stored.quarantine_status != "clean":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="File is quarantined.")
 
     storage = get_storage()
-    presigned_url = storage.create_presigned_download_url(
+    presigned_url = await create_presigned_download_url_async(
+        storage,
         storage_key=stored.storage_key,
         expires_seconds=int(claims.get("exp", 0)) - int(datetime.now(timezone.utc).timestamp()),
     )
@@ -308,7 +323,7 @@ def download_private_file(
     db.commit()
     if presigned_url:
         return RedirectResponse(url=presigned_url, status_code=status.HTTP_307_TEMPORARY_REDIRECT)
-    data = storage.read_private_bytes(stored.storage_key)
+    data = await read_private_bytes_async(storage, stored.storage_key)
     return Response(
         content=data,
         media_type=stored.content_type,

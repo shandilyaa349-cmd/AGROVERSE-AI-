@@ -21,6 +21,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.types import UserDefinedType
 
 from app.core.database import Base
 
@@ -101,6 +102,36 @@ class AskDocument(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
+class Vector(UserDefinedType):
+    """PostgreSQL pgvector type with portable string bind/result conversion."""
+
+    cache_ok = True
+
+    def __init__(self, dimensions: int = 768) -> None:
+        self.dimensions = dimensions
+
+    def get_col_spec(self, **_kw: Any) -> str:
+        return f"VECTOR({self.dimensions})"
+
+    def bind_processor(self, _dialect):
+        def process(value):
+            if value is None:
+                return None
+            if len(value) != self.dimensions:
+                raise ValueError(f"Vector must contain {self.dimensions} dimensions")
+            return "[" + ",".join(str(float(item)) for item in value) + "]"
+        return process
+
+    def result_processor(self, _dialect, _coltype):
+        def process(value):
+            if value is None:
+                return None
+            if isinstance(value, list):
+                return [float(item) for item in value]
+            return [float(item) for item in str(value).strip("[]").split(",") if item]
+        return process
+
+
 class AskDocumentChunk(Base):
     """Extracted text chunk with the source location needed to cite it."""
 
@@ -121,7 +152,33 @@ class AskDocumentChunk(Base):
     page_number: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     location: Mapped[str] = mapped_column(String(180), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    embedding: Mapped[Optional[list[float]]] = mapped_column(Vector(768), nullable=True)
     document: Mapped[AskDocument] = relationship(lazy="joined")
+
+
+class AgentMemory(Base):
+    """Durable user memory scoped to one organization and agent namespace."""
+
+    __tablename__ = "agent_memories"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "user_id", "namespace", "memory_key", name="uq_agent_memory_scope_key"),
+        Index("ix_agent_memories_scope_updated", "organization_id", "user_id", "updated_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    namespace: Mapped[str] = mapped_column(String(80), nullable=False, default="ask")
+    memory_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
 
 
 class ResearchTask(Base):

@@ -16,6 +16,8 @@ import type {
   IntegrationInstance,
   IntegrationToolItem,
   IntegrationUsageItem,
+  MCPDiscoveredTool,
+  MCPExecutionPolicy,
   MonitorRule,
   MonitorRun,
   ProviderStatusResponse,
@@ -304,6 +306,8 @@ export const askApi = {
       config_json?: Record<string, unknown>;
       credential_ref_name?: string;
       secret_value?: string;
+      credential_secret_type?: "api_key" | "oauth_access_token" | "oauth_refresh_token" | "oauth_client_id" | "oauth_client_secret";
+      credential_domain_scope?: string;
       consent_scopes_json?: string[];
     }
   ) =>
@@ -340,6 +344,35 @@ export const askApi = {
 
   listIntegrationTools: (instanceId: string) =>
     apiFetch<IntegrationToolItem[]>(`/integrations/${instanceId}/tools`),
+
+  discoverMcpTools: (instanceId: string) =>
+    apiFetch<{ tools: MCPDiscoveredTool[] }>(`/integrations/${instanceId}/mcp/discover`, {
+      method: "POST",
+    }),
+
+  grantMcpTools: (
+    instanceId: string,
+    toolPolicies: Record<string, Exclude<MCPExecutionPolicy, "blocked">>,
+    approvalConfirmed: boolean
+  ) =>
+    apiFetch<{ granted_tools: string[] }>(`/integrations/${instanceId}/mcp/grant`, {
+      method: "POST",
+      body: JSON.stringify({ tool_names: Object.keys(toolPolicies), tool_policies: toolPolicies, approval_confirmed: approvalConfirmed }),
+    }),
+
+  invokeMcpTool: (
+    instanceId: string,
+    payload: { tool_name: string; arguments: Record<string, unknown>; approval_confirmed: boolean }
+  ) =>
+    apiFetch<{
+      tool_name: string;
+      result: Record<string, unknown>;
+      fenced_text: string;
+      injection_signals: string[];
+    }>(`/integrations/${instanceId}/mcp/invoke`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   listIntegrationUsage: (instanceId: string) =>
     apiFetch<IntegrationUsageItem[]>(`/integrations/${instanceId}/usage`),

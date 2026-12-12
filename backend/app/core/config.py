@@ -4,6 +4,8 @@ from urllib.parse import urlparse
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.core.resend_webhook import is_resend_signing_secret_valid
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -20,13 +22,10 @@ class Settings(BaseSettings):
     BACKEND_PORT: int = 8001
     FRONTEND_URL: str = "http://localhost:3001"
     CORS_ORIGINS: str = (
-        "http://localhost:3001,http://127.0.0.1:3001,"
-        "https://frontend.shandilyaa349.workers.dev"
+        "http://localhost:3001,http://127.0.0.1:3001,https://frontend.shandilyaa349.workers.dev"
     )
 
-    DATABASE_URL: str = (
-        "postgresql+pg8000://agroverse:agroverse_dev_pass@127.0.0.1:5439/agroverse_db"
-    )
+    DATABASE_URL: str = "postgresql+pg8000://agroverse:agroverse_dev_pass@127.0.0.1:5439/agroverse_db"
     DATABASE_ADMIN_URL: str = (
         "postgresql+pg8000://agro_admin:agroverse_admin_pass@127.0.0.1:5439/agroverse_db"
     )
@@ -66,6 +65,10 @@ class Settings(BaseSettings):
     AI_PROVIDER: str = "fallback"
     OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
     OLLAMA_MODEL: str = "llama3.2:3b"
+    ASK_EMBEDDING_PROVIDER: str = "disabled"
+    ASK_EMBEDDING_MODEL: str = "nomic-embed-text"
+    ASK_EMBEDDING_BASE_URL: str = "http://127.0.0.1:11434"
+    ASK_EMBEDDING_API_KEY: str = ""
     SEARXNG_BASE_URL: str = ""
     OPENAI_COMPAT_BASE_URL: str = ""
     OPENAI_COMPAT_API_KEY: str = ""
@@ -168,7 +171,10 @@ def validate_production_configuration(settings: Settings) -> None:
     elif any(urlparse(origin).scheme != "https" or not urlparse(origin).netloc for origin in origins):
         errors.append("CORS_ORIGINS may not contain localhost, HTTP, or malformed origins in production")
 
-    for name, database_url in (("DATABASE_URL", settings.DATABASE_URL), ("DATABASE_ADMIN_URL", settings.DATABASE_ADMIN_URL)):
+    for name, database_url in (
+        ("DATABASE_URL", settings.DATABASE_URL),
+        ("DATABASE_ADMIN_URL", settings.DATABASE_ADMIN_URL),
+    ):
         hostname = (urlparse(database_url).hostname or "").lower()
         if hostname in {"", "localhost", "127.0.0.1", "::1"}:
             errors.append(f"{name} must point to managed/private secure-environment PostgreSQL")
@@ -176,12 +182,17 @@ def validate_production_configuration(settings: Settings) -> None:
     storage_backend = settings.STORAGE_BACKEND.strip().lower()
     if storage_backend not in {"s3", "r2", "minio"}:
         errors.append("STORAGE_BACKEND must be s3, r2, or minio in secure environments")
-    if not settings.S3_BUCKET_NAME.strip() or not settings.S3_ACCESS_KEY_ID.strip() or not settings.S3_SECRET_ACCESS_KEY.strip():
-        errors.append("S3_BUCKET_NAME, S3_ACCESS_KEY_ID, and S3_SECRET_ACCESS_KEY are required")
-    try:
-        import boto3  # noqa: F401
-    except ImportError:
-        errors.append("boto3 is required when production S3-compatible storage is enabled")
+    if storage_backend in {"s3", "minio"}:
+        if (
+            not settings.S3_BUCKET_NAME.strip()
+            or not settings.S3_ACCESS_KEY_ID.strip()
+            or not settings.S3_SECRET_ACCESS_KEY.strip()
+        ):
+            errors.append("S3_BUCKET_NAME, S3_ACCESS_KEY_ID, and S3_SECRET_ACCESS_KEY are required")
+        try:
+            import boto3  # noqa: F401
+        except ImportError:
+            errors.append("boto3 is required when S3-compatible storage is enabled")
 
     if settings.EMAIL_BACKEND.strip().lower() == "local_inbox":
         errors.append("EMAIL_BACKEND=local_inbox is development-only")
@@ -191,8 +202,10 @@ def validate_production_configuration(settings: Settings) -> None:
         errors.append("Transactional email provider and verified sender domain are required")
     if not email_domain or email_domain.endswith(".example") or "." not in email_domain:
         errors.append("EMAIL_FROM must use a real production sending domain")
-    if not settings.EMAIL_WEBHOOK_SECRET.strip() or not settings.EMAIL_UNSUBSCRIBE_URL.strip():
-        errors.append("Email webhook and unsubscribe configuration are required")
+    if not is_resend_signing_secret_valid(settings.EMAIL_WEBHOOK_SECRET.strip()):
+        errors.append("EMAIL_WEBHOOK_SECRET must be a valid Resend signing secret (whsec_...)")
+    if not settings.EMAIL_UNSUBSCRIBE_URL.strip():
+        errors.append("Email unsubscribe configuration is required")
 
     if not settings.TURNSTILE_SITE_KEY.strip() or not settings.TURNSTILE_SECRET_KEY.strip():
         errors.append("TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY are required")
@@ -209,7 +222,9 @@ def validate_production_configuration(settings: Settings) -> None:
         or not settings.OPENAI_COMPAT_API_KEY.strip()
         or not settings.OPENAI_COMPAT_MODEL.strip()
     ):
-        errors.append("OPENAI_COMPAT_BASE_URL, OPENAI_COMPAT_API_KEY, and OPENAI_COMPAT_MODEL are required for the configured AI provider")
+        errors.append(
+            "OPENAI_COMPAT_BASE_URL, OPENAI_COMPAT_API_KEY, and OPENAI_COMPAT_MODEL are required for the configured AI provider"
+        )
     if provider == "ollama" and not settings.OLLAMA_BASE_URL.strip():
         errors.append("OLLAMA_BASE_URL is required when AI_PROVIDER=ollama")
 

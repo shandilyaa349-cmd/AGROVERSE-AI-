@@ -45,8 +45,9 @@ from app.schemas.outreach import (
     ReplyCreate,
     ReplyOut,
 )
-from app.services.email import get_email_adapter
+from app.services.email import GmailDraftAdapter, get_email_adapter
 from app.services.email_suppressions import is_email_suppressed, normalize_email
+from app.services.gmail_oauth import GmailOAuthError, get_tenant_gmail_access_token
 
 router = APIRouter(prefix="/outreach", tags=["sales-outreach"])
 
@@ -707,6 +708,48 @@ def send_draft(
     db.commit()
     db.refresh(row)
     return row
+
+
+@router.post("/drafts/{draft_id}/gmail-draft")
+def create_gmail_draft(
+    draft_id: uuid.UUID,
+    payload: DraftApproval,
+    db: Session = Depends(get_rls_db),
+    auth: AuthContext = Depends(get_current_auth),
+) -> dict[str, str]:
+    """Copy an explicitly reviewed outreach message to this tenant's Gmail Drafts.
+
+    The Gmail adapter has no send operation. Its OAuth access token is read only
+    from this organization's encrypted Vault credential and is never returned.
+    """
+    if not payload.approval_confirmed:
+        raise HTTPException(status_code=409, detail="Review confirmation is required before creating a Gmail draft")
+    row = db.query(OutreachMessageDraft).filter(
+        OutreachMessageDraft.id == draft_id,
+        OutreachMessageDraft.organization_id == auth.org_id,
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Outreach draft not found")
+    if row.status not in {"pending_approval", "approved"}:
+        raise HTTPException(status_code=409, detail="Only an unsent outreach draft can be copied to Gmail")
+    try:
+        token = get_tenant_gmail_access_token(db, organization_id=auth.org_id)
+        result = GmailDraftAdapter(token).create_draft(
+            to_email=row.recipient_email,
+            subject=row.subject,
+            text_body=row.body,
+        )
+    except Exception as exc:
+        # Do not return provider payloads or credential-bearing exceptions.
+        if isinstance(exc, GmailOAuthError) and "not configured" in str(exc):
+            raise HTTPException(status_code=409, detail="Connect Gmail OAuth for this organization before creating Gmail drafts") from exc
+        raise HTTPException(status_code=502, detail=f"Gmail draft creation failed ({type(exc).__name__})") from exc
+    _log(
+        db, auth, "gmail_draft_created", prospect_id=row.prospect_id,
+        draft_id=str(row.id), gmail_draft_id=result["draft_id"],
+    )
+    db.commit()
+    return result
 
 
 @router.post("/replies", response_model=ReplyOut, status_code=status.HTTP_201_CREATED)

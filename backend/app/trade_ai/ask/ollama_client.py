@@ -16,9 +16,11 @@ import re
 import threading
 import time
 from collections import OrderedDict
+from collections.abc import Callable
 from typing import Any
 
 import httpx
+from jsonschema import Draft202012Validator
 
 from ..taxonomy import NON_AGRI_BLOCKLIST_TERMS, NonAgriculturalGoodsError, resolve_hs_suggestions
 from .schemas import ASKDepth, ASKMode
@@ -356,6 +358,7 @@ class OllamaChatClient:
         tools: list[dict[str, Any]],
         model: str | None = None,
         max_tokens: int = 300,
+        charge_tokens: Callable[[int], None] | None = None,
     ) -> dict[str, Any]:
         resolved = self.resolve_model(model)
         if not resolved:
@@ -372,6 +375,26 @@ class OllamaChatClient:
         resp = httpx.post(f"{self.base_url}/api/chat", json=payload, timeout=self.timeout_seconds)
         resp.raise_for_status()
         data = resp.json()
+        if charge_tokens and isinstance(data, dict):
+            counts = [data.get(key, 0) for key in ("eval_count", "prompt_eval_count")]
+            if any(type(count) is not int or count < 0 for count in counts):
+                raise ValueError("Invalid tool usage counts")
+            charge_tokens(sum(counts))
+        message = data.get("message") if isinstance(data, dict) else None
+        calls = message.get("tool_calls") if isinstance(message, dict) else None
+        if not isinstance(calls, list) or not calls:
+            raise ValueError("Missing tool proposal")
+        contracts = {t["function"]["name"]: t["function"].get("parameters", {"type": "object"}) for t in tools}
+        for call in calls:
+            function = call.get("function") if isinstance(call, dict) else None
+            if not isinstance(function, dict) or not isinstance(function.get("name"), str):
+                raise ValueError("Malformed tool proposal")
+            contract = contracts.get(function["name"])
+            arguments = function.get("arguments")
+            if contract is None or not isinstance(arguments, dict):
+                raise ValueError("Unknown tool or invalid arguments")
+            if not Draft202012Validator(contract).is_valid(arguments):
+                raise ValueError("Invalid tool arguments")
         return {
             "model": resolved,
             "message": data.get("message", {}),

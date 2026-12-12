@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-import hmac
+import json
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import get_admin_session
+from app.core.resend_webhook import verify_resend_signature
 from app.core.security import AuthContext, require_roles
 from app.services.email import get_email_status
 from app.services.email_suppressions import record_email_suppression
@@ -23,8 +24,6 @@ _SUPPRESSION_EVENTS = {
     "email.unsubscribed": "unsubscribe",
     "email.unsubscribe": "unsubscribe",
 }
-
-
 @router.get("/status")
 def email_status(
     _auth: AuthContext = Depends(require_roles("moderator", "admin")),
@@ -46,23 +45,56 @@ def _event_recipients(data: dict[str, Any]) -> list[str]:
     return sorted({str(value).strip().lower() for value in values if isinstance(value, str) and "@" in value})
 
 
+async def _read_request_body_limited(request: Request, max_bytes: int) -> bytes:
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            declared_length = int(content_length)
+        except ValueError:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid Content-Length.") from None
+        if declared_length < 0:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid Content-Length.")
+        if declared_length > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail="Resend webhook request exceeds the configured body limit.",
+            )
+
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(chunk) > max_bytes - len(body):
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail="Resend webhook request exceeds the configured body limit.",
+            )
+        body.extend(chunk)
+    return bytes(body)
+
+
 @router.post("/webhooks/resend", status_code=status.HTTP_202_ACCEPTED)
-def receive_resend_webhook(
-    payload: dict[str, Any],
-    request: Request,
-    x_email_webhook_secret: str | None = Header(default=None),
-    x_webhook_secret: str | None = Header(default=None),
-) -> dict[str, object]:
+async def receive_resend_webhook(request: Request) -> dict[str, object]:
     settings = get_settings()
-    provided_secret = x_email_webhook_secret or x_webhook_secret or ""
-    expected_secret = settings.EMAIL_WEBHOOK_SECRET.strip()
-    if not expected_secret:
+    signing_secret = settings.EMAIL_WEBHOOK_SECRET.strip()
+    if not signing_secret:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Email webhook secret is not configured.",
+            detail="Resend webhook signing secret is not configured.",
         )
-    if not hmac.compare_digest(provided_secret, expected_secret):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid webhook secret.")
+    raw_body = await _read_request_body_limited(request, settings.MAX_UPLOAD_BYTES)
+    if not verify_resend_signature(
+        raw_body=raw_body,
+        message_id=request.headers.get("svix-id"),
+        timestamp=request.headers.get("svix-timestamp"),
+        signature_header=request.headers.get("svix-signature"),
+        signing_secret=signing_secret,
+    ):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Resend webhook signature.")
+    try:
+        payload = json.loads(raw_body)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid webhook JSON.") from None
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Webhook payload must be a JSON object.")
 
     event_type = str(payload.get("type") or "").lower()
     reason = _SUPPRESSION_EVENTS.get(event_type)

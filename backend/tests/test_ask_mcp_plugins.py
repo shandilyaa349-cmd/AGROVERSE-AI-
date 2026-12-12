@@ -7,7 +7,6 @@ import os
 import sys
 from pathlib import Path
 
-import httpx
 import pytest
 
 from app.security.ask_guards import PluginSecurityError
@@ -189,13 +188,16 @@ def test_inbound_mcp_client_http_policies_and_real_stdio_roundtrip(tmp_path: Pat
     monkeypatch.setenv("ASK_MCP_CLIENT_ENABLED", "true")
 
     # Mock remote Streamable HTTP MCP discovery & invocation
-    def fake_post(url: str, json: dict, **kwargs):
+    def fake_pinned_post(*, target, json_body: dict, headers: dict, timeout_seconds: float):
+        assert target.url == "https://mcp.example/mcp"
+        assert timeout_seconds == client.timeout_seconds
+
         class Resp:
             def raise_for_status(self) -> None:
                 return None
 
             def json(self) -> dict:
-                if json["method"] == "tools/list":
+                if json_body["method"] == "tools/list":
                     return {
                         "jsonrpc": "2.0",
                         "id": 1,
@@ -210,7 +212,7 @@ def test_inbound_mcp_client_http_policies_and_real_stdio_roundtrip(tmp_path: Pat
 
         return Resp()
 
-    monkeypatch.setattr(httpx, "post", fake_post)
+    monkeypatch.setattr("app.trade_ai.ask.mcp_client._pinned_post", fake_pinned_post)
     monkeypatch.setattr("app.security.ask_guards._default_dns_resolver", lambda h, p: ["93.184.216.34"])
 
     tools = client.discover_remote_http_tools(url="https://mcp.example/mcp", instance_slug="ext")

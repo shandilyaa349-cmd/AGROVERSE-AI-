@@ -12,6 +12,7 @@ from app.services.ask_documents import (
     DocumentExtractionError,
     extract_document,
     rank_document_chunks,
+    rank_document_chunks_hybrid,
     retrieve_document_chunks,
 )
 
@@ -141,3 +142,35 @@ def test_retrieval_ranks_relevant_chunks_ahead_of_unrelated_text() -> None:
 
     assert results[0].filename == "contracts.pdf"
     assert results[0].page_number == 7
+
+
+def test_hybrid_retrieval_uses_semantic_scores_to_rank_without_lexical_overlap() -> None:
+    document_id = uuid.uuid4()
+    rows = [
+        SimpleNamespace(
+            document_id=document_id,
+            page_number=1,
+            location="Page 1",
+            content="Climate and rainfall patterns affect crop yields.",
+            embedding=[0.0, 1.0],
+            document=SimpleNamespace(original_filename="climate.pdf"),
+        ),
+        SimpleNamespace(
+            document_id=document_id,
+            page_number=4,
+            location="Page 4",
+            content="Importers source aromatic long-grain rice for retail contracts.",
+            embedding=[1.0, 0.0],
+            document=SimpleNamespace(original_filename="trade.pdf"),
+        ),
+    ]
+
+    results = rank_document_chunks_hybrid(
+        rows,
+        query="buyers sourcing fragrant rice",
+        query_embedding=[1.0, 0.0],
+    )
+
+    assert results[0].filename == "trade.pdf"
+    assert results[0].page_number == 4
+    assert len(results) == 1

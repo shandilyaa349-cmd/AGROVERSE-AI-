@@ -1,3 +1,4 @@
+import base64
 import sys
 
 from app.core.config import Settings, validate_production_configuration
@@ -21,7 +22,7 @@ def _valid_production_settings() -> Settings:
         RESEND_API_KEY="re_test",
         EMAIL_FROM="notifications@agroverse.com",
         EMAIL_DOMAIN_VERIFIED=True,
-        EMAIL_WEBHOOK_SECRET="webhook-secret",
+        EMAIL_WEBHOOK_SECRET="whsec_" + base64.b64encode(b"test-signing-key").decode(),
         EMAIL_UNSUBSCRIBE_URL="https://app.agroverse.example/unsubscribe",
         TURNSTILE_SITE_KEY="0x4AAAAAAA",
         TURNSTILE_SECRET_KEY="0x4BBBBBBB",
@@ -37,6 +38,17 @@ def _valid_production_settings() -> Settings:
 
 def test_valid_production_configuration_passes() -> None:
     validate_production_configuration(_valid_production_settings())
+
+
+def test_production_r2_configuration_does_not_require_s3_credentials_or_boto3(monkeypatch) -> None:
+    settings = _valid_production_settings()
+    settings.STORAGE_BACKEND = "r2"
+    settings.S3_BUCKET_NAME = ""
+    settings.S3_ACCESS_KEY_ID = ""
+    settings.S3_SECRET_ACCESS_KEY = ""
+    monkeypatch.setitem(sys.modules, "boto3", None)
+
+    validate_production_configuration(settings)
 
 
 def test_production_s3_requires_boto3(monkeypatch) -> None:
@@ -68,6 +80,18 @@ def test_production_requires_a_distinct_vault_key() -> None:
         assert "different from JWT_SECRET_KEY" in str(exc)
     else:  # pragma: no cover
         raise AssertionError("Expected production configuration to separate Vault and JWT keys")
+
+
+def test_production_requires_a_valid_resend_webhook_signing_secret() -> None:
+    settings = _valid_production_settings()
+    settings.EMAIL_WEBHOOK_SECRET = "generic-shared-token"
+
+    try:
+        validate_production_configuration(settings)
+    except RuntimeError as exc:
+        assert "EMAIL_WEBHOOK_SECRET must be a valid Resend signing secret" in str(exc)
+    else:  # pragma: no cover
+        raise AssertionError("Expected production configuration to reject a generic webhook token")
 
 
 def test_local_defaults_are_rejected_for_production() -> None:

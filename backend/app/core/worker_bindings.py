@@ -1,12 +1,13 @@
 """Translate Cloudflare Hyperdrive bindings into database environment settings."""
 
 import os
+from urllib.parse import unquote, urlparse
 
 SECURE_WORKER_ENVIRONMENTS = {"staging", "production"}
 
 
 def _pg8000_url(value) -> str:
-    return str(value).replace("postgresql://", "postgresql+pg8000://", 1)
+    return "postgresql+pg8000://" + str(value).split("://", 1)[1]
 
 
 def load_database_bindings(env, environ: dict[str, str] | None = None) -> None:
@@ -56,12 +57,12 @@ def validate_worker_bindings(env) -> None:
     """
     app_env = getattr(env, "APP_ENV", None)
     if app_env is None or not str(app_env).strip():
-        raise RuntimeError("Cloudflare Worker requires an APP_ENV binding; refusing local development defaults.")
+        raise RuntimeError(
+            "Cloudflare Worker requires an APP_ENV binding; refusing local development defaults."
+        )
     environment = str(app_env).strip().lower()
     if environment not in SECURE_WORKER_ENVIRONMENTS:
-        raise RuntimeError(
-            f"Cloudflare Worker APP_ENV must be staging or production, got '{environment}'."
-        )
+        raise RuntimeError(f"Cloudflare Worker APP_ENV must be staging or production, got '{environment}'.")
 
     missing = []
     for name in (
@@ -78,9 +79,6 @@ def validate_worker_bindings(env) -> None:
         "EMAIL_FROM",
         "EMAIL_DOMAIN_VERIFIED",
         "STORAGE_BACKEND",
-        "S3_BUCKET_NAME",
-        "S3_ACCESS_KEY_ID",
-        "S3_SECRET_ACCESS_KEY",
         "OPENAI_COMPAT_BASE_URL",
         "OPENAI_COMPAT_MODEL",
         "OPENAI_COMPAT_API_KEY",
@@ -89,16 +87,36 @@ def validate_worker_bindings(env) -> None:
         if value is None or not str(value).strip():
             missing.append(name)
     if missing:
-        raise RuntimeError(
-            "Cloudflare Worker secure bindings are incomplete: " + ", ".join(missing)
-        )
+        raise RuntimeError("Cloudflare Worker secure bindings are incomplete: " + ", ".join(missing))
+
+    storage_backend = str(getattr(env, "STORAGE_BACKEND", "")).strip().lower()
+    if storage_backend == "r2":
+        if getattr(env, "PRIVATE_STORAGE", None) is None:
+            raise RuntimeError("STORAGE_BACKEND=r2 requires the PRIVATE_STORAGE R2 binding.")
+    elif storage_backend in {"s3", "minio"}:
+        missing_s3 = [
+            name
+            for name in ("S3_BUCKET_NAME", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY")
+            if not str(getattr(env, name, "") or "").strip()
+        ]
+        if missing_s3:
+            raise RuntimeError("S3 storage bindings are incomplete: " + ", ".join(missing_s3))
+    else:
+        raise RuntimeError("Secure Worker STORAGE_BACKEND must be r2, s3, or minio.")
 
     runtime = getattr(env, "HYPERDRIVE", None)
     admin = getattr(env, "HYPERDRIVE_ADMIN", None)
-    if getattr(runtime, "connectionString", None) is None:
-        raise RuntimeError("Cloudflare Worker requires an isolated HYPERDRIVE runtime binding.")
-    if getattr(admin, "connectionString", None) is None:
-        raise RuntimeError("Cloudflare Worker requires a distinct HYPERDRIVE_ADMIN binding.")
+
+    def database_role(binding, name):
+        url = urlparse(str(getattr(binding, "connectionString", "") or "").strip())
+        role = unquote(url.username or "").strip()
+        if url.scheme not in {"postgres", "postgresql"} or not role or not url.hostname:
+            raise RuntimeError(f"Cloudflare Worker requires a distinct {name} binding.")
+        return role
+
+    admin_role = database_role(admin, "HYPERDRIVE_ADMIN")
+    if database_role(runtime, "HYPERDRIVE") == admin_role:
+        raise RuntimeError("HYPERDRIVE_ADMIN must use a separate database role.")
 
     turnstile_enforce = getattr(env, "TURNSTILE_ENFORCE", None)
     if str(turnstile_enforce).strip().lower() not in {"1", "true", "yes", "on"}:
