@@ -19,6 +19,7 @@ def main() -> None:
         raise RuntimeError("DATABASE_URL must include an application role, password, and database")
 
     with admin_engine.begin() as conn:
+        migration_owner = conn.execute(text("SELECT current_user")).scalar_one()
         exists = conn.execute(
             text("SELECT 1 FROM pg_roles WHERE rolname = :role_name"),
             {"role_name": role_name},
@@ -45,7 +46,23 @@ def main() -> None:
             f'TO "{role_name.replace(chr(34), chr(34) * 2)}"',
         )
         conn.exec_driver_sql(
-            f'GRANT USAGE, CREATE ON SCHEMA public TO "{role_name.replace(chr(34), chr(34) * 2)}"',
+            f'GRANT USAGE ON SCHEMA public TO "{role_name.replace(chr(34), chr(34) * 2)}"',
+        )
+        quoted_role = f'"{role_name.replace(chr(34), chr(34) * 2)}"'
+        quoted_owner = f'"{migration_owner.replace(chr(34), chr(34) * 2)}"'
+        conn.exec_driver_sql(
+            f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {quoted_role}"
+        )
+        conn.exec_driver_sql(
+            f"GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO {quoted_role}"
+        )
+        conn.exec_driver_sql(
+            f"ALTER DEFAULT PRIVILEGES FOR ROLE {quoted_owner} IN SCHEMA public "
+            f"GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {quoted_role}"
+        )
+        conn.exec_driver_sql(
+            f"ALTER DEFAULT PRIVILEGES FOR ROLE {quoted_owner} IN SCHEMA public "
+            f"GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO {quoted_role}"
         )
 
 

@@ -101,7 +101,13 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -c "GRANT ALL PRIVILEGES ON DATABASE agroverse_test TO agroverse_test;"
           psql -h 127.0.0.1 -U postgres -d agroverse_test -v ON_ERROR_STOP=1 \
-            -c "GRANT USAGE, CREATE ON SCHEMA public TO agroverse_test;"
+            -c "GRANT USAGE ON SCHEMA public TO agroverse_test;"
+          psql -h 127.0.0.1 -U postgres -d agroverse_test -v ON_ERROR_STOP=1 \
+            -c "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO agroverse_test;"
+          psql -h 127.0.0.1 -U postgres -d agroverse_test -v ON_ERROR_STOP=1 \
+            -c "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO agroverse_test;"
+          psql -h 127.0.0.1 -U postgres -d agroverse_test -v ON_ERROR_STOP=1 \
+            -c "CREATE EXTENSION IF NOT EXISTS vector; GRANT USAGE ON TYPE vector TO agroverse_test;"
 
       - name: Backend lint (ruff)
         working-directory: backend
@@ -223,7 +229,13 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -c "GRANT ALL PRIVILEGES ON DATABASE agroverse_e2e TO agroverse_e2e;"
           psql -h 127.0.0.1 -U postgres -d agroverse_e2e -v ON_ERROR_STOP=1 \
-            -c "GRANT USAGE, CREATE ON SCHEMA public TO agroverse_e2e;"
+            -c "GRANT USAGE ON SCHEMA public TO agroverse_e2e;"
+          psql -h 127.0.0.1 -U postgres -d agroverse_e2e -v ON_ERROR_STOP=1 \
+            -c "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO agroverse_e2e;"
+          psql -h 127.0.0.1 -U postgres -d agroverse_e2e -v ON_ERROR_STOP=1 \
+            -c "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO agroverse_e2e;"
+          psql -h 127.0.0.1 -U postgres -d agroverse_e2e -v ON_ERROR_STOP=1 \
+            -c "CREATE EXTENSION IF NOT EXISTS vector; GRANT USAGE ON TYPE vector TO agroverse_e2e;"
           python -m pip install --upgrade pip
           python -m pip install -e ".[production,test]"
           alembic upgrade head
