@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import math
 import re
 import uuid
 import zipfile
@@ -168,6 +169,49 @@ def rank_document_chunks(
             score=score,
         ))
     return sorted(ranked, key=lambda item: item.score, reverse=True)[: max(1, limit)]
+
+
+def rank_document_chunks_hybrid(
+    rows: list[Any], *, query: str, query_embedding: list[float], limit: int = 6,
+    semantic_weight: float = 0.65,
+) -> list[RankedDocumentChunk]:
+    """Combine tenant-filtered lexical matches with caller-provided embeddings.
+
+    Embeddings are supplied by a configured provider and are never fabricated.
+    Chunks without a stored vector retain lexical ranking only.
+    """
+    if not query_embedding or not 0 <= semantic_weight <= 1:
+        return rank_document_chunks(rows, query=query, limit=limit)
+    lexical = rank_document_chunks(rows, query=query, limit=max(limit, len(rows)))
+    lexical_scores = {
+        (item.document_id, item.page_number, item.location, item.content): item.score
+        for item in lexical
+    }
+    lexical_max = max(lexical_scores.values(), default=0.0) or 1.0
+    ranked: list[RankedDocumentChunk] = []
+    for row in rows:
+        vector = getattr(row, "embedding", None)
+        semantic = 0.0
+        if isinstance(vector, list) and len(vector) == len(query_embedding):
+            dot = sum(float(a) * float(b) for a, b in zip(vector, query_embedding))
+            norm_a = math.sqrt(sum(float(a) ** 2 for a in vector))
+            norm_b = math.sqrt(sum(float(b) ** 2 for b in query_embedding))
+            if norm_a and norm_b:
+                semantic = max(-1.0, min(1.0, dot / (norm_a * norm_b)))
+        lexical_score = lexical_scores.get(
+            (row.document_id, row.page_number, row.location, str(row.content or "")), 0.0
+        ) / lexical_max
+        if semantic <= 0 and lexical_score <= 0:
+            continue
+        ranked.append(RankedDocumentChunk(
+            document_id=row.document_id,
+            filename=row.document.original_filename,
+            page_number=row.page_number,
+            location=row.location,
+            content=str(row.content or ""),
+            score=(semantic_weight * semantic) + ((1 - semantic_weight) * lexical_score),
+        ))
+    return sorted(ranked, key=lambda item: item.score, reverse=True)[:max(1, limit)]
 
 
 def retrieve_document_chunks(

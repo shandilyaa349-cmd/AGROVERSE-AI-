@@ -4,6 +4,7 @@ import base64
 
 import pytest
 
+from app.services.email import GmailDraftAdapter
 from app.services.outreach_email import (
     InMemoryApprovalRecordStore,
     InMemorySuppressionChecker,
@@ -175,3 +176,26 @@ def test_gmail_reply_decodes_body_and_removes_quoted_history() -> None:
 def test_reply_normalization_requires_a_valid_sender() -> None:
     with pytest.raises(ReplyNormalizationError):
         normalize_inbound_reply({"data": {"subject": "No sender"}}, provider="resend")
+
+
+def test_gmail_adapter_creates_draft_and_never_calls_send(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        assert request.headers["Authorization"] == "Bearer test-token"
+        if request.url.path.endswith("/drafts"):
+            return httpx.Response(200, json={"id": "draft-x", "message": {"id": "msg-x"}})
+        return httpx.Response(200, json={"id": "msg-x", "threadId": "thread-x"})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    adapter = GmailDraftAdapter("test-token", client=client)
+    result = adapter.create_draft(to_email="test@example.invalid", subject="RFQ", text_body="Draft only")
+    message = adapter.get_message(message_id="msg-x")
+
+    assert result == {"draft_id": "draft-x", "message_id": "msg-x"}
+    assert message["threadId"] == "thread-x"
+    assert [request.method for request in requests] == ["POST", "GET"]
+    assert all("/messages/send" not in str(request.url) for request in requests)

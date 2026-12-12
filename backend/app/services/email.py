@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 import uuid
@@ -275,6 +276,54 @@ def get_email_adapter() -> EmailAdapter:
     if status["send_ready"] and status["backend"] == "local_inbox":
         return LocalInboxEmailAdapter(settings.LOCAL_EMAIL_INBOX_PATH)
     return UnavailableEmailAdapter(status["reason"])
+
+
+class GmailDraftAdapter:
+    """Create Gmail drafts through the Gmail API; deliberately has no send method."""
+
+    API_ROOT = "https://gmail.googleapis.com/gmail/v1/users/me"
+
+    def __init__(self, access_token: str, *, client: httpx.Client | None = None) -> None:
+        if not access_token.strip():
+            raise ValueError("Gmail OAuth access token is required")
+        self._token = access_token
+        self._client = client or httpx.Client(timeout=10.0)
+
+    @staticmethod
+    def _raw_message(*, to_email: str, subject: str, text_body: str) -> str:
+        from email.message import EmailMessage
+
+        message = EmailMessage()
+        message["To"] = to_email
+        message["Subject"] = subject
+        message.set_content(text_body)
+        return base64.urlsafe_b64encode(message.as_bytes()).decode("ascii").rstrip("=")
+
+    def create_draft(self, *, to_email: str, subject: str, text_body: str) -> dict[str, str]:
+        response = self._client.post(
+            f"{self.API_ROOT}/drafts",
+            headers={"Authorization": f"Bearer {self._token}"},
+            json={"message": {"raw": self._raw_message(
+                to_email=to_email, subject=subject, text_body=text_body
+            )}},
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if not payload.get("id") or not payload.get("message", {}).get("id"):
+            raise ValueError("Gmail draft response is missing draft identifiers")
+        return {"draft_id": str(payload["id"]), "message_id": str(payload["message"]["id"])}
+
+    def get_message(self, *, message_id: str) -> dict:
+        response = self._client.get(
+            f"{self.API_ROOT}/messages/{message_id}",
+            headers={"Authorization": f"Bearer {self._token}"},
+            params={"format": "full"},
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if str(payload.get("id")) != message_id:
+            raise ValueError("Gmail returned a mismatched message identifier")
+        return payload
 
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@([^@\s]+)$")
