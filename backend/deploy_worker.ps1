@@ -1,7 +1,8 @@
 param(
     [switch]$DryRun,
+    [Parameter(Mandatory = $true)]
     [ValidateSet("production", "staging")]
-    [string]$Environment = "production"
+    [string]$Environment
 )
 
 $ErrorActionPreference = "Stop"
@@ -40,11 +41,14 @@ foreach ($package in @("pypdf", "openpyxl", "et_xmlfile")) {
 }
 
 $config = Get-Content -LiteralPath $sourceConfig -Raw | ConvertFrom-Json
-if ($Environment -eq "staging") {
+if ($Environment -eq "staging" -and -not $DryRun) {
     $configText = Get-Content -LiteralPath $sourceConfig -Raw
     if ($configText -match '"id"\s*:\s*"0{31,}') {
         throw "Staging Hyperdrive IDs are placeholders. Create isolated Neon-connected Hyperdrive resources and replace both IDs before packaging."
     }
+}
+elseif ($Environment -eq "staging" -and $DryRun) {
+    Write-Warning "Staging dry run: Hyperdrive IDs are placeholders, so deployment is intentionally not permitted."
 }
 $config.main = "src/worker.py"
 $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $stage "wrangler.jsonc") -Encoding utf8
