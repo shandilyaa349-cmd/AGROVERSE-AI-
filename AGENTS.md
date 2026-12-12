@@ -17,3 +17,15 @@
 - Do not access production data, deploy production, send real outreach, or enable outreach autopilot during debugging.
 - Do not print tokens, API keys, database URLs, or email contents containing secrets.
 - Treat provider integrations as unverified until a safe staging probe proves the live contract.
+
+## Release continuation record — 2026-12-12
+
+Starting verified staging HEAD for this pass: `93bc9527da72b8736e16fca8e36e6794047accd6`. Preserve all unrelated untracked/local artifacts; stage only reviewed source, tests, and the five consolidated release documents.
+
+- Resend webhook now verifies Svix signatures on the exact raw request body, rejects invalid timestamps/signatures/secrets, and enforces a streaming `MAX_UPLOAD_BYTES` cap. Focused backend tests passed (19); independent security review found no remaining issue.
+- Local Ollama is reachable on loopback. qwen3:4b generation and tool-call-shaped output plus nomic-embed-text embeddings succeeded locally. This is not staging-provider evidence.
+- Vinext staging build completed locally (23 routes). No deployment was performed.
+- Full backend suite is blocked by unavailable PostgreSQL on 127.0.0.1:5439 and unavailable Docker engine (167 passed, 21 failed, 4 skipped in this attempt).
+- Cloudflare staging API Worker is absent, R2 is disabled, Hyperdrive IDs are placeholders, and the existing Pages project uses incompatible `.next` output. Neon staging branch status is unverified.
+- No production DB, deploy, DNS, email, campaign, autopilot, or TinyFish paid request was touched.
+- Resume from `docs/ENGINEERING_TASK_BOARD.md`, `docs/INTEGRATION_MATRIX.md`, `docs/RELEASE_GATES.md`, and `docs/EXTERNAL_BLOCKERS.md`; these are evidence/status documents, not permission to perform external actions.

@@ -15,6 +15,7 @@ import httpx
 
 from app.core.config import get_settings
 from app.core.database import get_admin_session
+from app.core.resend_webhook import is_resend_signing_secret_valid
 from app.services.email_suppressions import is_email_suppressed
 
 
@@ -343,7 +344,7 @@ def get_email_status(settings=None) -> dict[str, object]:
     backend = settings.EMAIL_BACKEND.strip().lower()
     is_production = settings.APP_ENV.strip().lower() == "production"
     domain_is_real = _sender_domain_is_real(settings.EMAIL_FROM)
-    webhook_configured = bool(settings.EMAIL_WEBHOOK_SECRET.strip())
+    webhook_configured = is_resend_signing_secret_valid(settings.EMAIL_WEBHOOK_SECRET.strip())
     unsubscribe_configured = bool(settings.EMAIL_UNSUBSCRIBE_URL.strip())
 
     if backend == "local_inbox":
@@ -386,7 +387,7 @@ def get_email_status(settings=None) -> dict[str, object]:
     elif not settings.EMAIL_DOMAIN_VERIFIED:
         reason = "EMAIL_DOMAIN_VERIFIED must be true after the sending domain is verified with Resend."
     elif not webhook_configured:
-        reason = "EMAIL_WEBHOOK_SECRET is required for bounce, complaint, and unsubscribe handling."
+        reason = "EMAIL_WEBHOOK_SECRET must be a valid Resend signing secret (whsec_...) for bounce, complaint, and unsubscribe handling."
     elif not unsubscribe_configured:
         reason = "EMAIL_UNSUBSCRIBE_URL is required for production transactional email headers."
     else:

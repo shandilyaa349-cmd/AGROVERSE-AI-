@@ -4,6 +4,8 @@ from urllib.parse import urlparse
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.core.resend_webhook import is_resend_signing_secret_valid
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -195,8 +197,10 @@ def validate_production_configuration(settings: Settings) -> None:
         errors.append("Transactional email provider and verified sender domain are required")
     if not email_domain or email_domain.endswith(".example") or "." not in email_domain:
         errors.append("EMAIL_FROM must use a real production sending domain")
-    if not settings.EMAIL_WEBHOOK_SECRET.strip() or not settings.EMAIL_UNSUBSCRIBE_URL.strip():
-        errors.append("Email webhook and unsubscribe configuration are required")
+    if not is_resend_signing_secret_valid(settings.EMAIL_WEBHOOK_SECRET.strip()):
+        errors.append("EMAIL_WEBHOOK_SECRET must be a valid Resend signing secret (whsec_...)")
+    if not settings.EMAIL_UNSUBSCRIBE_URL.strip():
+        errors.append("Email unsubscribe configuration is required")
 
     if not settings.TURNSTILE_SITE_KEY.strip() or not settings.TURNSTILE_SECRET_KEY.strip():
         errors.append("TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY are required")

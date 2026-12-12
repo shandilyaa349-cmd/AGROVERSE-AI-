@@ -1,0 +1,23 @@
+# Integration Matrix
+
+Updated: 2026-12-12. Status labels reflect only evidence collected in the current implementation pass.
+
+| Integration | Status | Evidence / gap |
+|---|---|---|
+| GitHub CI | LIVE PASSED (baseline) | Staging commit `93bc952` CI run `48940395733` concluded success. CI must rerun after new commit. |
+| PostgreSQL local | BLOCKED | Connection refused at `127.0.0.1:5439`; Docker Desktop engine unavailable. |
+| Neon staging | UNVERIFIED | No current read-only Neon session evidence for expiry, TLS, role grants, schema revision, or rollback. |
+| Cloudflare API Worker | BLOCKED | `agroverse-api-staging` not present (404). Local staging dry run packages 36,069.11 KiB uncompressed / 9,064.63 KiB gzip; below documented 64 MiB platform limit. |
+| Cloudflare Hyperdrive | BLOCKED | Staging config contains placeholder IDs; distinct runtime/admin resources not provisioned. |
+| Cloudflare R2 | BLOCKED | Account reports R2 must be enabled in dashboard (403 code 10042); bucket absent/unavailable. |
+| Cloudflare Workers AI binding | CONFIGURED LOCALLY / UNVERIFIED LIVE | Binding declared in staging Worker config; Worker does not exist yet. |
+| Cloudflare Cron | CONFIGURED LOCALLY / UNVERIFIED LIVE | Five-minute trigger declared; no deployed Worker to invoke it. |
+| Frontend Vinext | LOCAL PASSED | Compatibility check 92% (10 supported, 2 partial); staging build emitted 23 routes. No Worker deployment. |
+| Cloudflare Pages `frontend-staging` | BLOCKED | Project exists with `.next` artifact settings; incompatible with this repository's Vinext Worker output. |
+| Ollama | LOCAL PASSED | Local qwen3:4b generation/tool-call-shaped response and nomic-embed-text embedding succeeded. Remote Ollama is not configured/tested. |
+| Groq-compatible inference | UNVERIFIED | Provider settings exist; no authorized staging inference request was made. |
+| TinyFish | BLOCKED | Preserve remaining credit; deployed end-to-end ASK pipeline is unavailable and no paid/live research call was made. |
+| Resend webhook | LOCAL PASSED | Svix signature verification and bounded-body regressions pass locally. Staging secret and provider webhook are unverified. |
+| Gmail | UNVERIFIED | No live OAuth or authorized test mailbox evidence in this pass. No email sent. |
+| Sellbird MCP | UNVERIFIED | No connected workspace/tool evidence in this pass; campaigns remain inactive. |
+| Semantic RAG / persistent memory | NOT IMPLEMENTED / NOT VERIFIED | Existing ASK document path is lexical and tenant-scoped; semantic vector persistence and durable cross-restart memory are not proven. |
