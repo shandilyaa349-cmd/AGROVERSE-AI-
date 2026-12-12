@@ -45,3 +45,5 @@ Focused R2/Worker/config/MCP tests: 51 passed. ASK API, document, storage, Worke
 
 - CI 52 passed at 2b60fe1. Local Vinext build included the staging API and no default port-8001 loopback URL. Worker dry run at this revision was 36109.18 KiB raw and 9071.88 KiB gzip. Account quota and deployed CPU are unverified.
 - LOCAL PASSED for Ollama advisory tool validation. The 1B model returned schema fields instead of a query and the client rejected them on replay. The 3B model returned one ask_search proposal containing basmati. No tool execution or live buyer verification is implied. Four negative cases failed before validation, then all 23 ASK engine tests passed including charging invalid proposals.
+
+- a49b11c fixes NULL embeddings on ASK uploads. Direct assignment avoids querying pending inserts. Verify full answer citations on staging after deployment approval.

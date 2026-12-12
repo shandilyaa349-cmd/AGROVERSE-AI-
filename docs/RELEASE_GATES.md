@@ -50,3 +50,5 @@ Updated: 2026-12-12. Production recommendation: **NO-GO**. Staging deployment re
 - BLOCKED for live acceptance. Verify the actual Sellbird contract before granting anything. Keep deployment, delivery and paid research on hold. Verify staging frontend origin against the final Worker hostname before rollout. Both release decisions remain NO-GO.
 
 - LOCAL PASSED for the staging packaging script after including ReportLab, charset-normalizer and Pyodide Pillow. Two previews returned 44203.43 KiB raw and 11994.78 KiB gzip. Verified staged package directories and CPython 3.14 WASM imaging module. Live PDF rendering, CPU and memory remain BLOCKED until staging is available. Earlier package sizes excluded PDF dependencies.
+
+- LOCAL PASSED on a49b11c. Two fresh FastAPI processes with local Ollama nomic-embed-text and PostgreSQL. After restart tenant A returned one memory, one 768-dimensional chunk and one hybrid hit with a filename citation. Tenant B returned zero for all three. MOCK PASSED for three upload cases covering vector ordering, disabled embeddings and provider failure (503 with no document). Full generated answer and deployed persistence remain NOT TESTED.
