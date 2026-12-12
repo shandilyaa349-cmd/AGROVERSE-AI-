@@ -3,6 +3,7 @@
 from app.core.database import Base
 from app.models.ask import (
     AgentEvent,
+    AgentMemory,
     ApprovalEvent,
     AskConversation,
     AskDocument,
@@ -76,6 +77,7 @@ from app.models.trade import (
 
 __all__ = [
     "AgentEvent",
+    "AgentMemory",
     "AnalyticsEvent",
     "ApprovalEvent",
     "AskConversation",

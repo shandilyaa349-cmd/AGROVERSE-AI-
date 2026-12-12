@@ -1,0 +1,116 @@
+"""Tenant-configured Sellbird MCP adapter using the existing guarded MCP client.
+
+The adapter deliberately discovers tool names/schemas from the live endpoint;
+it does not invent a vendor-specific tool catalogue when Sellbird is unavailable.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from app.security.ask_guards import PluginSecurityError
+from app.trade_ai.ask.mcp_client import ASKMCPClient
+
+
+def _validate_schema(schema: Any, *, label: str) -> dict[str, Any]:
+    if not isinstance(schema, dict) or schema.get("type") != "object":
+        raise PluginSecurityError("sellbird_invalid_schema", f"Sellbird {label} schema must be a JSON object schema")
+    properties = schema.get("properties", {})
+    required = schema.get("required", [])
+    if not isinstance(properties, dict) or not isinstance(required, list):
+        raise PluginSecurityError("sellbird_invalid_schema", f"Sellbird {label} schema has invalid properties/required fields")
+    if any(not isinstance(name, str) or name not in properties for name in required):
+        raise PluginSecurityError("sellbird_invalid_schema", f"Sellbird {label} schema references an unknown required field")
+    return schema
+
+
+class SellbirdMCPAdapter:
+    """MCP discovery and invocation with per-instance tool allowlisting.
+
+    Callers must pass the organization-specific endpoint and token obtained from
+    the encrypted integration vault. Mutating tools require explicit approval.
+    """
+
+    def __init__(
+        self,
+        *,
+        endpoint: str,
+        instance_slug: str,
+        allowed_tools: Sequence[str],
+        bearer_token: str | None = None,
+        client: ASKMCPClient | None = None,
+    ) -> None:
+        if not endpoint or not instance_slug:
+            raise ValueError("Sellbird endpoint and instance slug are required")
+        self.endpoint = endpoint
+        self.instance_slug = instance_slug
+        self.allowed_tools = frozenset(allowed_tools)
+        self.bearer_token = bearer_token
+        self.client = client or ASKMCPClient()
+        self._tools: dict[str, dict[str, Any]] = {}
+
+    def discover(self) -> list[dict[str, Any]]:
+        tools = self.client.discover_remote_http_tools(
+            url=self.endpoint,
+            instance_slug=self.instance_slug,
+            bearer_token=self.bearer_token,
+        )
+        accepted: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for tool in tools:
+            name = tool.get("tool_name")
+            if not isinstance(name, str) or not name or name in seen:
+                raise PluginSecurityError("sellbird_invalid_tool", "Sellbird returned an empty or duplicate tool name")
+            seen.add(name)
+            schema = _validate_schema(tool.get("input_schema"), label=f"{name} input")
+            output_schema = tool.get("output_schema")
+            if output_schema is not None:
+                _validate_schema(output_schema, label=f"{name} output")
+            normalized = {**tool, "input_schema": schema, "output_schema": output_schema}
+            self._tools[name] = normalized
+            if name in self.allowed_tools:
+                accepted.append(normalized)
+        return accepted
+
+    def invoke(
+        self,
+        *,
+        tool_name: str,
+        arguments: dict[str, Any],
+        approval_confirmed: bool = False,
+    ) -> dict[str, Any]:
+        tool = self._tools.get(tool_name)
+        if tool is None or tool_name not in self.allowed_tools:
+            raise PluginSecurityError("sellbird_tool_not_allowed", "Sellbird tool has not been discovered and allowlisted")
+        if not isinstance(arguments, dict):
+            raise PluginSecurityError("sellbird_invalid_arguments", "Sellbird tool arguments must be an object")
+        schema = tool["input_schema"]
+        missing = [name for name in schema.get("required", []) if name not in arguments]
+        if missing:
+            raise PluginSecurityError("sellbird_invalid_arguments", "Required Sellbird tool arguments are missing")
+        properties = schema.get("properties", {})
+        additional = schema.get("additionalProperties", True)
+        if additional is False and set(arguments) - set(properties):
+            raise PluginSecurityError("sellbird_invalid_arguments", "Unexpected Sellbird tool arguments")
+        result = self.client.invoke_remote_http_tool(
+            url=self.endpoint,
+            tool_name=tool_name,
+            arguments=arguments,
+            is_enabled=True,
+            grant_revoked=False,
+            allowed_tools=tuple(self.allowed_tools),
+            is_read_only=bool(tool.get("is_read_only", False)),
+            requires_confirmation=bool(tool.get("requires_confirmation", True)),
+            approval_confirmed=approval_confirmed,
+            bearer_token=self.bearer_token,
+        )
+        output_schema = tool.get("output_schema")
+        if output_schema is not None:
+            value = result.get("result")
+            if not isinstance(value, Mapping):
+                raise PluginSecurityError("sellbird_invalid_output", "Sellbird tool returned a non-object result")
+            required = output_schema.get("required", [])
+            if any(name not in value for name in required):
+                raise PluginSecurityError("sellbird_invalid_output", "Sellbird tool output is missing required fields")
+        return result

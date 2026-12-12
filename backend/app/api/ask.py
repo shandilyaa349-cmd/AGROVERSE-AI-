@@ -75,6 +75,7 @@ from app.schemas.ask import (
 )
 from app.security.sanitization import AllowedUploadPolicy, UploadValidationError, validate_upload
 from app.services.ask_documents import DocumentExtractionError, chunk_extracted_pages, extract_document
+from app.services.ask_embeddings import EmbeddingProviderError, embed_texts
 from app.services.ask_reports import build_ask_report_pdf
 from app.services.ask_store import export_dataset_bytes, populate_dataset_rows
 from app.services.audit import record_audit_log
@@ -197,11 +198,14 @@ async def upload_ask_document(
         )
         extracted_pages = extract_document(validated.safe_filename, validated.content_type, data)
         chunks = chunk_extracted_pages(extracted_pages)
+        vectors = embed_texts([chunk["content"] for chunk in chunks])
     except UploadValidationError as exc:
         code = status.HTTP_413_CONTENT_TOO_LARGE if exc.code in {"file_too_large", "oversize_upload"} else status.HTTP_422_UNPROCESSABLE_ENTITY
         raise HTTPException(status_code=code, detail=str(exc)) from exc
     except DocumentExtractionError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    except EmbeddingProviderError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
 
     quota = db.query(OrgQuota).filter(OrgQuota.organization_id == auth.org_id).first()
     if quota and quota.storage_bytes_used + len(data) > quota.storage_bytes_limit:
@@ -257,6 +261,15 @@ async def upload_ask_document(
             )
             for index, chunk in enumerate(chunks)
         ])
+        if vectors is not None:
+            for row, vector in zip(
+                db.query(AskDocumentChunk)
+                .filter(AskDocumentChunk.document_id == document.id)
+                .order_by(AskDocumentChunk.chunk_index)
+                .all(),
+                vectors,
+            ):
+                row.embedding = vector
         if quota:
             quota.storage_bytes_used += stored.size_bytes
         record_audit_log(

@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from app.api.ask import router as ask_router
 from app.api.v1 import (
     admin,
+    agent_memory,
     auth,
     catalog,
     email,
@@ -304,6 +305,7 @@ def create_app() -> FastAPI:
     app.include_router(verification.router, prefix=prefix)
     app.include_router(leads.router, prefix=prefix)
     app.include_router(admin.router, prefix=prefix)
+    app.include_router(agent_memory.router, prefix=prefix)
     app.include_router(platform.router, prefix=prefix)
     app.include_router(integrations.router, prefix=prefix)
     if security_router is not None:

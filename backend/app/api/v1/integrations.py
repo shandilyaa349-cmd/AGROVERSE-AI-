@@ -328,6 +328,8 @@ def configure_integration(
             organization_id=auth.org_id,
             name=payload.credential_ref_name or f"{cat.slug if cat else 'integration'}_secret",
             secret_value=payload.secret_value,
+            secret_type=payload.credential_secret_type or "api_key",
+            domain_scope=payload.credential_domain_scope,
             instance_id=inst.id,
         )
 

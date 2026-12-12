@@ -16,11 +16,11 @@ from app.security.ask_guards import VaultCrypto, VaultCryptoError, mask_secret_r
 def get_vault_crypto() -> VaultCrypto:
     settings = get_settings()
     master = settings.VAULT_MASTER_KEY.strip()
-    is_production = settings.APP_ENV.strip().lower() == "production"
-    if is_production and not master:
-        raise VaultCryptoError("VAULT_MASTER_KEY must be configured in production.")
-    if is_production and master == settings.JWT_SECRET_KEY:
-        raise VaultCryptoError("VAULT_MASTER_KEY must be different from JWT_SECRET_KEY.")
+    is_secure_environment = settings.APP_ENV.strip().lower() in {"staging", "production"}
+    if is_secure_environment and not master:
+        raise VaultCryptoError("VAULT_MASTER_KEY must be configured in staging and production.")
+    if is_secure_environment and master == settings.JWT_SECRET_KEY:
+        raise VaultCryptoError("VAULT_MASTER_KEY must be different from JWT_SECRET_KEY in staging and production.")
     # Development keeps the existing local workflow when no Vault key exists.
     # If a dedicated key is introduced later, retain the old JWT-derived key
     # only as a development migration reader; all new ciphertext uses the
@@ -30,7 +30,7 @@ def get_vault_crypto() -> VaultCrypto:
         previous_secrets: list[tuple[str, str]] = []
     else:
         previous_secrets = []
-        if not is_production and master != settings.JWT_SECRET_KEY:
+        if not is_secure_environment and master != settings.JWT_SECRET_KEY:
             # Existing development ciphertexts used the v1 salt with JWT_SECRET_KEY.
             previous_secrets.append(("v1", settings.JWT_SECRET_KEY))
     return VaultCrypto(master_secret=master, key_version="v1", previous_secrets=previous_secrets)

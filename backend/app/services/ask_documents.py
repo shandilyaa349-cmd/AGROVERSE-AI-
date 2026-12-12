@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.models.ask import AskDocumentChunk
+from app.services.ask_embeddings import embed_texts
 
 _MAX_EXTRACTED_CHARS = 2_000_000
 _CHUNK_SIZE = 1_200
@@ -233,7 +234,10 @@ def retrieve_document_chunks(
         )
         .all()
     )
-    return rank_document_chunks(rows, query=query, limit=limit)
+    query_vectors = embed_texts([query])
+    if query_vectors is None:
+        return rank_document_chunks(rows, query=query, limit=limit)
+    return rank_document_chunks_hybrid(rows, query=query, query_embedding=query_vectors[0], limit=limit)
 
 
 def render_document_context(chunks: list[RankedDocumentChunk]) -> str:

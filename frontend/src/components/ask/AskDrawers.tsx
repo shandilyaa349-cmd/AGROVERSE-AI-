@@ -80,6 +80,8 @@ export function AskDrawers({
   const [configJsonText, setConfigJsonText] = useState("{}");
   const [configCredName, setConfigCredName] = useState("");
   const [configCredValue, setConfigCredValue] = useState("");
+  const [configCredType, setConfigCredType] = useState<"api_key" | "oauth_access_token" | "oauth_refresh_token" | "oauth_client_id" | "oauth_client_secret">("api_key");
+  const [configCredDomain, setConfigCredDomain] = useState("");
   const [toolsMap, setToolsMap] = useState<Record<string, IntegrationToolItem[]>>({});
   const [usageMap, setUsageMap] = useState<Record<string, IntegrationUsageItem[]>>({});
 
@@ -141,6 +143,8 @@ export function AskDrawers({
         config_json: parsedConfig,
         credential_ref_name: configCredName.trim() || undefined,
         secret_value: configCredValue || undefined,
+        credential_secret_type: configCredType,
+        credential_domain_scope: configCredDomain.trim() || undefined,
       });
       setConfigTargetId(null);
       setConfigCredValue("");
@@ -593,6 +597,24 @@ export function AskDrawers({
                           placeholder="Credential ref name"
                           value={configCredName}
                           onChange={(e) => setConfigCredName(e.target.value)}
+                          className="input-dark text-[11px]"
+                        />
+                        <select
+                          value={configCredType}
+                          onChange={(e) => setConfigCredType(e.target.value as typeof configCredType)}
+                          className="input-dark text-[11px]"
+                          aria-label="Credential type"
+                        >
+                          <option value="api_key">API key</option>
+                          <option value="oauth_access_token">OAuth access token</option>
+                          <option value="oauth_refresh_token">OAuth refresh token</option>
+                          <option value="oauth_client_id">OAuth client ID</option>
+                          <option value="oauth_client_secret">OAuth client secret</option>
+                        </select>
+                        <input
+                          placeholder="Credential domain scope (e.g. gmail.googleapis.com)"
+                          value={configCredDomain}
+                          onChange={(e) => setConfigCredDomain(e.target.value)}
                           className="input-dark text-[11px]"
                         />
                         <input

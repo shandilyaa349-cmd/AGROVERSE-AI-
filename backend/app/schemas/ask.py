@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -226,4 +226,8 @@ class IntegrationConfigureBody(BaseModel):
     config_json: dict[str, Any] = Field(default_factory=dict)
     credential_ref_name: Optional[str] = Field(default=None, max_length=120)
     secret_value: Optional[str] = Field(default=None, max_length=4000)
+    credential_secret_type: Optional[Literal[
+        "api_key", "oauth_access_token", "oauth_refresh_token", "oauth_client_id", "oauth_client_secret"
+    ]] = None
+    credential_domain_scope: Optional[str] = Field(default=None, max_length=200)
     consent_scopes_json: list[str] = Field(default_factory=list)

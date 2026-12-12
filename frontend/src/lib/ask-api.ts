@@ -304,6 +304,8 @@ export const askApi = {
       config_json?: Record<string, unknown>;
       credential_ref_name?: string;
       secret_value?: string;
+      credential_secret_type?: "api_key" | "oauth_access_token" | "oauth_refresh_token" | "oauth_client_id" | "oauth_client_secret";
+      credential_domain_scope?: string;
       consent_scopes_json?: string[];
     }
   ) =>

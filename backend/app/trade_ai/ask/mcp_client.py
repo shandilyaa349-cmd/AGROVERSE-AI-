@@ -83,6 +83,7 @@ class ASKMCPClient:
                     "namespaced_tool_name": self.namespace_tool_name(instance_slug, raw_name),
                     "description": str(t.get("description", ""))[:500],
                     "input_schema": t.get("inputSchema") or {"type": "object"},
+                    "output_schema": t.get("outputSchema"),
                     "is_read_only": read_only,
                     "requires_confirmation": not read_only,
                 }

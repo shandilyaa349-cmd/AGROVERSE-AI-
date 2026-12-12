@@ -222,6 +222,18 @@ export default function OutreachPage() {
     }
   };
 
+  const createGmailDraft = async (draft: Draft) => {
+    try {
+      const result = await apiFetch<{ draft_id: string }>(`/outreach/drafts/${draft.id}/gmail-draft`, {
+        method: "POST",
+        body: JSON.stringify({ approval_confirmed: true }),
+      });
+      setNotice(`Copied to Gmail Drafts (draft ${result.draft_id}). No email was sent.`);
+    } catch (err) {
+      setError(err);
+    }
+  };
+
   if (authLoading || loading) {
     return <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6"><LoadingSkeleton rows={8} /></div>;
   }
@@ -301,8 +313,8 @@ export default function OutreachPage() {
 
         <section className="panel p-5">
           <div className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-[#00d084]" /><h2 className="text-lg font-semibold text-white">Approval outbox</h2></div>
-          <p className="mt-1 text-xs text-slate-400">A draft is not sent until you approve the exact message. Sending still requires a verified, opted-in recipient.</p>
-          <div className="mt-4 space-y-3">{drafts.length === 0 ? <p className="text-sm text-slate-500">No message drafts yet.</p> : drafts.map((draft) => <div key={draft.id} className="rounded-lg border border-[#25334d] p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-medium text-white">{draft.subject}</p><p className="text-xs text-slate-500">{draft.recipient_email}</p></div><StatusPill label={draft.status} /></div><p className="mt-2 line-clamp-3 whitespace-pre-line text-xs text-slate-300">{draft.body}</p>{draft.status === "pending_approval" && <label className="mt-3 flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={Boolean(reviewedDraft[draft.id])} onChange={(e) => setReviewedDraft((prev) => ({ ...prev, [draft.id]: e.target.checked }))} /> I reviewed this exact message</label>}<div className="mt-3 flex gap-2">{draft.status === "pending_approval" && <button type="button" disabled={!reviewedDraft[draft.id]} onClick={() => void updateDraft(draft.id, "approve")} className="btn-secondary inline-flex items-center gap-2"><CheckCircle2 className="h-4 w-4" /> Approve</button>}{draft.status === "approved" && <button type="button" onClick={() => void updateDraft(draft.id, "send")} className="btn-primary inline-flex items-center gap-2"><Mail className="h-4 w-4" /> Send one email</button>}</div></div>)}</div>
+          <p className="mt-1 text-xs text-slate-400">Review each message before approval. Copying to Gmail creates a Gmail Draft only; it does not send.</p>
+          <div className="mt-4 space-y-3">{drafts.length === 0 ? <p className="text-sm text-slate-500">No message drafts yet.</p> : drafts.map((draft) => <div key={draft.id} className="rounded-lg border border-[#25334d] p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-medium text-white">{draft.subject}</p><p className="text-xs text-slate-500">{draft.recipient_email}</p></div><StatusPill label={draft.status} /></div><p className="mt-2 line-clamp-3 whitespace-pre-line text-xs text-slate-300">{draft.body}</p>{draft.status === "pending_approval" && <label className="mt-3 flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={Boolean(reviewedDraft[draft.id])} onChange={(e) => setReviewedDraft((prev) => ({ ...prev, [draft.id]: e.target.checked }))} /> I reviewed this exact message</label>}<div className="mt-3 flex gap-2">{draft.status === "pending_approval" && <button type="button" disabled={!reviewedDraft[draft.id]} onClick={() => void updateDraft(draft.id, "approve")} className="btn-secondary inline-flex items-center gap-2"><CheckCircle2 className="h-4 w-4" /> Approve</button>}{["pending_approval", "approved"].includes(draft.status) && <button type="button" disabled={draft.status === "pending_approval" && !reviewedDraft[draft.id]} onClick={() => void createGmailDraft(draft)} className="btn-secondary inline-flex items-center gap-2"><Mail className="h-4 w-4" /> Create Gmail draft</button>}</div></div>)}</div>
         </section>
       </div>
 
