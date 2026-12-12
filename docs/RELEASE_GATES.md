@@ -4,7 +4,7 @@ Updated: 2026-12-12. Production recommendation: **NO-GO**. Staging deployment re
 
 ## Required gates
 
-- [x] GitHub CI on code commit `ea737647526f45913ad6623ec22981a123445686`: run `48948006044` succeeded, including PostgreSQL-backed backend tests, frontend checks, and Playwright E2E.
+- [x] GitHub CI on sprint commit `cff1587f2f87b16af61f99353df06102a218dc93`: run 50 (`48967689867`) succeeded, including PostgreSQL backend lint/typecheck/migrations/pytest, frontend lint/typecheck/build, secret scan, Docker Compose validation, and Playwright E2E.
 - [x] Resend webhook security regressions: focused test set passed (19 tests); independent review found no remaining issue.
 - [x] Frontend Vinext staging build: local build completed and emitted 23 routes.
 - [x] Sellbird MCP safe defaults: operation/action controls use a local reviewed allowlist (empty until a real provider contract is reviewed); unknown operation values and active-state toggles fail closed. Tenant grants, admin confirmation/audit, DNS pinning and schema-drift revocation remain enforced. Local full backend suite passes; live workspace remains unverified.
