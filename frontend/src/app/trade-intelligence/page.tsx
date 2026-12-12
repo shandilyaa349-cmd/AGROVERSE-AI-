@@ -55,17 +55,31 @@ export default function TradeIntelligencePage() {
   const [draftProduct, setDraftProduct] = useState("1121 Basmati Rice");
   const [draftHs, setDraftHs] = useState("100630");
 
-  const loadObservations = useCallback(async () => {
-    try {
+  const [observationError, setObservationError] = useState<unknown>(null);
+  const [observationsLoading, setObservationsLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
       const qs = buildQueryString({ hs_code: obsHs.trim() || undefined });
-      const res = await apiFetch<TradeObservationOut[]>(`/trade-ai/observations${qs}`, {
-        auth: false,
-      });
-      setObservations(Array.isArray(res) ? res : []);
-    } catch {
-      // non-fatal
-    }
-  }, [obsHs]);
+      try {
+        const rows = await apiFetch<TradeObservationOut[]>(`/trade-ai/observations${qs}`, {
+          auth: false, signal: controller.signal,
+        });
+        if (!Array.isArray(rows)) throw new Error("Unexpected trade data response.");
+        if (!controller.signal.aborted) setObservations(rows);
+      } catch (err) {
+        if (!controller.signal.aborted) setObservationError(err);
+      } finally {
+        if (!controller.signal.aborted) setObservationsLoading(false);
+      }
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [obsHs, attempt]);
 
   const loadAuthenticatedIntel = useCallback(async () => {
     if (!isAuthenticated) {
@@ -95,7 +109,6 @@ export default function TradeIntelligencePage() {
     let active = true;
     Promise.resolve().then(() => {
       if (!active) return;
-      void loadObservations();
       if (isAuthenticated) {
         setLoading(true);
         void loadAuthenticatedIntel();
@@ -104,7 +117,7 @@ export default function TradeIntelligencePage() {
     return () => {
       active = false;
     };
-  }, [loadObservations, loadAuthenticatedIntel, isAuthenticated]);
+  }, [loadAuthenticatedIntel, isAuthenticated]);
 
   const handleRunMatch = async () => {
     setError(null);
@@ -255,7 +268,11 @@ export default function TradeIntelligencePage() {
             type="text"
             aria-label="Filter observations by HS code"
             value={obsHs}
-            onChange={(e) => setObsHs(e.target.value)}
+            onChange={(e) => {
+              setObservationsLoading(true);
+              setObservationError(null);
+              setObsHs(e.target.value);
+            }}
             placeholder="Filter HS (e.g. 1006)"
             className="input-dark max-w-[200px] font-mono"
           />
@@ -269,7 +286,15 @@ export default function TradeIntelligencePage() {
         </div>
 
         <div className="mt-4 overflow-x-auto">
-          {observations.length === 0 ? (
+          {observationsLoading ? (
+            <LoadingSkeleton rows={2} label="Loading trade observations" />
+          ) : observationError ? (
+            <ErrorBanner error={observationError} onRetry={() => {
+              setObservationError(null);
+              setObservationsLoading(true);
+              setAttempt((value) => value + 1);
+            }} />
+          ) : observations.length === 0 ? (
             <EmptyState
               title="No trade data available yet"
               description="Authorized trade flow records imported from UN Comtrade, FAOSTAT, APEDA, or DGFT appear here."
@@ -400,6 +425,18 @@ export default function TradeIntelligencePage() {
                     /></label>
                   </div>
                 </div>
+                {jobOrigin.trim().toUpperCase() === "IN" && jobDest.trim().toUpperCase() === "AE" &&
+                  jobHs.trim() === "100630" && jobCategory.trim().toLowerCase() === "rice" && (
+                    <details className="rounded-lg border border-emerald-600/50 p-3 text-sm">
+                      <summary className="cursor-pointer font-semibold">India to UAE · Basmati rice shipment checks</summary>
+                      <p className="mt-2">HS 100630 covers milled rice beyond basmati. Confirm the tariff line and processing method before filing.</p>
+                      <ol className="mt-2 list-decimal space-y-2 pl-5">
+                        <li>Review <a className="underline" href="https://apeda.gov.in/FAQs_Related_RCAC" target="_blank" rel="noopener noreferrer">APEDA contract registration</a> and obtain the applicable RCAC for the export contract.</li>
+                        <li>For Dubai local sale, check product registration, label assessment and consignment release with <a className="underline" href="https://www.dm.gov.ae/dubai-municipality-services/" target="_blank" rel="noopener noreferrer">Dubai Municipality</a>. For other emirates, confirm the local process with the importer.</li>
+                      </ol>
+                      <p className="mt-2">These checks do not establish clearance or certify the shipment.</p>
+                    </details>
+                  )}
                 <div className="flex flex-wrap gap-2">
                   <button type="submit" className="btn-primary px-4 py-2 text-xs">
                     Run Research Job
