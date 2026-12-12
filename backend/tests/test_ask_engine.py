@@ -881,3 +881,24 @@ def test_ask_orchestrator_honors_explicit_default_ollama_model(monkeypatch: pyte
 
     assert "Local AI summary." in res.answer_markdown
     assert res.provider_used == "ollama:llama3.2:3b"
+
+
+@pytest.mark.parametrize("calls", [
+    [],
+    [{"function": {"name": "other", "arguments": {"query": "rice"}}}],
+    [{"function": {"name": "ask_search", "arguments": {"type": "object", "properties": {}}}}],
+    [{"function": {"name": "ask_search", "arguments": {"query": "rice", "extra": True}}}],
+])
+def test_ollama_rejects_invalid_proposals(monkeypatch, calls):
+    client = OllamaChatClient()
+    monkeypatch.setattr(client, "resolve_model", lambda model: "test")
+    response = httpx.Response(200, request=httpx.Request("POST", "http://localhost"),
+                              json={"message": {"tool_calls": calls}, "eval_count": 5, "prompt_eval_count": 7})
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: response)
+    schema = {"type": "object", "properties": {"query": {"type": "string"}},
+              "required": ["query"], "additionalProperties": False}
+    charges = []
+    with pytest.raises(ValueError, match="tool"):
+        client.chat_with_tools(messages=[], charge_tokens=charges.append, tools=[{"type":"function",
+            "function":{"name":"ask_search","parameters":schema}}])
+    assert charges == [12]
