@@ -11,9 +11,59 @@ import uuid
 
 import pytest
 from sqlalchemy import create_engine, text
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import Connection, make_url
 
 EXPECTED_ALEMBIC_HEAD = "f4b5c6d7e8f9"
+PRIVATE_TABLES = ("ask_documents", "ask_document_chunks", "agent_memories")
+CRUD_PRIVILEGES = ("SELECT", "INSERT", "UPDATE", "DELETE")
+
+
+def _assert_runtime_crud(conn: Connection) -> None:
+    for table in PRIVATE_TABLES:
+        for privilege in CRUD_PRIVILEGES:
+            granted = conn.execute(
+                text("SELECT has_table_privilege(current_user, :table_name, :privilege)"),
+                {"table_name": f"public.{table}", "privilege": privilege},
+            ).scalar_one()
+            assert granted is True, f"Runtime role lacks {privilege} on {table}"
+
+
+def _assert_distinct_identities(runtime: tuple[str, str], admin: tuple[str, str]) -> None:
+    assert set(runtime).isdisjoint(admin), "Runtime and admin must use distinct database identities"
+
+
+def _assert_private_documents(
+    conn: Connection, tenants: tuple[tuple[str, str], tuple[str, str]]
+) -> None:
+    # Run one read-only transaction per tenant. The transaction-local context
+    # must never leak into a subsequent request on a pooled connection.
+    for (org, document), (_, other_document) in (tenants, tenants[::-1]):
+        with conn.begin():
+            conn.execute(text("SET TRANSACTION READ ONLY"))
+            conn.execute(
+                text(
+                    "SELECT set_config('app.current_org_id', :org, true), "
+                    "set_config('app.current_role', 'buyer', true), "
+                    "set_config('app.bypass_rls', 'false', true)"
+                ),
+                {"org": org},
+            )
+            visible = conn.execute(
+                text(
+                    "SELECT id::text, organization_id::text FROM public.ask_documents "
+                    "WHERE id IN (CAST(:document AS uuid), CAST(:other_document AS uuid))"
+                ),
+                {"document": document, "other_document": other_document},
+            ).tuples().all()
+            assert (document, org) in visible, "Tenant cannot read its expected private test document"
+            assert visible == [(document, org)], "Tenant can read a private test document it does not own"
+
+
+def _required_uuid(name: str) -> str:
+    try:
+        return str(uuid.UUID(_required(name)))
+    except ValueError:
+        pytest.fail(f"{name} must be a UUID")
 
 
 def _required(name: str) -> str:
@@ -37,6 +87,8 @@ def test_isolated_neon_schema_roles_tls_and_rls_contract():
     admin_engine = _isolated_engine("AGROVERSE_ISOLATED_STAGING_ADMIN_DATABASE_URL")
     try:
         with runtime_engine.connect() as conn:
+            conn.execute(text("SET TRANSACTION READ ONLY"))
+            runtime_login, runtime_user = conn.execute(text("SELECT session_user, current_user")).one()
             assert (
                 conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
                 == EXPECTED_ALEMBIC_HEAD
@@ -57,16 +109,7 @@ def test_isolated_neon_schema_roles_tls_and_rls_contract():
                 is True
             )
 
-            for table in ("ask_documents", "ask_document_chunks", "agent_memories"):
-                assert (
-                    conn.execute(
-                        text(
-                            "SELECT has_table_privilege(current_user, :table_name, 'SELECT,INSERT,UPDATE,DELETE')"
-                        ),
-                        {"table_name": f"public.{table}"},
-                    ).scalar_one()
-                    is True
-                ), f"Runtime role lacks CRUD grants on {table}"
+            _assert_runtime_crud(conn)
             assert (
                 conn.execute(
                     text("SELECT has_type_privilege(current_user, 'public.vector', 'USAGE')")
@@ -89,6 +132,9 @@ def test_isolated_neon_schema_roles_tls_and_rls_contract():
                 assert protected is True, f"RLS is not enabled for {table}"
 
         with admin_engine.connect() as conn:
+            conn.execute(text("SET TRANSACTION READ ONLY"))
+            admin_login, admin_user = conn.execute(text("SELECT session_user, current_user")).one()
+            _assert_distinct_identities((runtime_login, runtime_user), (admin_login, admin_user))
             assert (
                 conn.execute(text("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")).scalar_one()
                 is True
@@ -106,30 +152,16 @@ def test_isolated_neon_schema_roles_tls_and_rls_contract():
 
 @pytest.mark.integration
 def test_isolated_neon_two_tenant_read_isolation():
-    org_a = _required("AGROVERSE_ISOLATED_TENANT_A")
-    org_b = _required("AGROVERSE_ISOLATED_TENANT_B")
-    try:
-        uuid.UUID(org_a)
-        uuid.UUID(org_b)
-    except ValueError:
-        pytest.fail("isolated tenant identifiers must be UUIDs")
-    if org_a == org_b:
-        pytest.fail("isolated tenant identifiers must be distinct")
+    org_a = _required_uuid("AGROVERSE_ISOLATED_TENANT_A")
+    org_b = _required_uuid("AGROVERSE_ISOLATED_TENANT_B")
+    doc_a = _required_uuid("AGROVERSE_ISOLATED_ASK_DOCUMENT_A")
+    doc_b = _required_uuid("AGROVERSE_ISOLATED_ASK_DOCUMENT_B")
+    assert org_a != org_b, "isolated tenants must be distinct"
+    assert doc_a != doc_b, "isolated private document fixtures must be distinct"
 
     engine = _isolated_engine("AGROVERSE_ISOLATED_STAGING_DATABASE_URL")
     try:
         with engine.connect() as conn:
-            for current_org, other_org in ((org_a, org_b), (org_b, org_a)):
-                conn.execute(
-                    text("SELECT set_config('app.current_org_id', :org, false)"), {"org": current_org}
-                )
-                conn.execute(text("SELECT set_config('app.bypass_rls', 'false', false)"))
-                cross_tenant_rows = conn.execute(
-                    text("SELECT count(*) FROM products WHERE organization_id = :other_org"),
-                    {"other_org": other_org},
-                ).scalar_one()
-                assert cross_tenant_rows == 0, (
-                    f"tenant {current_org} can read {cross_tenant_rows} product rows belonging to {other_org}"
-                )
+            _assert_private_documents(conn, ((org_a, doc_a), (org_b, doc_b)))
     finally:
         engine.dispose()
