@@ -6,6 +6,7 @@ Updated: 2026-12-12. Branch: `staging`. Starting HEAD reviewed: `93bc9527da72b87
 
 | Work item | Status | Evidence |
 |---|---|---|
+| GitHub CI | LIVE PASSED | Code commit `ea737647526f45913ad6623ec22981a123445686`, CI run `48948006044` concluded success with PostgreSQL-backed backend tests, frontend checks, secret scan, Docker validation, and Playwright E2E. |
 | Resend webhook signature verification | LOCAL PASSED | Svix v1 signature over raw body; five-minute timestamp window; malformed signing secrets rejected. Focused backend tests: 19 passed. Independent security review found no remaining body-size issue. |
 | Resend webhook body bounds | LOCAL PASSED | `Content-Length` precheck and incremental stream cap at `MAX_UPLOAD_BYTES`; oversized body rejected before JSON parsing or database writes. |
 | Ollama local inference | LOCAL PASSED | Live localhost requests to qwen3:4b (JSON response and tool-call-shaped output) and nomic-embed-text (768-dimension embedding). No tool was executed. Staging inference remains unverified. |

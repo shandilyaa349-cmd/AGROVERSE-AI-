@@ -4,7 +4,7 @@ Updated: 2026-12-12. Production recommendation: **NO-GO**. Staging deployment re
 
 ## Required gates
 
-- [x] Baseline CI on starting staging HEAD `93bc952`: run `48940395733` succeeded.
+- [x] GitHub CI on code commit `ea737647526f45913ad6623ec22981a123445686`: run `48948006044` succeeded, including PostgreSQL-backed backend tests, frontend checks, and Playwright E2E.
 - [x] Resend webhook security regressions: focused test set passed (19 tests); independent review found no remaining issue.
 - [x] Frontend Vinext staging build: local build completed and emitted 23 routes.
 - [ ] Full backend test suite against isolated PostgreSQL. Current local attempt: 167 passed, 21 failed, 4 skipped because PostgreSQL at `127.0.0.1:5439` refused connections; Docker engine unavailable.

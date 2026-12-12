@@ -12,6 +12,7 @@ Updated: 2026-12-12. Resource names only; no secret values are recorded here.
 | P1 | Gmail | Authorize a tenant-scoped OAuth app and isolated test mailbox with draft-only access suitable for draft creation/reply fixture tests. | Create and inspect drafts only; confirm no send permission/action. |
 | P1 | Sellbird | Authorize staging workspace and MCP discovery/read/draft permissions; campaign activation/autopilot disabled. | Safe contract tests and drafts using isolated test records only. |
 | P1 | TinyFish | Explicit approval for a bounded live staging research call; retain the remaining $2 until deployed ASK pipeline is ready. | Record real provider response/source URLs and balance before/after; no guessed contacts. |
+| P1 | Staging embeddings | Configure an authorized reachable 768-dimensional embedding endpoint and the `ASK_EMBEDDING_PROVIDER`, `ASK_EMBEDDING_BASE_URL`, `ASK_EMBEDDING_MODEL`, and (for OpenAI-compatible auth) `ASK_EMBEDDING_API_KEY` bindings. The local Ollama URL is loopback-only, and the declared Workers AI binding is not currently used by the Python embedding adapter. | Make an authorized staging embedding request, index a synthetic tenant-owned document, and verify the vector and cited retrieval without using production data. |
 | P1 | Local database service | Start PostgreSQL on local port 5439 or restore Docker Desktop engine. | Rerun PostgreSQL integration/full test suite using isolated fixtures, never production. |
 
 No external deployment, DNS mutation, paid research call, or outbound email is authorized by this document.
