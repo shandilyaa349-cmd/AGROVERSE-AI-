@@ -1,3 +1,4 @@
+import asyncio
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -72,9 +73,9 @@ def test_s3_storage_upload_read_and_presigned_download(monkeypatch) -> None:
     assert stored.storage_key.startswith("private/")
     assert stored.quarantine_status == "clean"
     assert backend.read_private_bytes(stored.storage_key) == b"hello storage"
-    assert backend.create_presigned_download_url(storage_key=stored.storage_key, expires_seconds=120).startswith(
-        "https://s3.example.test/"
-    )
+    assert backend.create_presigned_download_url(
+        storage_key=stored.storage_key, expires_seconds=120
+    ).startswith("https://s3.example.test/")
     backend.delete_private_object(stored.storage_key)
     assert [call[0] for call in calls] == ["put", "get", "presign", "delete"]
 
@@ -98,3 +99,52 @@ def test_s3_storage_fails_clearly_when_optional_dependency_is_disabled(monkeypat
 
     assert exc_info.value.status_code == 503
     assert "boto3 dependency is unavailable" in str(exc_info.value.detail)
+
+
+def test_cloudflare_r2_upload_read_delete_uses_private_binding(monkeypatch) -> None:
+    calls = []
+
+    class StoredBody:
+        async def arrayBuffer(self):
+            return bytearray(b"r2 private data")
+
+    class FakeBucket:
+        async def put(self, key, body, options):
+            calls.append(("put", key, body, options))
+
+        async def get(self, key):
+            calls.append(("get", key))
+            return StoredBody()
+
+        async def delete(self, key):
+            calls.append(("delete", key))
+
+    bucket = FakeBucket()
+    monkeypatch.setattr(storage, "get_settings", lambda: _settings(STORAGE_BACKEND="r2"))
+    monkeypatch.setenv("AGROVERSE_WORKER_RUNTIME", "1")
+    monkeypatch.setattr(storage, "_worker_r2_binding", lambda: bucket)
+
+    backend = storage.get_storage()
+    assert isinstance(backend, storage.CloudflareR2PrivateStorage)
+    stored = asyncio.run(
+        backend.save_private_upload(
+            org_id=uuid4(),
+            purpose="ask_document",
+            filename="evidence.txt",
+            content_type="text/plain",
+            data=b"r2 private data",
+        )
+    )
+    assert asyncio.run(backend.read_private_bytes(stored.storage_key)) == b"r2 private data"
+    asyncio.run(backend.delete_private_object(stored.storage_key))
+    assert [call[0] for call in calls] == ["put", "get", "delete"]
+    assert calls[0][1].startswith("private/")
+
+
+def test_cloudflare_r2_requires_worker_binding(monkeypatch) -> None:
+    monkeypatch.setattr(storage, "get_settings", lambda: _settings(STORAGE_BACKEND="r2"))
+    monkeypatch.setenv("AGROVERSE_WORKER_RUNTIME", "1")
+    monkeypatch.setattr(storage, "_worker_r2_binding", lambda: None)
+
+    with pytest.raises(HTTPException, match="PRIVATE_STORAGE binding is unavailable"):
+        storage.get_storage()

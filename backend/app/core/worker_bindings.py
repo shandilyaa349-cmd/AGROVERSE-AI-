@@ -56,12 +56,12 @@ def validate_worker_bindings(env) -> None:
     """
     app_env = getattr(env, "APP_ENV", None)
     if app_env is None or not str(app_env).strip():
-        raise RuntimeError("Cloudflare Worker requires an APP_ENV binding; refusing local development defaults.")
+        raise RuntimeError(
+            "Cloudflare Worker requires an APP_ENV binding; refusing local development defaults."
+        )
     environment = str(app_env).strip().lower()
     if environment not in SECURE_WORKER_ENVIRONMENTS:
-        raise RuntimeError(
-            f"Cloudflare Worker APP_ENV must be staging or production, got '{environment}'."
-        )
+        raise RuntimeError(f"Cloudflare Worker APP_ENV must be staging or production, got '{environment}'.")
 
     missing = []
     for name in (
@@ -78,9 +78,6 @@ def validate_worker_bindings(env) -> None:
         "EMAIL_FROM",
         "EMAIL_DOMAIN_VERIFIED",
         "STORAGE_BACKEND",
-        "S3_BUCKET_NAME",
-        "S3_ACCESS_KEY_ID",
-        "S3_SECRET_ACCESS_KEY",
         "OPENAI_COMPAT_BASE_URL",
         "OPENAI_COMPAT_MODEL",
         "OPENAI_COMPAT_API_KEY",
@@ -89,9 +86,22 @@ def validate_worker_bindings(env) -> None:
         if value is None or not str(value).strip():
             missing.append(name)
     if missing:
-        raise RuntimeError(
-            "Cloudflare Worker secure bindings are incomplete: " + ", ".join(missing)
-        )
+        raise RuntimeError("Cloudflare Worker secure bindings are incomplete: " + ", ".join(missing))
+
+    storage_backend = str(getattr(env, "STORAGE_BACKEND", "")).strip().lower()
+    if storage_backend == "r2":
+        if getattr(env, "PRIVATE_STORAGE", None) is None:
+            raise RuntimeError("STORAGE_BACKEND=r2 requires the PRIVATE_STORAGE R2 binding.")
+    elif storage_backend in {"s3", "minio"}:
+        missing_s3 = [
+            name
+            for name in ("S3_BUCKET_NAME", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY")
+            if not str(getattr(env, name, "") or "").strip()
+        ]
+        if missing_s3:
+            raise RuntimeError("S3 storage bindings are incomplete: " + ", ".join(missing_s3))
+    else:
+        raise RuntimeError("Secure Worker STORAGE_BACKEND must be r2, s3, or minio.")
 
     runtime = getattr(env, "HYPERDRIVE", None)
     admin = getattr(env, "HYPERDRIVE_ADMIN", None)

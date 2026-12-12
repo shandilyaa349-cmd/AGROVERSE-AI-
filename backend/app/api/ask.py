@@ -86,7 +86,11 @@ from app.services.browser_sessions import (
     stop_browser_session,
 )
 from app.services.monitor_scheduler import execute_monitor_rule
-from app.services.storage import get_storage
+from app.services.storage import (
+    delete_private_object_async,
+    get_storage,
+    save_private_upload_async,
+)
 from app.services.tinyfish_research import poll_tinyfish_research_job
 from app.services.vault import serialize_vault_meta, store_vault_secret
 from app.trade_ai.ai_adapter import AIAdapterManager
@@ -114,8 +118,7 @@ def _lock_ask_idempotency(db: Session, org_id: uuid.UUID, key: str) -> None:
     if len(key) > 120:
         raise HTTPException(status_code=422, detail="Idempotency-Key is too long.")
     if db.bind and db.bind.dialect.name == "postgresql":
-        db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
-                   {"key": f"ask:{org_id}:{key}"})
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"ask:{org_id}:{key}"})
 
 
 def _validate_ask_attachments(
@@ -126,15 +129,25 @@ def _validate_ask_attachments(
     urls: list[dict] = []
     for item in attachments:
         if not isinstance(item, dict):
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid attachment reference.")
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid attachment reference."
+            )
         raw_id = item.get("document_id")
         if raw_id:
             try:
                 document_ids.append(uuid.UUID(str(raw_id)))
             except (TypeError, ValueError) as exc:
-                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid document reference.") from exc
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid document reference."
+                ) from exc
         elif item.get("url"):
-            urls.append({"name": str(item.get("name") or "source-link")[:255], "url": str(item["url"])[:1000], "kind": "url"})
+            urls.append(
+                {
+                    "name": str(item.get("name") or "source-link")[:255],
+                    "url": str(item["url"])[:1000],
+                    "kind": "url",
+                }
+            )
         else:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -154,7 +167,9 @@ def _validate_ask_attachments(
         else []
     )
     if len(documents) != len(unique_ids):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="One or more attached documents were not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="One or more attached documents were not found."
+        )
     document_map = {doc.id: doc for doc in documents}
     resolved = [
         {
@@ -184,7 +199,9 @@ async def upload_ask_document(
     settings = get_settings()
     data = await file.read(settings.MAX_UPLOAD_BYTES + 1)
     if len(data) > settings.MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="Document exceeds the upload size limit.")
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="Document exceeds the upload size limit."
+        )
 
     try:
         validated = validate_upload(
@@ -200,7 +217,11 @@ async def upload_ask_document(
         chunks = chunk_extracted_pages(extracted_pages)
         vectors = embed_texts([chunk["content"] for chunk in chunks])
     except UploadValidationError as exc:
-        code = status.HTTP_413_CONTENT_TOO_LARGE if exc.code in {"file_too_large", "oversize_upload"} else status.HTTP_422_UNPROCESSABLE_ENTITY
+        code = (
+            status.HTTP_413_CONTENT_TOO_LARGE
+            if exc.code in {"file_too_large", "oversize_upload"}
+            else status.HTTP_422_UNPROCESSABLE_ENTITY
+        )
         raise HTTPException(status_code=code, detail=str(exc)) from exc
     except DocumentExtractionError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
@@ -209,7 +230,10 @@ async def upload_ask_document(
 
     quota = db.query(OrgQuota).filter(OrgQuota.organization_id == auth.org_id).first()
     if quota and quota.storage_bytes_used + len(data) > quota.storage_bytes_limit:
-        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Organization private storage quota exceeded.")
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Organization private storage quota exceeded.",
+        )
 
     security_runtime = getattr(request.app.state, "security_runtime", None)
     if security_runtime is not None:
@@ -218,7 +242,8 @@ async def upload_ask_document(
 
     stored = None
     try:
-        stored = get_storage().save_private_upload(
+        stored = await save_private_upload_async(
+            get_storage(),
             org_id=auth.org_id,
             purpose="ask_document",
             filename=validated.safe_filename,
@@ -250,17 +275,19 @@ async def upload_ask_document(
         )
         db.add(document)
         db.flush()
-        db.add_all([
-            AskDocumentChunk(
-                organization_id=auth.org_id,
-                document_id=document.id,
-                chunk_index=index,
-                page_number=chunk["page_number"],
-                location=chunk["location"],
-                content=chunk["content"],
-            )
-            for index, chunk in enumerate(chunks)
-        ])
+        db.add_all(
+            [
+                AskDocumentChunk(
+                    organization_id=auth.org_id,
+                    document_id=document.id,
+                    chunk_index=index,
+                    page_number=chunk["page_number"],
+                    location=chunk["location"],
+                    content=chunk["content"],
+                )
+                for index, chunk in enumerate(chunks)
+            ]
+        )
         if vectors is not None:
             for row, vector in zip(
                 db.query(AskDocumentChunk)
@@ -280,7 +307,11 @@ async def upload_ask_document(
             actor_user_id=auth.user_id,
             actor_org_id=auth.org_id,
             request=request,
-            metadata={"size_bytes": stored.size_bytes, "chunk_count": len(chunks), "content_type": stored.content_type},
+            metadata={
+                "size_bytes": stored.size_bytes,
+                "chunk_count": len(chunks),
+                "content_type": stored.content_type,
+            },
         )
         db.commit()
         db.refresh(document)
@@ -289,7 +320,7 @@ async def upload_ask_document(
         db.rollback()
         if stored is not None:
             try:
-                get_storage().delete_private_object(stored.storage_key)
+                await delete_private_object_async(get_storage(), stored.storage_key)
             except Exception:
                 logger.exception("Could not clean up an ASK upload after indexing failed")
         raise
@@ -379,18 +410,26 @@ def send_conversation_message(
 
     if idempotency_key:
         _lock_ask_idempotency(db, auth.org_id, idempotency_key)
-        existing = db.query(ResearchJob).filter(
-            ResearchJob.organization_id == auth.org_id,
-            ResearchJob.idempotency_key == idempotency_key,
-            ResearchJob.conversation_id == conv.id,
-        ).first()
+        existing = (
+            db.query(ResearchJob)
+            .filter(
+                ResearchJob.organization_id == auth.org_id,
+                ResearchJob.idempotency_key == idempotency_key,
+                ResearchJob.conversation_id == conv.id,
+            )
+            .first()
+        )
         if existing:
-            message = db.query(AskMessage).filter(
-                AskMessage.job_id == existing.id, AskMessage.role == "user"
-            ).first()
+            message = (
+                db.query(AskMessage)
+                .filter(AskMessage.job_id == existing.id, AskMessage.role == "user")
+                .first()
+            )
             if message:
-                return {"message": AskMessageOut.model_validate(message).model_dump(mode="json"),
-                        "job": AskJobOut.model_validate(existing).model_dump(mode="json")}
+                return {
+                    "message": AskMessageOut.model_validate(message).model_dump(mode="json"),
+                    "job": AskJobOut.model_validate(existing).model_dump(mode="json"),
+                }
 
     _check_ask_quota(db, auth.org_id)
     normalized_attachments, document_ids = _validate_ask_attachments(
@@ -630,13 +669,15 @@ def cancel_ask_job(
             task.completed_at = job.completed_at
         if tinyfish.get("research_run_id"):
             seq = db.query(AgentEvent).filter(AgentEvent.job_id == job.id).count() + 1
-            db.add(AgentEvent(
-                job_id=job.id,
-                organization_id=job.organization_id,
-                seq=seq,
-                event_type="cancelled",
-                payload_json={"tool": "tinyfish_research", "status": "CANCELLED"},
-            ))
+            db.add(
+                AgentEvent(
+                    job_id=job.id,
+                    organization_id=job.organization_id,
+                    seq=seq,
+                    event_type="cancelled",
+                    payload_json={"tool": "tinyfish_research", "status": "CANCELLED"},
+                )
+            )
     db.commit()
     return AskJobOut.model_validate(job)
 
@@ -652,7 +693,9 @@ def retry_ask_job(
     if not job or job.organization_id != auth.org_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ASK job not found.")
     if job.status not in {"failed", "cancelled"}:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only failed or cancelled jobs can be retried.")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Only failed or cancelled jobs can be retried."
+        )
     _check_ask_quota(db, auth.org_id)
     job.cancel_requested = False
     try:
@@ -699,37 +742,21 @@ def get_ask_job_results(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ASK job not found.")
     poll_tinyfish_research_job(db, job=job)
 
-    companies = (
-        db.query(DiscoveredCompany)
-        .filter(DiscoveredCompany.job_id == job_id)
-        .all()
-    )
+    companies = db.query(DiscoveredCompany).filter(DiscoveredCompany.job_id == job_id).all()
     comp_ids = [c.id for c in companies]
-    evidences = (
-        db.query(EvidenceObservation)
-        .filter(EvidenceObservation.job_id == job_id)
-        .all()
-    )
+    evidences = db.query(EvidenceObservation).filter(EvidenceObservation.job_id == job_id).all()
     contacts = (
-        db.query(ContactObservation)
-        .filter(ContactObservation.discovered_company_id.in_(comp_ids))
-        .all()
+        db.query(ContactObservation).filter(ContactObservation.discovered_company_id.in_(comp_ids)).all()
         if comp_ids
         else []
     )
     checks = (
-        db.query(RegistryCheck)
-        .filter(RegistryCheck.discovered_company_id.in_(comp_ids))
-        .all()
+        db.query(RegistryCheck).filter(RegistryCheck.discovered_company_id.in_(comp_ids)).all()
         if comp_ids
         else []
     )
     scores = (
-        db.query(LeadScore)
-        .filter(LeadScore.discovered_company_id.in_(comp_ids))
-        .all()
-        if comp_ids
-        else []
+        db.query(LeadScore).filter(LeadScore.discovered_company_id.in_(comp_ids)).all() if comp_ids else []
     )
 
     score_map = {s.discovered_company_id: s for s in scores}
@@ -966,7 +993,9 @@ def create_browser_profile(
 ) -> BrowserProfileOut:
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     if not payload.consent_confirmed:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Consent must be confirmed.")
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Consent must be confirmed."
+        )
     prof = BrowserProfileMetadata(
         organization_id=auth.org_id,
         user_id=auth.user_id,
@@ -1253,16 +1282,14 @@ def approve_dataset_row_for_review(
     db: Session = Depends(get_rls_db),
 ) -> dict[str, str]:
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
-    row = (
-        db.query(DatasetRow)
-        .filter(DatasetRow.id == row_id, DatasetRow.dataset_id == dataset_id)
-        .first()
-    )
+    row = db.query(DatasetRow).filter(DatasetRow.id == row_id, DatasetRow.dataset_id == dataset_id).first()
     if not row or row.organization_id != auth.org_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dataset row not found.")
 
     # Never auto-publish unverified private research; admin approves directly, others queue for review
-    row.approval_status = "approved_for_marketplace" if auth.role in {"admin", "moderator"} else "pending_review"
+    row.approval_status = (
+        "approved_for_marketplace" if auth.role in {"admin", "moderator"} else "pending_review"
+    )
     db.add(
         ApprovalEvent(
             organization_id=auth.org_id,
@@ -1359,7 +1386,11 @@ def get_ask_providers_status(
         ollama_status = "not_configured"
         ollama_error = str(exc)
 
-    active_model = settings.OLLAMA_MODEL if settings.OLLAMA_MODEL in ollama_models else (ollama_models[0] if ollama_models else None)
+    active_model = (
+        settings.OLLAMA_MODEL
+        if settings.OLLAMA_MODEL in ollama_models
+        else (ollama_models[0] if ollama_models else None)
+    )
     searx_status = "connected" if settings.SEARXNG_BASE_URL else "not_configured"
     tinyfish = TinyFishClient()
     pw_status = "connected"

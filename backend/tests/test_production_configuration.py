@@ -40,6 +40,17 @@ def test_valid_production_configuration_passes() -> None:
     validate_production_configuration(_valid_production_settings())
 
 
+def test_production_r2_configuration_does_not_require_s3_credentials_or_boto3(monkeypatch) -> None:
+    settings = _valid_production_settings()
+    settings.STORAGE_BACKEND = "r2"
+    settings.S3_BUCKET_NAME = ""
+    settings.S3_ACCESS_KEY_ID = ""
+    settings.S3_SECRET_ACCESS_KEY = ""
+    monkeypatch.setitem(sys.modules, "boto3", None)
+
+    validate_production_configuration(settings)
+
+
 def test_production_s3_requires_boto3(monkeypatch) -> None:
     monkeypatch.setitem(sys.modules, "boto3", None)
 

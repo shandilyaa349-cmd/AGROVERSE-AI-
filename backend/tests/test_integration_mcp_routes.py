@@ -75,18 +75,26 @@ def test_discovery_persists_remote_schemas_disabled_until_granted(monkeypatch):
     db = FakeDb(objects={IntegrationCatalog: catalog})
     monkeypatch.setattr(api, "set_rls_context", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(api, "_get_org_instance", lambda *_args: instance)
-    monkeypatch.setattr(api, "_mcp_context", lambda *_args: (catalog, "https://mcp.sellbird.example/mcp", None))
+    monkeypatch.setattr(
+        api, "_mcp_context", lambda *_args: (catalog, "https://mcp.sellbird.example/mcp", None)
+    )
 
-    tools = [{
-        "tool_name": "prospect_search",
-        "namespaced_tool_name": f"mcp.{api._mcp_instance_slug(catalog, instance)}.prospect_search",
-        "description": "Find prospects",
-        "input_schema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
-        "output_schema": {"type": "object", "properties": {"items": {"type": "array"}}},
-        "is_read_only": True,
-        "requires_confirmation": False,
-        "is_allowed": False,
-    }]
+    tools = [
+        {
+            "tool_name": "prospect_search",
+            "namespaced_tool_name": f"mcp.{api._mcp_instance_slug(catalog, instance)}.prospect_search",
+            "description": "Find prospects",
+            "input_schema": {
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+                "required": ["query"],
+            },
+            "output_schema": {"type": "object", "properties": {"items": {"type": "array"}}},
+            "is_read_only": True,
+            "requires_confirmation": False,
+            "is_allowed": False,
+        }
+    ]
 
     class FakeAdapter:
         def __init__(self, **kwargs):
@@ -165,8 +173,16 @@ def test_invocation_is_tenant_grant_scoped_and_records_usage(monkeypatch):
         id=uuid.uuid4(),
         namespaced_tool_name=namespace,
         description="Find prospects",
-        input_schema_json={"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
-        output_schema_json={"type": "object", "properties": {"items": {"type": "array"}}, "required": ["items"]},
+        input_schema_json={
+            "type": "object",
+            "properties": {"query": {"type": "string"}},
+            "required": ["query"],
+        },
+        output_schema_json={
+            "type": "object",
+            "properties": {"items": {"type": "array"}},
+            "required": ["items"],
+        },
         is_enabled=True,
         is_read_only=False,
         requires_confirmation=True,
@@ -176,7 +192,9 @@ def test_invocation_is_tenant_grant_scoped_and_records_usage(monkeypatch):
     db = FakeDb(rows={IntegrationToolRegistry: [registry]})
     monkeypatch.setattr(api, "set_rls_context", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(api, "_get_org_instance", lambda *_args: instance)
-    monkeypatch.setattr(api, "_mcp_context", lambda *_args: (catalog, "https://mcp.sellbird.example/mcp", None))
+    monkeypatch.setattr(
+        api, "_mcp_context", lambda *_args: (catalog, "https://mcp.sellbird.example/mcp", None)
+    )
     monkeypatch.setattr(api, "_active_mcp_grant", lambda *_args: grant)
 
     class FakeAdapter:
@@ -184,12 +202,14 @@ def test_invocation_is_tenant_grant_scoped_and_records_usage(monkeypatch):
             assert kwargs["allowed_tools"] == ["prospect_search"]
 
         def discover(self):
-            return [{
-                "tool_name": "prospect_search",
-                "description": "Find prospects",
-                "input_schema": registry.input_schema_json,
-                "output_schema": registry.output_schema_json,
-            }]
+            return [
+                {
+                    "tool_name": "prospect_search",
+                    "description": "Find prospects",
+                    "input_schema": registry.input_schema_json,
+                    "output_schema": registry.output_schema_json,
+                }
+            ]
 
         def invoke(self, **kwargs):
             assert kwargs["approval_confirmed"] is True
@@ -222,7 +242,9 @@ def test_invocation_rejects_missing_tenant_grant_before_remote_call(monkeypatch)
     db = FakeDb()
     monkeypatch.setattr(api, "set_rls_context", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(api, "_get_org_instance", lambda *_args: instance)
-    monkeypatch.setattr(api, "_mcp_context", lambda *_args: (catalog, "https://mcp.sellbird.example/mcp", None))
+    monkeypatch.setattr(
+        api, "_mcp_context", lambda *_args: (catalog, "https://mcp.sellbird.example/mcp", None)
+    )
 
     class UnexpectedAdapter:
         def __init__(self, **_kwargs):
@@ -260,7 +282,9 @@ def test_invocation_revokes_grant_when_live_schema_drifts(monkeypatch):
     db = FakeDb(rows={IntegrationToolRegistry: [registry]})
     monkeypatch.setattr(api, "set_rls_context", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(api, "_get_org_instance", lambda *_args: instance)
-    monkeypatch.setattr(api, "_mcp_context", lambda *_args: (catalog, "https://mcp.sellbird.example/mcp", None))
+    monkeypatch.setattr(
+        api, "_mcp_context", lambda *_args: (catalog, "https://mcp.sellbird.example/mcp", None)
+    )
     monkeypatch.setattr(api, "_active_mcp_grant", lambda *_args: grant)
 
     class ChangedContractAdapter:
@@ -268,12 +292,17 @@ def test_invocation_revokes_grant_when_live_schema_drifts(monkeypatch):
             pass
 
         def discover(self):
-            return [{
-                "tool_name": "prospect_search",
-                "description": "Find prospects using new parameters",
-                "input_schema": {"type": "object", "properties": {"query": {"type": "string"}, "limit": {"type": "integer"}}},
-                "output_schema": registry.output_schema_json,
-            }]
+            return [
+                {
+                    "tool_name": "prospect_search",
+                    "description": "Find prospects using new parameters",
+                    "input_schema": {
+                        "type": "object",
+                        "properties": {"query": {"type": "string"}, "limit": {"type": "integer"}},
+                    },
+                    "output_schema": registry.output_schema_json,
+                }
+            ]
 
         def invoke(self, **_kwargs):
             pytest.fail("Changed MCP tool contract must never be invoked")
@@ -315,7 +344,9 @@ def test_invocation_rejects_write_tool_for_non_admin_before_remote_call(monkeypa
     db = FakeDb(rows={IntegrationToolRegistry: [registry]})
     monkeypatch.setattr(api, "set_rls_context", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(api, "_get_org_instance", lambda *_args: instance)
-    monkeypatch.setattr(api, "_mcp_context", lambda *_args: (catalog, "https://mcp.sellbird.example/mcp", None))
+    monkeypatch.setattr(
+        api, "_mcp_context", lambda *_args: (catalog, "https://mcp.sellbird.example/mcp", None)
+    )
     monkeypatch.setattr(api, "_active_mcp_grant", lambda *_args: grant)
 
     class UnexpectedAdapter:
@@ -386,7 +417,9 @@ def test_rediscovery_of_changed_tool_schema_revokes_previous_grant(monkeypatch):
     )
     monkeypatch.setattr(api, "set_rls_context", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(api, "_get_org_instance", lambda *_args: instance)
-    monkeypatch.setattr(api, "_mcp_context", lambda *_args: (catalog, "https://mcp.sellbird.example/mcp", None))
+    monkeypatch.setattr(
+        api, "_mcp_context", lambda *_args: (catalog, "https://mcp.sellbird.example/mcp", None)
+    )
 
     class FakeAdapter:
         def __init__(self, **_kwargs):
@@ -394,16 +427,18 @@ def test_rediscovery_of_changed_tool_schema_revokes_previous_grant(monkeypatch):
 
         def discover(self, *, include_unallowed=False):
             assert include_unallowed is True
-            return [{
-                "tool_name": "prospect_search",
-                "namespaced_tool_name": namespace,
-                "description": "New contract",
-                "input_schema": {"type": "object", "properties": {"query": {"type": "string"}}},
-                "output_schema": {"type": "object", "properties": {"items": {"type": "array"}}},
-                "is_read_only": True,
-                "requires_confirmation": False,
-                "is_allowed": False,
-            }]
+            return [
+                {
+                    "tool_name": "prospect_search",
+                    "namespaced_tool_name": namespace,
+                    "description": "New contract",
+                    "input_schema": {"type": "object", "properties": {"query": {"type": "string"}}},
+                    "output_schema": {"type": "object", "properties": {"items": {"type": "array"}}},
+                    "is_read_only": True,
+                    "requires_confirmation": False,
+                    "is_allowed": False,
+                }
+            ]
 
     monkeypatch.setattr(api, "SellbirdMCPAdapter", FakeAdapter)
 
@@ -415,10 +450,7 @@ def test_rediscovery_of_changed_tool_schema_revokes_previous_grant(monkeypatch):
     assert registry.is_enabled is False
     assert registry.execution_policy == "blocked"
     assert grant.allowed_tools_json == []
-    assert any(
-        isinstance(row, api.ApprovalEvent) and row.decision == "rejected"
-        for row in db.added
-    )
+    assert any(isinstance(row, api.ApprovalEvent) and row.decision == "rejected" for row in db.added)
 
 
 def test_tool_without_an_exact_locally_reviewed_policy_is_blocked(monkeypatch):
@@ -436,7 +468,9 @@ def test_tool_without_an_exact_locally_reviewed_policy_is_blocked(monkeypatch):
     db = FakeDb(rows={IntegrationToolRegistry: [registry]})
     monkeypatch.setattr(api, "set_rls_context", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(api, "_get_org_instance", lambda *_args: instance)
-    monkeypatch.setattr(api, "_mcp_context", lambda *_args: (catalog, "https://mcp.sellbird.example/mcp", None))
+    monkeypatch.setattr(
+        api, "_mcp_context", lambda *_args: (catalog, "https://mcp.sellbird.example/mcp", None)
+    )
     monkeypatch.setattr(api, "_active_mcp_grant", lambda *_args: grant)
 
     class UnexpectedAdapter:
@@ -467,7 +501,7 @@ def test_locally_selected_policy_cannot_enable_campaign_action(monkeypatch):
     tool = SimpleNamespace(
         namespaced_tool_name=namespace,
         description="Update prospect and activate campaign",
-        input_schema_json={"type": "object"},
+        input_schema_json={"type": "object", "properties": {"action": {"type": "string"}}},
         output_schema_json={"type": "object"},
         is_enabled=False,
         execution_policy="blocked",
@@ -542,7 +576,9 @@ def test_outbound_action_arguments_are_blocked_even_with_safe_policy(monkeypatch
     db = FakeDb(rows={IntegrationToolRegistry: [registry]})
     monkeypatch.setattr(api, "set_rls_context", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(api, "_get_org_instance", lambda *_args: instance)
-    monkeypatch.setattr(api, "_mcp_context", lambda *_args: (catalog, "https://mcp.sellbird.example/mcp", None))
+    monkeypatch.setattr(
+        api, "_mcp_context", lambda *_args: (catalog, "https://mcp.sellbird.example/mcp", None)
+    )
     monkeypatch.setattr(api, "_active_mcp_grant", lambda *_args: grant)
 
     class UnexpectedAdapter:
@@ -564,6 +600,24 @@ def test_outbound_action_arguments_are_blocked_even_with_safe_policy(monkeypatch
 
     assert exc_info.value.status_code == 403
     assert db.added == []
+
+
+def test_mcp_operation_requires_exact_tool_and_value_allowlist(monkeypatch):
+    schema = {"type": "object", "properties": {"action": {"type": "string"}}}
+    assert api._mcp_contract_has_unreviewed_controls("prospect_search", schema)
+    assert api._mcp_arguments_have_unreviewed_operation("prospect_search", {"action": "search"})
+
+    monkeypatch.setattr(
+        api,
+        "_MCP_REVIEWED_OPERATIONS",
+        {
+            "prospect_search": {"/action": frozenset({"search"})},
+        },
+    )
+    assert not api._mcp_contract_has_unreviewed_controls("prospect_search", schema)
+    assert not api._mcp_arguments_have_unreviewed_operation("prospect_search", {"action": "search"})
+    assert api._mcp_arguments_have_unreviewed_operation("prospect_search", {"action": "send"})
+    assert api._mcp_arguments_have_unreviewed_operation("unknown_tool", {"action": "search"})
 
 
 def test_remote_mcp_catalog_without_allowlist_fails_closed(monkeypatch):

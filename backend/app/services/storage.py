@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import inspect
+import os
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -156,7 +158,11 @@ class S3PrivateStorage:
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="S3 storage is configured but the boto3 dependency is unavailable.",
             )
-        if not settings.S3_BUCKET_NAME.strip() or not settings.S3_ACCESS_KEY_ID.strip() or not settings.S3_SECRET_ACCESS_KEY.strip():
+        if (
+            not settings.S3_BUCKET_NAME.strip()
+            or not settings.S3_ACCESS_KEY_ID.strip()
+            or not settings.S3_SECRET_ACCESS_KEY.strip()
+        ):
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="S3 storage requires bucket, access key, and secret key configuration.",
@@ -200,9 +206,7 @@ class S3PrivateStorage:
             data=data,
             limit=max_bytes or settings.MAX_UPLOAD_BYTES,
         )
-        storage_key = _private_storage_key(
-            f"private/{org_id}/{purpose}/{uuid.uuid4().hex}_{safe_filename}"
-        )
+        storage_key = _private_storage_key(f"private/{org_id}/{purpose}/{uuid.uuid4().hex}_{safe_filename}")
         try:
             self.client.put_object(
                 Bucket=self.bucket,
@@ -271,7 +275,133 @@ class S3PrivateStorage:
             ) from exc
 
 
-def get_storage() -> LocalPrivateStorage | S3PrivateStorage:
+class CloudflareR2PrivateStorage:
+    """Private object storage using the bound R2 bucket in a Python Worker."""
+
+    def __init__(self, bucket: Any) -> None:
+        if bucket is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Cloudflare R2 storage is configured but the PRIVATE_STORAGE binding is unavailable.",
+            )
+        self.bucket = bucket
+
+    async def save_private_upload(
+        self,
+        *,
+        org_id: uuid.UUID,
+        purpose: str,
+        filename: str,
+        content_type: str,
+        data: bytes,
+        max_bytes: int | None = None,
+    ) -> StoredObjectResult:
+        settings = get_settings()
+        safe_filename, resolved_ct, size_bytes, sha_hex = _validate_upload_data(
+            filename=filename,
+            content_type=content_type,
+            data=data,
+            limit=max_bytes or settings.MAX_UPLOAD_BYTES,
+        )
+        key = _private_storage_key(f"private/{org_id}/{purpose}/{uuid.uuid4().hex}_{safe_filename}")
+        options = _r2_put_options(resolved_ct, sha_hex)
+        try:
+            await self.bucket.put(key, data, options)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Private R2 object upload failed.",
+            ) from exc
+        return StoredObjectResult(key, safe_filename, resolved_ct, size_bytes, sha_hex, "clean")
+
+    async def read_private_bytes(self, storage_key: str) -> bytes:
+        key = _private_storage_key(storage_key)
+        try:
+            item = await self.bucket.get(key)
+            if item is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Stored object not found.")
+            body = await item.arrayBuffer()
+            try:
+                from js import Uint8Array  # type: ignore[import-not-found]
+
+                return bytes(Uint8Array.new(body).to_py())
+            except ImportError:
+                return bytes(body)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Private R2 object is unavailable.",
+            ) from exc
+
+    async def delete_private_object(self, storage_key: str) -> None:
+        key = _private_storage_key(storage_key)
+        try:
+            await self.bucket.delete(key)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Private R2 object deletion failed.",
+            ) from exc
+
+    def create_presigned_download_url(self, *, storage_key: str, expires_seconds: int) -> None:
+        _private_storage_key(storage_key)
+        # The Workers binding has no presigned URL operation. Downloads are
+        # streamed through the authenticated API endpoint instead.
+        return None
+
+
+def _r2_put_options(content_type: str, sha256_hex: str) -> Any:
+    options = {
+        "httpMetadata": {"contentType": content_type},
+        "customMetadata": {"sha256": sha256_hex, "quarantine-status": "clean"},
+    }
+    try:
+        from js import Object  # type: ignore[import-not-found]
+        from pyodide.ffi import to_js  # type: ignore[import-not-found]
+
+        return to_js(options, dict_converter=Object.fromEntries)
+    except ImportError:
+        return options
+
+
+async def save_private_upload_async(storage: Any, **kwargs: Any) -> StoredObjectResult:
+    result = storage.save_private_upload(**kwargs)
+    return await result if inspect.isawaitable(result) else result
+
+
+async def read_private_bytes_async(storage: Any, storage_key: str) -> bytes:
+    result = storage.read_private_bytes(storage_key)
+    return await result if inspect.isawaitable(result) else result
+
+
+async def delete_private_object_async(storage: Any, storage_key: str) -> None:
+    result = storage.delete_private_object(storage_key)
+    if inspect.isawaitable(result):
+        await result
+
+
+async def create_presigned_download_url_async(
+    storage: Any, *, storage_key: str, expires_seconds: int
+) -> str | None:
+    result = storage.create_presigned_download_url(storage_key=storage_key, expires_seconds=expires_seconds)
+    return await result if inspect.isawaitable(result) else result
+
+
+def _worker_r2_binding() -> Any:
+    try:
+        from workers import env as worker_env  # type: ignore[import-not-found]
+    except ImportError:
+        return None
+    bucket = getattr(worker_env, "PRIVATE_STORAGE", None)
+    # Python Workers expose binding properties through the request's env. Keep
+    # this lookup lazy because the module-level env proxy can be unavailable
+    # while the ASGI app is imported in tests or local tooling.
+    return bucket
+
+
+def get_storage() -> LocalPrivateStorage | S3PrivateStorage | CloudflareR2PrivateStorage:
     settings = get_settings()
     backend = settings.STORAGE_BACKEND.strip().lower()
     if backend == "local":
@@ -281,6 +411,8 @@ def get_storage() -> LocalPrivateStorage | S3PrivateStorage:
                 detail="Production requires private S3-compatible object storage; local filesystem storage is disabled.",
             )
         return LocalPrivateStorage(settings.LOCAL_STORAGE_PATH)
+    if backend == "r2" and os.environ.get("AGROVERSE_WORKER_RUNTIME"):
+        return CloudflareR2PrivateStorage(_worker_r2_binding())
     if backend in {"s3", "r2", "minio"}:
         return S3PrivateStorage(settings)
     raise HTTPException(

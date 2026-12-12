@@ -7,16 +7,17 @@ Updated: 2026-12-12. Production recommendation: **NO-GO**. Staging deployment re
 - [x] GitHub CI on code commit `ea737647526f45913ad6623ec22981a123445686`: run `48948006044` succeeded, including PostgreSQL-backed backend tests, frontend checks, and Playwright E2E.
 - [x] Resend webhook security regressions: focused test set passed (19 tests); independent review found no remaining issue.
 - [x] Frontend Vinext staging build: local build completed and emitted 23 routes.
-- [x] Sellbird MCP route hardening: 42 local adapter/route tests pass; migration `f3a4b5c6d7e8` offline SQL generation verified. Outbound/campaign action metadata, argument keys, operation values, and activation-state toggles are rejected regardless of capability label. Live PostgreSQL upgrade/rollback remains unverified.
-- [ ] Full backend test suite against isolated PostgreSQL. Current local attempt: 167 passed, 21 failed, 4 skipped because PostgreSQL at `127.0.0.1:5439` refused connections; Docker engine unavailable.
+- [x] Sellbird MCP safe defaults: operation/action controls use a local reviewed allowlist (empty until a real provider contract is reviewed); unknown operation values and active-state toggles fail closed. Tenant grants, admin confirmation/audit, DNS pinning and schema-drift revocation remain enforced. Local full backend suite passes; live workspace remains unverified.
+- [x] Local full backend suite: 235 passed, 4 skipped, 21 warnings using local native PostgreSQL on `127.0.0.1:5439`. Docker Desktop itself remains unavailable because WSL/service startup is blocked.
+- [x] ASK document runtime grants migration `f4b5c6d7e8f9`: local PostgreSQL downgrade to `f3a4b5c6d7e8` and upgrade back to head both passed. Neon staging migration remains unverified.
 - [ ] Neon isolated branch current expiry, TLS, role separation, grants, migration upgrade/rollback, and two-tenant read/write isolation evidence.
-- [ ] Cloudflare staging Worker, distinct runtime/admin Hyperdrive, R2 bucket and secrets configured. Local staging dry run passed: 36,069.11 KiB uncompressed upload / 9,064.63 KiB gzip, below the documented 64 MiB uncompressed limit; live account bindings remain unavailable.
+- [ ] Cloudflare staging Worker, distinct runtime/admin Hyperdrive, R2 bucket and secrets configured. Native R2 binding support is implemented and contract-tested. Latest clean dry run: 36,105.10 KiB upload / 9,070.55 KiB gzip (below 64 MiB); Hyperdrive IDs remain placeholders and R2 is disabled in the account.
 - [ ] Staging Cron recovery/retry/idempotency verified against the isolated database.
 - [ ] Staging Groq real inference and explicit provider-failure path verified.
 - [ ] TinyFish ASK research chain for India → UAE basmati, with genuine source evidence, after explicit approval to spend remaining credits.
 - [ ] Gmail and Sellbird draft/approval integrations validated using authorized test data; no outbound delivery.
 - [ ] Apply and roll back `f3a4b5c6d7e8` on the isolated Neon staging branch before using persisted MCP output schemas.
-- [ ] Semantic vector RAG and persistent tenant-scoped memory verified across restart and with cross-tenant isolation.
+- [x] Local semantic RAG and persistent tenant-scoped memory: real Ollama 768-D embeddings persisted in local pgvector; new-session persistence and two-tenant retrieval/write isolation checks passed. Neon staging/RLS verification remains open.
 - [ ] Authenticated two-tenant staging acceptance workflows and screenshots/evidence captured.
 - [ ] Backup and recovery tested; deployment rollback documented and validated.
 - [ ] Staging deployment approved by user. Production deployment is outside this task and not authorized.
@@ -28,4 +29,16 @@ Updated: 2026-12-12. Production recommendation: **NO-GO**. Staging deployment re
 3. Cloudflare R2 is disabled for the account; `agroverse-private-staging` unavailable.
 4. `frontend-staging` Pages configuration points at `.next`, while repository target is Vinext Worker.
 5. No deployed ASK queue/Cron path for end-to-end staging verification.
-6. Local full-suite database tests cannot run without local PostgreSQL/Docker service.
+6. Docker Desktop/WSL is still unavailable, although the native local PostgreSQL service allowed the full backend suite to pass.
+
+## Latest sprint evidence (2026-12-12, base `5770849`)
+
+- Focused storage, Worker binding, production configuration, and MCP route checks: 51 passed.
+- ASK API/document plus storage/security/config/MCP focused regression set: 61 passed.
+- Full backend suite: 235 passed, 4 skipped.
+- Isolated MCP stdio test replay: 1 passed in 11.22s after an earlier suite contention timeout.
+- Ruff check passed on the changed Python modules/tests.
+- Local migration `f4b5c6d7e8f9`: downgrade and re-upgrade passed; final local head is `f4b5c6d7e8f9`.
+- Cloudflare staging dry run: 1,977 modules, 36,105.10 KiB uncompressed upload, 9,070.55 KiB gzip; no deployment.
+- Ollama real local inference: `llama3.2:1b` tool-call response passed; `qwen3:4b` tool-call response timed out at 30s on CPU. JSON inference and `nomic-embed-text` 768-D embedding passed.
+- No Neon branch, production database, Worker deployment, DNS, email delivery, live Sellbird, or TinyFish spend was touched.

@@ -1,6 +1,6 @@
 # Engineering Task Board
 
-Updated: 2026-12-12. Branch: `staging`. Starting HEAD reviewed: `93bc9527da72b8736e16fca8e36e6794047accd6`.
+Updated: 2026-12-12. Branch: `staging`. Sprint base and reviewed HEAD: `5770849b15e5388a097a3f99836c7bd51602707e`.
 
 ## Verified implementation in this pass
 
@@ -11,12 +11,14 @@ Updated: 2026-12-12. Branch: `staging`. Starting HEAD reviewed: `93bc9527da72b87
 | Resend webhook body bounds | LOCAL PASSED | `Content-Length` precheck and incremental stream cap at `MAX_UPLOAD_BYTES`; oversized body rejected before JSON parsing or database writes. |
 | Ollama local inference | LOCAL PASSED | Live localhost requests to qwen3:4b (JSON response and tool-call-shaped output) and nomic-embed-text (768-dimension embedding). No tool was executed. Staging inference remains unverified. |
 | Next/Vinext staging build | LOCAL PASSED | `npm run build:vinext:staging` completed with `NEXT_PUBLIC_API_URL` set to the staging API URL; 23 routes emitted. No deployment performed. |
-| Semantic ASK retrieval and agent memory | LOCAL PASSED (implementation/contract) | Embedding provider, pgvector column/migration, hybrid ranking in ASK, tenant-scoped `AgentMemory`, and memory context injection are implemented. Focused extraction/embedding/RAG/memory tests: 10 passed. Live PostgreSQL/pgvector migration, cross-tenant RLS, and restart persistence remain unverified. |
+| Semantic ASK retrieval and agent memory | LOCAL PASSED | On the isolated local PostgreSQL/pgvector instance, extracted a synthetic text document, generated a real 768-dimensional Ollama embedding, stored/retrieved it with citation `Lines 1-1`, then opened a new DB session and confirmed persistence. Two synthetic tenants: retrieval returned only tenant A's 1/2 chunks and 1/2 memories; tenant A update of tenant B rows affected 0 rows; tenant B memory insert was rejected. This is local evidence, not Neon staging evidence. |
 | Gmail outreach drafts | LOCAL PASSED (contract), LIVE UNVERIFIED | Tenant-scoped Vault OAuth refresh, Gmail draft creation, and review-confirmation gate exist; the adapter exposes no send method. Focused Gmail/outreach tests: 23 passed. Live OAuth/mailbox and reply-sync workflow remain unverified. |
-| Sellbird MCP | LOCAL PASSED (API/UI contract), LIVE BLOCKED | Tenant-scoped discovery/grant/invoke routes pin DNS, fully validate JSON schemas, persist contracts/usage and encrypted per-instance credentials, revoke grants on endpoint/schema drift, require a non-empty catalog network allowlist, and audit per-call administrator approval. Tools default to blocked; server rejects discovered outbound/campaign action controls and matching invocation argument keys, operation values, and active-state toggles independent of capability labels. UI displays schemas and exact arguments. Forty-two adapter/route tests pass. No live Sellbird endpoint/workspace has been authorized and no tool was executed. |
-| Cloudflare staging resources | BLOCKED | `agroverse-api-staging` Worker absent (Cloudflare API 404); `agroverse-private-staging` R2 unavailable because account R2 is not enabled (403 code 10042); `frontend-staging` Pages project exists but `.next` output is incompatible with the repository's Vinext Worker output. |
+| Sellbird MCP | LOCAL PASSED (safe contract), LIVE BLOCKED | Tenant-scoped DNS-pinned discovery/grant/invoke and schema-drift revocation remain enabled. New exact operation/control allowlist defaults to empty; unknown operation fields and active toggles are denied, while tools remain tenant-granted and administrator-confirmed. Focused integration route/security tests pass within the 235-test backend suite. No live Sellbird workspace/tool was authorized or executed. |
+| Cloudflare staging resources | BLOCKED | `agroverse-api-staging` and distinct staging Hyperdrives still require account setup. R2 native binding integration is now implemented and tested, but Cloudflare R2 remains disabled (403 code 10042). Staging Next/Vinext target remains un-deployed pending the deployment checkpoint. |
 | Neon isolated staging branch | UNVERIFIED | No current connected Neon session/evidence in this pass. Do not infer branch expiry, roles, TLS, or migration state from older reports. |
-| Full PostgreSQL backend suite | BLOCKED | 167 passed, 21 failed, 4 skipped; failures could not connect to local PostgreSQL at `127.0.0.1:5439`. Docker Desktop engine unavailable. Focused non-DB tests pass. |
+| Local backend suite | LOCAL PASSED | Native local PostgreSQL on `127.0.0.1:5439` was available; full suite: 235 passed, 4 skipped, 21 warnings. One earlier isolated stdio MCP timeout passed on isolated replay (1 passed, 11.22s). Docker Desktop itself remains blocked by unresponsive WSL/service access. |
+| Cloudflare R2 storage | LOCAL PASSED (binding contract), LIVE BLOCKED | Native `PRIVATE_STORAGE` bucket adapter is wired to async ASK and verification upload/download paths, with S3/MinIO configuration kept separate. R2 fake-binding CRUD and fail-closed binding tests pass. Live bucket cannot be provisioned while account R2 is disabled. |
+| Migration `f4b5c6d7e8f9` | LOCAL PASSED | Local PostgreSQL Alembic downgrade from `f4b5c6d7e8f9` to `f3a4b5c6d7e8`, then upgrade back to sole head `f4b5c6d7e8f9`, both succeeded. Neon branch was not accessed. |
 
 ## Next implementation sequence
 
@@ -31,4 +33,6 @@ Updated: 2026-12-12. Branch: `staging`. Starting HEAD reviewed: `93bc9527da72b87
 
 No production database was accessed or changed. No Worker or Pages deployment, DNS change, email delivery, campaign activation, autopilot activation, or paid TinyFish request was performed.
 
-The staging backend dry run completed with `-Environment staging -DryRun`. Wrangler reported 1,977 modules, 36,064.93 KiB total modules, 36,069.11 KiB total upload (9,064.63 KiB gzip), then exited without deployment. The package's uncompressed upload is approximately 35.22 MiB, below Cloudflare's documented 64 MiB uncompressed Worker size limit. This does not validate placeholder Hyperdrive IDs, R2 enablement, startup CPU, live bindings, or deployed runtime behavior.
+The staging backend dry run completed with `-Environment staging -DryRun` after the R2 adapter change. Wrangler reported 1,977 modules and 36,105.10 KiB total upload (9,070.55 KiB gzip), then exited without deployment. The uncompressed upload is approximately 35.26 MiB, below Cloudflare's documented 64 MiB Worker limit. Hyperdrive IDs are placeholders; no real deployment or binding validation occurred.
+
+Focused R2/Worker/config/MCP tests: 51 passed. ASK API, document, storage, Worker binding, production configuration, and integration MCP regression tests: 61 passed. Ruff check passed for changed Python files. Existing GitHub Actions run 49 (`48955708814`) at base commit `5770849` concluded success; this does not cover the new local patch.

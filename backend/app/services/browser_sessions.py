@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import threading
 import uuid
 from dataclasses import dataclass
@@ -62,7 +63,12 @@ def _capture_screenshot_file(
     session_id: uuid.UUID,
     png_bytes: bytes,
 ) -> StoredFile:
-    stored = get_storage().save_private_upload(
+    storage = get_storage()
+    # Browser sessions are synchronous and optional in the Python Worker
+    # runtime; never leave an async R2 upload coroutine un-awaited.
+    if inspect.iscoroutinefunction(storage.save_private_upload):
+        raise RuntimeError("Synchronous browser screenshots are unavailable with async object storage.")
+    stored = storage.save_private_upload(
         org_id=org_id,
         purpose="product_spec",
         filename=f"browser_{session_id}.png",
@@ -86,7 +92,9 @@ def _capture_screenshot_file(
     return sf
 
 
-def _try_playwright_visit(url: str, action: str = "navigate", selector: str | None = None) -> tuple[str, bytes | None, str | None]:
+def _try_playwright_visit(
+    url: str, action: str = "navigate", selector: str | None = None
+) -> tuple[str, bytes | None, str | None]:
     """Run bounded synchronous Playwright Chromium action; returns (current_url, png_bytes, extracted_text)."""
     from playwright.sync_api import sync_playwright
 
@@ -156,7 +164,9 @@ def start_browser_session(
     if profile_id is not None:
         prof = db.get(BrowserProfileMetadata, profile_id)
         if not prof or prof.organization_id != org_id or prof.status != "active":
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Browser profile not found or inactive.")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Browser profile not found or inactive."
+            )
 
     # Enforce per-tenant active browser session cap
     active_count = (
@@ -221,7 +231,9 @@ def run_browser_action(
     selector: Optional[str] = None,
 ) -> tuple[BrowserSession, Optional[str]]:
     if sess.status in {"stopped", "expired", "failed"}:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Browser session is '{sess.status}'.")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=f"Browser session is '{sess.status}'."
+        )
     if sess.expires_at <= datetime.now(timezone.utc):
         sess.status = "expired"
         sess.closed_at = datetime.now(timezone.utc)
@@ -231,7 +243,9 @@ def run_browser_action(
     target_url = sess.current_url or sess.start_url
     if action == "navigate":
         if not url:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="url is required for navigate.")
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="url is required for navigate."
+            )
         try:
             target_url = validate_public_url(url).url
         except SSRFBlockedError as exc:

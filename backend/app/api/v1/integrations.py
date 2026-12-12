@@ -52,28 +52,39 @@ from app.trade_ai.ask.plugins import (
 
 router = APIRouter(prefix="/integrations", tags=["integrations"])
 
-# Remote MCP metadata is untrusted. Block tool contracts and calls that expose
-# outbound delivery or campaign activation controls, independent of the local
-# capability label selected by an administrator.
-_MCP_FORBIDDEN_ACTION = re.compile(
-    r"\b(?:send|deliver|dispatch|activate|launch|publish|start|trigger|enable|schedule|autopilot)\b.{0,40}\b(?:campaign|email|mail|outreach|message|sequence)\b"
-    r"|\b(?:campaign|email|mail|outreach|message|sequence)\b.{0,40}\b(?:send|deliver|dispatch|activate|launch|publish|start|trigger|enable|schedule|autopilot)\b",
-    re.IGNORECASE,
-)
-_MCP_FORBIDDEN_ARGUMENT = re.compile(
-    r"^(?:send|send_now|activate|launch|publish|start|trigger|enable|schedule|autopilot|delivery|dispatch)(?:_|$)",
-    re.IGNORECASE,
-)
-_MCP_FORBIDDEN_OPERATION = re.compile(
-    r"\b(?:send|deliver|dispatch|activate|launch|publish|start|trigger|enable|schedule|autopilot)\b",
-    re.IGNORECASE,
-)
+# Remote MCP metadata and tool names are untrusted. Tool names must be discovered
+# and explicitly granted for the tenant; operation-bearing inputs are denied
+# unless that exact tool/key/value tuple is added to this reviewed allowlist.
+# Keep this empty until a live provider contract has been reviewed. It is an
+# intentionally positive allowlist, not a word filter over remote descriptions.
+_MCP_REVIEWED_OPERATIONS: dict[str, dict[str, frozenset[str]]] = {}
 _MCP_OPERATION_ARGUMENT_KEYS = {"action", "operation", "command", "task", "mode"}
-_MCP_CAMPAIGN_TOGGLE_KEYS = {"active", "is_active", "enabled", "is_enabled", "autopilot", "is_autopilot"}
-_MCP_CAMPAIGN_STATE_KEYS = {"status", "state"}
-_MCP_ACTIVE_STATES = {
-    "active", "enabled", "running", "scheduled", "live", "on", "queued", "started", "processing", "submitted"
+_MCP_CAMPAIGN_TOGGLE_KEYS = {
+    "active",
+    "is_active",
+    "enabled",
+    "is_enabled",
+    "autopilot",
+    "is_autopilot",
+    "send",
+    "send_now",
+    "send_email",
+    "send_campaign",
+    "send_message",
+    "send_sequence",
+    "activate",
+    "activate_campaign",
+    "launch",
+    "launch_campaign",
+    "publish",
+    "schedule",
+    "schedule_send",
+    "deliver",
+    "dispatch",
+    "dispatch_email",
 }
+_MCP_STATE_ARGUMENT_KEYS = {"status", "state"}
+_MCP_INERT_STATES = {"draft", "paused", "inactive", "disabled", "completed", "archived"}
 
 
 def _normalize_mcp_action_text(value: str) -> str:
@@ -86,55 +97,66 @@ def _normalize_mcp_argument_key(value: str) -> str:
     return re.sub(r"\s+", "_", normalized).strip("_")
 
 
-def _mcp_contract_has_forbidden_action(*parts: Any) -> bool:
-    """Conservatively reject remotely described outbound-action controls."""
-    serialized = _normalize_mcp_action_text(json.dumps(parts, sort_keys=True, default=str))
-    return bool(_MCP_FORBIDDEN_ACTION.search(serialized))
+def _mcp_schema_control_paths(schema: Any, prefix: str = "") -> list[tuple[str, str]]:
+    """Return explicit operation/toggle fields from a JSON-schema properties tree."""
+    if not isinstance(schema, dict):
+        return []
+    found: list[tuple[str, str]] = []
+    for key, child in (schema.get("properties") or {}).items():
+        normalized = _normalize_mcp_argument_key(str(key))
+        path = f"{prefix}/{key}"
+        if (
+            normalized in _MCP_OPERATION_ARGUMENT_KEYS
+            or normalized in _MCP_CAMPAIGN_TOGGLE_KEYS
+            or normalized in _MCP_STATE_ARGUMENT_KEYS
+            or normalized.endswith(("_status", "_state"))
+        ):
+            found.append((path, normalized))
+        found.extend(_mcp_schema_control_paths(child, path))
+    for key, child in (schema.get("$defs") or {}).items():
+        found.extend(_mcp_schema_control_paths(child, f"{prefix}/$defs/{key}"))
+    return found
 
 
-def _mcp_arguments_have_forbidden_action(value: Any) -> bool:
-    if isinstance(value, dict):
-        return any(
-            _MCP_FORBIDDEN_ARGUMENT.search(_normalize_mcp_argument_key(str(key)))
-            or (
-                _normalize_mcp_argument_key(str(key)) in _MCP_CAMPAIGN_TOGGLE_KEYS
-                and (
-                    child is True
-                    or (isinstance(child, (int, float)) and not isinstance(child, bool) and child == 1)
-                    or (isinstance(child, str) and child.strip().lower() in {"true", "yes", "1", "on"})
-                )
-            )
-            or (
-                _normalize_mcp_argument_key(str(key)) in _MCP_CAMPAIGN_STATE_KEYS
-                or _normalize_mcp_argument_key(str(key)).endswith(("_status", "_state"))
-            )
-            and (
-                isinstance(child, str)
-                and child.strip().lower() in _MCP_ACTIVE_STATES
-            )
-            or (
-                _normalize_mcp_argument_key(str(key)) in _MCP_OPERATION_ARGUMENT_KEYS
-                and _mcp_value_contains_forbidden_operation(child)
-            )
-            or _mcp_arguments_have_forbidden_action(child)
-            for key, child in value.items()
-        )
-    if isinstance(value, list):
-        return any(_mcp_arguments_have_forbidden_action(child) for child in value)
-    if isinstance(value, str):
-        normalized = _normalize_mcp_action_text(value)
-        return bool(_MCP_FORBIDDEN_ACTION.search(normalized))
+def _mcp_contract_has_unreviewed_controls(tool_name: str, schema: Any) -> bool:
+    """Reject action controls without an exact, locally reviewed tool allowlist."""
+    reviewed = _MCP_REVIEWED_OPERATIONS.get(tool_name, {})
+    for path, key in _mcp_schema_control_paths(schema):
+        allowed = reviewed.get(path) or reviewed.get(key)
+        if not allowed:
+            return True
     return False
 
 
-def _mcp_value_contains_forbidden_operation(value: Any) -> bool:
+def _mcp_arguments_have_unreviewed_operation(tool_name: str, value: Any, prefix: str = "") -> bool:
+    reviewed = _MCP_REVIEWED_OPERATIONS.get(tool_name, {})
     if isinstance(value, dict):
-        return any(_mcp_value_contains_forbidden_operation(child) for child in value.values())
+        for key, child in value.items():
+            normalized = _normalize_mcp_argument_key(str(key))
+            path = f"{prefix}/{key}"
+            if normalized in _MCP_OPERATION_ARGUMENT_KEYS:
+                allowed = reviewed.get(path) or reviewed.get(normalized)
+                if not allowed or not isinstance(child, str) or child.strip().lower() not in allowed:
+                    return True
+            if normalized in _MCP_CAMPAIGN_TOGGLE_KEYS:
+                if (
+                    child is True
+                    or (isinstance(child, (int, float)) and not isinstance(child, bool) and child == 1)
+                    or (isinstance(child, str) and child.strip().lower() in {"true", "yes", "1", "on"})
+                ):
+                    return True
+            if normalized in _MCP_STATE_ARGUMENT_KEYS or normalized.endswith(("_status", "_state")):
+                if not isinstance(child, str) or child.strip().lower() not in _MCP_INERT_STATES:
+                    return True
+            if _mcp_arguments_have_unreviewed_operation(tool_name, child, path):
+                return True
+        return False
     if isinstance(value, list):
-        return any(_mcp_value_contains_forbidden_operation(child) for child in value)
-    return isinstance(value, str) and bool(
-        _MCP_FORBIDDEN_OPERATION.search(_normalize_mcp_action_text(value))
-    )
+        return any(
+            _mcp_arguments_have_unreviewed_operation(tool_name, child, f"{prefix}/{index}")
+            for index, child in enumerate(value)
+        )
+    return False
 
 
 class MCPToolGrantBody(BaseModel):
@@ -170,7 +192,9 @@ def _mcp_context(db: Session, inst: IntegrationInstance, org_id: uuid.UUID):
     if not allowed_domains or not any(
         endpoint_host == domain or endpoint_host.endswith(f".{domain}") for domain in allowed_domains
     ):
-        raise HTTPException(status_code=422, detail="MCP endpoint is outside this integration's network allowlist")
+        raise HTTPException(
+            status_code=422, detail="MCP endpoint is outside this integration's network allowlist"
+        )
 
     bearer_token = None
     credential_ref = config.get("mcp_credential_ref")
@@ -187,7 +211,10 @@ def _mcp_context(db: Session, inst: IntegrationInstance, org_id: uuid.UUID):
         )
         scopes = set(credential.scopes_json or []) if credential else set()
         if not credential or "type:api_key" not in scopes or f"domain:{endpoint_host}" not in scopes:
-            raise HTTPException(status_code=409, detail="MCP credential is unavailable or not scoped to the configured endpoint")
+            raise HTTPException(
+                status_code=409,
+                detail="MCP credential is unavailable or not scoped to the configured endpoint",
+            )
         bearer_token = decrypt_vault_secret_value(credential)
     return cat, endpoint, bearer_token
 
@@ -407,7 +434,9 @@ def install_integration(
     _ensure_builtin_catalog(db)
     cat = db.query(IntegrationCatalog).filter(IntegrationCatalog.slug == slug).first()
     if not cat:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Integration catalog item not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Integration catalog item not found."
+        )
 
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     existing = (
@@ -476,7 +505,9 @@ def configure_integration(
     old_cfg = dict(inst.config_json or {})
     if cat and cat.integration_type == "mcp_remote":
         if auth.role not in {"admin", "moderator"}:
-            raise HTTPException(status_code=403, detail="Administrator approval is required to configure remote MCP")
+            raise HTTPException(
+                status_code=403, detail="Administrator approval is required to configure remote MCP"
+            )
         old_endpoint = str(old_cfg.get("mcp_url") or "").strip()
         new_endpoint = str(cfg.get("mcp_url") or "").strip()
         if old_endpoint and old_endpoint != new_endpoint:
@@ -504,15 +535,17 @@ def configure_integration(
                 if tool.namespaced_tool_name.startswith("mcp."):
                     tool.is_enabled = False
                     tool.execution_policy = "blocked"
-            db.add(ApprovalEvent(
-                organization_id=auth.org_id,
-                actor_user_id=auth.user_id,
-                action_type="mcp_write_tool",
-                target_type="integration_instance",
-                target_id=str(inst.id),
-                decision="approved",
-                notes="MCP endpoint change revoked all previously granted tools.",
-            ))
+            db.add(
+                ApprovalEvent(
+                    organization_id=auth.org_id,
+                    actor_user_id=auth.user_id,
+                    action_type="mcp_write_tool",
+                    target_type="integration_instance",
+                    target_id=str(inst.id),
+                    decision="approved",
+                    notes="MCP endpoint change revoked all previously granted tools.",
+                )
+            )
     if "mcp_url" in cfg and cfg["mcp_url"]:
         try:
             validate_remote_mcp_url(str(cfg["mcp_url"]))
@@ -534,9 +567,13 @@ def configure_integration(
         if cat and cat.integration_type == "mcp_remote":
             endpoint_host = (urlparse(str(cfg.get("mcp_url") or "")).hostname or "").lower()
             if not endpoint_host:
-                raise HTTPException(status_code=422, detail="Configure a valid MCP endpoint before its credential")
+                raise HTTPException(
+                    status_code=422, detail="Configure a valid MCP endpoint before its credential"
+                )
             if domain_scope and domain_scope.lower().strip() != endpoint_host:
-                raise HTTPException(status_code=422, detail="MCP credentials must be scoped to the endpoint host")
+                raise HTTPException(
+                    status_code=422, detail="MCP credentials must be scoped to the endpoint host"
+                )
             domain_scope = endpoint_host
             cfg["mcp_credential_ref"] = secret_name
             inst.config_json = sanitize_config_for_response(cfg)
@@ -571,15 +608,15 @@ def test_integration_connection(
     if cat and cat.slug == BUILTIN_READONLY_PLUGIN_MANIFEST["id"]:
         out = execute_builtin_apeda_plugin("search", {"query": "rice"})
         status_res = "connected" if out.get("ok") else "failed"
-        msg = f"Built-in read-only plugin verified ({len(out.get('matches', out.get('records', [])))} records)."
+        msg = (
+            f"Built-in read-only plugin verified ({len(out.get('matches', out.get('records', [])))} records)."
+        )
     elif cat and cat.integration_type == "local_model":
         status_res = "connected"
         msg = "Local model runtime configuration validated."
     else:
         has_cred = (
-            db.query(IntegrationCredential)
-            .filter(IntegrationCredential.instance_id == inst.id)
-            .first()
+            db.query(IntegrationCredential).filter(IntegrationCredential.instance_id == inst.id).first()
             is not None
         )
         if not has_cred and not (inst.config_json or {}).get("mcp_url"):
@@ -815,15 +852,17 @@ def discover_mcp_tools(
                 grant.allowed_tools_json = [
                     existing for existing in grant.allowed_tools_json or [] if existing != tool_name
                 ]
-            db.add(ApprovalEvent(
-                organization_id=auth.org_id,
-                actor_user_id=auth.user_id,
-                action_type="mcp_write_tool",
-                target_type="integration_tool",
-                target_id=str(row.id),
-                decision="rejected",
-                notes="Discovered MCP tool contract changed; previous grant was revoked pending review.",
-            ))
+            db.add(
+                ApprovalEvent(
+                    organization_id=auth.org_id,
+                    actor_user_id=auth.user_id,
+                    action_type="mcp_write_tool",
+                    target_type="integration_tool",
+                    target_id=str(row.id),
+                    decision="rejected",
+                    notes="Discovered MCP tool contract changed; previous grant was revoked pending review.",
+                )
+            )
         row.description = tool["description"]
         row.input_schema_json = tool["input_schema"]
         row.output_schema_json = new_output_schema
@@ -831,19 +870,21 @@ def discover_mcp_tools(
         # potentially mutating and requires per-call administrator approval.
         row.is_read_only = False
         row.requires_confirmation = True
-        result.append({
-            "tool_name": tool["tool_name"],
-            "namespaced_tool_name": name,
-            "description": tool["description"],
-            "input_schema": tool["input_schema"],
-            "output_schema": tool["output_schema"],
-            "server_read_only_hint": tool["is_read_only"],
-            "is_read_only": False,
-            "requires_confirmation": True,
-            "disabled_by_policy": row.execution_policy == "blocked",
-            "execution_policy": row.execution_policy,
-            "is_enabled": row.is_enabled,
-        })
+        result.append(
+            {
+                "tool_name": tool["tool_name"],
+                "namespaced_tool_name": name,
+                "description": tool["description"],
+                "input_schema": tool["input_schema"],
+                "output_schema": tool["output_schema"],
+                "server_read_only_hint": tool["is_read_only"],
+                "is_read_only": False,
+                "requires_confirmation": True,
+                "disabled_by_policy": row.execution_policy == "blocked",
+                "execution_policy": row.execution_policy,
+                "is_enabled": row.is_enabled,
+            }
+        )
 
     prefix = f"mcp.{instance_slug}."
     for row in existing_rows:
@@ -887,7 +928,9 @@ def grant_mcp_tools(
         raise HTTPException(status_code=422, detail="At least one discovered tool name is required")
     policies = {name.strip(): policy for name, policy in payload.tool_policies.items()}
     if set(policies) != set(tool_names):
-        raise HTTPException(status_code=422, detail="Choose an explicit capability policy for every granted tool")
+        raise HTTPException(
+            status_code=422, detail="Choose an explicit capability policy for every granted tool"
+        )
     prefix = f"mcp.{_mcp_instance_slug(cat, inst)}."
     rows = (
         db.query(IntegrationToolRegistry)
@@ -905,11 +948,8 @@ def grant_mcp_tools(
     if set(tool_names) - set(discovered):
         raise HTTPException(status_code=422, detail="Every granted tool must have a discovered schema")
     for name, row in discovered.items():
-        if name in tool_names and _mcp_contract_has_forbidden_action(
-            name,
-            getattr(row, "description", ""),
-            getattr(row, "input_schema_json", {}),
-            getattr(row, "output_schema_json", {}),
+        if name in tool_names and _mcp_contract_has_unreviewed_controls(
+            name, getattr(row, "input_schema_json", {})
         ):
             raise HTTPException(
                 status_code=403,
@@ -918,17 +958,18 @@ def grant_mcp_tools(
         row.is_enabled = name in tool_names
         row.execution_policy = policies[name] if name in tool_names else "blocked"
     grant.allowed_tools_json = tool_names
-    db.add(ApprovalEvent(
-        organization_id=auth.org_id,
-        actor_user_id=auth.user_id,
-        action_type="mcp_write_tool",
-        target_type="integration_instance",
-        target_id=str(inst.id),
-        decision="approved",
-        notes="Granted locally reviewed MCP capabilities: " + ", ".join(
-            f"{name}:{policy}" for name, policy in policies.items()
-        ),
-    ))
+    db.add(
+        ApprovalEvent(
+            organization_id=auth.org_id,
+            actor_user_id=auth.user_id,
+            action_type="mcp_write_tool",
+            target_type="integration_instance",
+            target_id=str(inst.id),
+            decision="approved",
+            notes="Granted locally reviewed MCP capabilities: "
+            + ", ".join(f"{name}:{policy}" for name, policy in policies.items()),
+        )
+    )
     db.commit()
     return {"granted_tools": tool_names}
 
@@ -962,37 +1003,43 @@ def invoke_mcp_tool(
         raise HTTPException(status_code=403, detail="Tool is not granted to this tenant integration")
     if registry_row.execution_policy not in {"read_only", "draft_only", "crm_write"}:
         raise HTTPException(status_code=403, detail="Tool has no locally reviewed execution capability")
-    if _mcp_contract_has_forbidden_action(
-        payload.tool_name,
-        getattr(registry_row, "description", ""),
-        getattr(registry_row, "input_schema_json", {}),
-        getattr(registry_row, "output_schema_json", {}),
-    ) or _mcp_arguments_have_forbidden_action(payload.arguments):
+    if _mcp_contract_has_unreviewed_controls(
+        payload.tool_name, getattr(registry_row, "input_schema_json", {})
+    ) or _mcp_arguments_have_unreviewed_operation(payload.tool_name, payload.arguments):
         raise HTTPException(
             status_code=403,
-            detail="Outbound delivery and campaign activation tools or arguments are prohibited",
+            detail="MCP operation controls require an exact reviewed tool/action allowlist",
         )
-    if (not registry_row.is_read_only or registry_row.requires_confirmation) and auth.role not in {"admin", "moderator"}:
-        raise HTTPException(status_code=403, detail="Administrator review is required for this mutating MCP tool")
+    if (not registry_row.is_read_only or registry_row.requires_confirmation) and auth.role not in {
+        "admin",
+        "moderator",
+    }:
+        raise HTTPException(
+            status_code=403, detail="Administrator review is required for this mutating MCP tool"
+        )
     if registry_row.requires_confirmation and not payload.approval_confirmed:
-        raise HTTPException(status_code=409, detail="Explicit per-call confirmation is required for this MCP tool")
+        raise HTTPException(
+            status_code=409, detail="Explicit per-call confirmation is required for this MCP tool"
+        )
 
     serialized_arguments = json.dumps(payload.arguments, sort_keys=True, separators=(",", ":"))
     if len(serialized_arguments.encode("utf-8")) > 16_384:
         raise HTTPException(status_code=413, detail="MCP tool arguments exceed the 16 KiB limit")
     args_digest = hashlib.sha256(serialized_arguments.encode("utf-8")).hexdigest()
-    db.add(ApprovalEvent(
-        organization_id=auth.org_id,
-        actor_user_id=auth.user_id,
-        action_type="mcp_write_tool",
-        target_type="integration_tool",
-        target_id=str(registry_row.id),
-        decision="approved",
-        notes=(
-            f"Per-call MCP approval: {payload.tool_name}; "
-            f"capability={registry_row.execution_policy}; args_sha256={args_digest}"
-        ),
-    ))
+    db.add(
+        ApprovalEvent(
+            organization_id=auth.org_id,
+            actor_user_id=auth.user_id,
+            action_type="mcp_write_tool",
+            target_type="integration_tool",
+            target_id=str(registry_row.id),
+            decision="approved",
+            notes=(
+                f"Per-call MCP approval: {payload.tool_name}; "
+                f"capability={registry_row.execution_policy}; args_sha256={args_digest}"
+            ),
+        )
+    )
     db.commit()
 
     adapter = SellbirdMCPAdapter(
@@ -1017,52 +1064,67 @@ def invoke_mcp_tool(
             grant.allowed_tools_json = [
                 name for name in grant.allowed_tools_json or [] if name != payload.tool_name
             ]
-            db.add(ApprovalEvent(
-                organization_id=auth.org_id,
-                actor_user_id=auth.user_id,
-                action_type="mcp_write_tool",
-                target_type="integration_tool",
-                target_id=str(registry_row.id),
-                decision="rejected",
-                notes="Live MCP tool contract drifted from the reviewed schema; grant revoked.",
-            ))
-            db.add(IntegrationUsage(
-                instance_id=inst.id,
-                organization_id=auth.org_id,
-                tool_name=payload.tool_name,
-                status="denied",
-                duration_ms=max(0, int((time.perf_counter() - started_at) * 1000)),
-                tokens_or_units=0,
-            ))
+            db.add(
+                ApprovalEvent(
+                    organization_id=auth.org_id,
+                    actor_user_id=auth.user_id,
+                    action_type="mcp_write_tool",
+                    target_type="integration_tool",
+                    target_id=str(registry_row.id),
+                    decision="rejected",
+                    notes="Live MCP tool contract drifted from the reviewed schema; grant revoked.",
+                )
+            )
+            db.add(
+                IntegrationUsage(
+                    instance_id=inst.id,
+                    organization_id=auth.org_id,
+                    tool_name=payload.tool_name,
+                    status="denied",
+                    duration_ms=max(0, int((time.perf_counter() - started_at) * 1000)),
+                    tokens_or_units=0,
+                )
+            )
             db.commit()
-            raise HTTPException(status_code=409, detail="MCP tool contract changed; rediscover and review it before use")
+            raise HTTPException(
+                status_code=409, detail="MCP tool contract changed; rediscover and review it before use"
+            )
         result = adapter.invoke(
             tool_name=payload.tool_name,
             arguments=payload.arguments,
             approval_confirmed=payload.approval_confirmed,
         )
     except PluginSecurityError as exc:
-        usage_status = "denied" if exc.code in {"confirmation_required", "tool_scope_denied", "integration_disabled", "grant_revoked"} else "error"
-        db.add(IntegrationUsage(
-            instance_id=inst.id,
-            organization_id=auth.org_id,
-            tool_name=payload.tool_name,
-            status=usage_status,
-            duration_ms=max(0, int((time.perf_counter() - started_at) * 1000)),
-            tokens_or_units=0,
-        ))
+        usage_status = (
+            "denied"
+            if exc.code
+            in {"confirmation_required", "tool_scope_denied", "integration_disabled", "grant_revoked"}
+            else "error"
+        )
+        db.add(
+            IntegrationUsage(
+                instance_id=inst.id,
+                organization_id=auth.org_id,
+                tool_name=payload.tool_name,
+                status=usage_status,
+                duration_ms=max(0, int((time.perf_counter() - started_at) * 1000)),
+                tokens_or_units=0,
+            )
+        )
         db.commit()
         status_code = 409 if exc.code == "confirmation_required" else 403 if usage_status == "denied" else 502
         raise HTTPException(status_code=status_code, detail={"code": exc.code, "message": str(exc)}) from exc
 
-    db.add(IntegrationUsage(
-        instance_id=inst.id,
-        organization_id=auth.org_id,
-        tool_name=payload.tool_name,
-        status="ok",
-        duration_ms=max(0, int((time.perf_counter() - started_at) * 1000)),
-        tokens_or_units=0,
-    ))
+    db.add(
+        IntegrationUsage(
+            instance_id=inst.id,
+            organization_id=auth.org_id,
+            tool_name=payload.tool_name,
+            status="ok",
+            duration_ms=max(0, int((time.perf_counter() - started_at) * 1000)),
+            tokens_or_units=0,
+        )
+    )
     db.commit()
     return {
         "tool_name": payload.tool_name,
