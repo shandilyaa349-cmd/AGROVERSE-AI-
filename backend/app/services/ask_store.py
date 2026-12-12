@@ -118,7 +118,7 @@ def execute_ask_job(
         db.query(AgentMemory)
         .filter(
             AgentMemory.organization_id == org_id,
-            AgentMemory.user_id == job.created_by_user_id,
+            AgentMemory.user_id == job.requested_by_user_id,
             AgentMemory.namespace == "ask",
         )
         .order_by(AgentMemory.updated_at.desc())
