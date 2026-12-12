@@ -10,6 +10,7 @@ Updated: 2026-12-12. Branch: `staging`. Starting HEAD reviewed: `93bc9527da72b87
 | Resend webhook body bounds | LOCAL PASSED | `Content-Length` precheck and incremental stream cap at `MAX_UPLOAD_BYTES`; oversized body rejected before JSON parsing or database writes. |
 | Ollama local inference | LOCAL PASSED | Live localhost requests to qwen3:4b (JSON response and tool-call-shaped output) and nomic-embed-text (768-dimension embedding). No tool was executed. Staging inference remains unverified. |
 | Next/Vinext staging build | LOCAL PASSED | `npm run build:vinext:staging` completed with `NEXT_PUBLIC_API_URL` set to the staging API URL; 23 routes emitted. No deployment performed. |
+| Semantic ASK retrieval and agent memory | LOCAL PASSED (implementation/contract) | Embedding provider, pgvector column/migration, hybrid ranking in ASK, tenant-scoped `AgentMemory`, and memory context injection are implemented. Focused extraction/embedding/RAG/memory tests: 10 passed. Live PostgreSQL/pgvector migration, cross-tenant RLS, and restart persistence remain unverified. |
 | Cloudflare staging resources | BLOCKED | `agroverse-api-staging` Worker absent (Cloudflare API 404); `agroverse-private-staging` R2 unavailable because account R2 is not enabled (403 code 10042); `frontend-staging` Pages project exists but `.next` output is incompatible with the repository's Vinext Worker output. |
 | Neon isolated staging branch | UNVERIFIED | No current connected Neon session/evidence in this pass. Do not infer branch expiry, roles, TLS, or migration state from older reports. |
 | Full PostgreSQL backend suite | BLOCKED | 167 passed, 21 failed, 4 skipped; failures could not connect to local PostgreSQL at `127.0.0.1:5439`. Docker Desktop engine unavailable. Focused non-DB tests pass. |
@@ -21,7 +22,7 @@ Updated: 2026-12-12. Branch: `staging`. Starting HEAD reviewed: `93bc9527da72b87
 3. Create the staging API Worker and configure required secrets by name; do not deploy until separately approved.
 4. Build and deploy `frontend-staging` using the Vinext Worker target, after staging deployment approval.
 5. Run two-tenant India-to-UAE basmati acceptance workflow through ASK, PostgreSQL queue/Cron, source evidence, and downloadable report. Preserve TinyFish credit until this pipeline is live and the user authorizes usage.
-6. Complete Gmail/Sellbird safe adapters and persistent semantic RAG/memory before any feature depending on them is marked ready.
+6. Complete Gmail/Sellbird safe adapters; verify semantic RAG and memory against isolated PostgreSQL for migration, RLS, cross-tenant retrieval, and restart persistence before marking dependent features ready.
 
 ## Release boundary
 
