@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import secrets
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -78,7 +79,20 @@ def test_ask_conversation_job_sse_and_tenant_isolation(client: TestClient) -> No
     assert replay.json()["message"]["id"] == msg_resp.json()["message"]["id"]
     from app.services.ask_dispatch import run_next_job
 
-    assert run_next_job() is True
+    for _ in range(100):
+        current = client.get(f"/api/ask/jobs/{job_id}", headers=h1)
+        if current.json()["status"] in {"completed", "partial"}:
+            break
+        if current.json()["status"] == "queued":
+            # Other committed jobs may be ahead in the durable queue; keep
+            # driving the real worker until this specific job reaches a result.
+            if not run_next_job():
+                time.sleep(0.05)
+        else:
+            # A concurrently running scheduler may own this job's lease.
+            time.sleep(0.05)
+    else:
+        pytest.fail("ASK job was not completed by the background worker")
     completed = client.get(f"/api/ask/jobs/{job_id}", headers=h1)
     assert completed.json()["status"] in {"completed", "partial"}
 
