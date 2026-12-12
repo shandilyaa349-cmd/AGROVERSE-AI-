@@ -6,8 +6,10 @@ it does not invent a vendor-specific tool catalogue when Sellbird is unavailable
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import Any
+
+from jsonschema import Draft202012Validator, SchemaError, ValidationError
 
 from app.security.ask_guards import PluginSecurityError
 from app.trade_ai.ask.mcp_client import ASKMCPClient
@@ -16,12 +18,10 @@ from app.trade_ai.ask.mcp_client import ASKMCPClient
 def _validate_schema(schema: Any, *, label: str) -> dict[str, Any]:
     if not isinstance(schema, dict) or schema.get("type") != "object":
         raise PluginSecurityError("sellbird_invalid_schema", f"Sellbird {label} schema must be a JSON object schema")
-    properties = schema.get("properties", {})
-    required = schema.get("required", [])
-    if not isinstance(properties, dict) or not isinstance(required, list):
-        raise PluginSecurityError("sellbird_invalid_schema", f"Sellbird {label} schema has invalid properties/required fields")
-    if any(not isinstance(name, str) or name not in properties for name in required):
-        raise PluginSecurityError("sellbird_invalid_schema", f"Sellbird {label} schema references an unknown required field")
+    try:
+        Draft202012Validator.check_schema(schema)
+    except SchemaError as exc:
+        raise PluginSecurityError("sellbird_invalid_schema", f"Sellbird {label} schema is invalid") from exc
     return schema
 
 
@@ -38,6 +38,7 @@ class SellbirdMCPAdapter:
         endpoint: str,
         instance_slug: str,
         allowed_tools: Sequence[str],
+        network_allowlist: Sequence[str] = (),
         bearer_token: str | None = None,
         client: ASKMCPClient | None = None,
     ) -> None:
@@ -46,11 +47,12 @@ class SellbirdMCPAdapter:
         self.endpoint = endpoint
         self.instance_slug = instance_slug
         self.allowed_tools = frozenset(allowed_tools)
+        self.network_allowlist = tuple(network_allowlist)
         self.bearer_token = bearer_token
         self.client = client or ASKMCPClient()
         self._tools: dict[str, dict[str, Any]] = {}
 
-    def discover(self) -> list[dict[str, Any]]:
+    def discover(self, *, include_unallowed: bool = False) -> list[dict[str, Any]]:
         tools = self.client.discover_remote_http_tools(
             url=self.endpoint,
             instance_slug=self.instance_slug,
@@ -70,7 +72,9 @@ class SellbirdMCPAdapter:
             normalized = {**tool, "input_schema": schema, "output_schema": output_schema}
             self._tools[name] = normalized
             if name in self.allowed_tools:
-                accepted.append(normalized)
+                accepted.append({**normalized, "is_allowed": True})
+            elif include_unallowed:
+                accepted.append({**normalized, "is_allowed": False})
         return accepted
 
     def invoke(
@@ -86,13 +90,15 @@ class SellbirdMCPAdapter:
         if not isinstance(arguments, dict):
             raise PluginSecurityError("sellbird_invalid_arguments", "Sellbird tool arguments must be an object")
         schema = tool["input_schema"]
-        missing = [name for name in schema.get("required", []) if name not in arguments]
-        if missing:
-            raise PluginSecurityError("sellbird_invalid_arguments", "Required Sellbird tool arguments are missing")
-        properties = schema.get("properties", {})
-        additional = schema.get("additionalProperties", True)
-        if additional is False and set(arguments) - set(properties):
-            raise PluginSecurityError("sellbird_invalid_arguments", "Unexpected Sellbird tool arguments")
+        try:
+            Draft202012Validator(schema).validate(arguments)
+        except ValidationError as exc:
+            raise PluginSecurityError("sellbird_invalid_arguments", "Sellbird tool arguments do not match the discovered schema") from exc
+        if not approval_confirmed:
+            raise PluginSecurityError(
+                "confirmation_required",
+                "Explicit administrator confirmation is required for remote MCP tool calls",
+            )
         result = self.client.invoke_remote_http_tool(
             url=self.endpoint,
             tool_name=tool_name,
@@ -100,17 +106,19 @@ class SellbirdMCPAdapter:
             is_enabled=True,
             grant_revoked=False,
             allowed_tools=tuple(self.allowed_tools),
-            is_read_only=bool(tool.get("is_read_only", False)),
-            requires_confirmation=bool(tool.get("requires_confirmation", True)),
+            # The remote tool's annotations are descriptive and cannot grant
+            # it read-only privileges. Callers must use a local approval gate.
+            is_read_only=False,
+            requires_confirmation=True,
             approval_confirmed=approval_confirmed,
+            network_allowlist=self.network_allowlist,
             bearer_token=self.bearer_token,
         )
         output_schema = tool.get("output_schema")
         if output_schema is not None:
             value = result.get("result")
-            if not isinstance(value, Mapping):
-                raise PluginSecurityError("sellbird_invalid_output", "Sellbird tool returned a non-object result")
-            required = output_schema.get("required", [])
-            if any(name not in value for name in required):
-                raise PluginSecurityError("sellbird_invalid_output", "Sellbird tool output is missing required fields")
+            try:
+                Draft202012Validator(output_schema).validate(value)
+            except ValidationError as exc:
+                raise PluginSecurityError("sellbird_invalid_output", "Sellbird tool output does not match the discovered schema") from exc
         return result

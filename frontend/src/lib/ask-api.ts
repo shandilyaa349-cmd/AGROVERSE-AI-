@@ -16,6 +16,8 @@ import type {
   IntegrationInstance,
   IntegrationToolItem,
   IntegrationUsageItem,
+  MCPDiscoveredTool,
+  MCPExecutionPolicy,
   MonitorRule,
   MonitorRun,
   ProviderStatusResponse,
@@ -342,6 +344,35 @@ export const askApi = {
 
   listIntegrationTools: (instanceId: string) =>
     apiFetch<IntegrationToolItem[]>(`/integrations/${instanceId}/tools`),
+
+  discoverMcpTools: (instanceId: string) =>
+    apiFetch<{ tools: MCPDiscoveredTool[] }>(`/integrations/${instanceId}/mcp/discover`, {
+      method: "POST",
+    }),
+
+  grantMcpTools: (
+    instanceId: string,
+    toolPolicies: Record<string, Exclude<MCPExecutionPolicy, "blocked">>,
+    approvalConfirmed: boolean
+  ) =>
+    apiFetch<{ granted_tools: string[] }>(`/integrations/${instanceId}/mcp/grant`, {
+      method: "POST",
+      body: JSON.stringify({ tool_names: Object.keys(toolPolicies), tool_policies: toolPolicies, approval_confirmed: approvalConfirmed }),
+    }),
+
+  invokeMcpTool: (
+    instanceId: string,
+    payload: { tool_name: string; arguments: Record<string, unknown>; approval_confirmed: boolean }
+  ) =>
+    apiFetch<{
+      tool_name: string;
+      result: Record<string, unknown>;
+      fenced_text: string;
+      injection_signals: string[];
+    }>(`/integrations/${instanceId}/mcp/invoke`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   listIntegrationUsage: (instanceId: string) =>
     apiFetch<IntegrationUsageItem[]>(`/integrations/${instanceId}/usage`),

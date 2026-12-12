@@ -13,6 +13,7 @@ import os
 from collections.abc import Sequence
 from typing import Any
 
+import httpcore
 import httpx
 
 from app.security.ask_guards import (
@@ -26,6 +27,90 @@ from app.security.ask_guards import (
 
 def mcp_client_enabled() -> bool:
     return os.getenv("ASK_MCP_CLIENT_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
+
+
+class _PinnedSyncBackend(httpcore.SyncBackend):
+    """Connect only to addresses captured by the SSRF validator.
+
+    The request URL keeps the original hostname, so HTTPcore still uses that
+    hostname for TLS SNI and certificate verification while TCP connects to a
+    previously validated literal address.
+    """
+
+    def __init__(self, expected_host: str, pinned_ips: Sequence[str]) -> None:
+        self.expected_host = expected_host.lower().rstrip(".")
+        self.pinned_ips = tuple(pinned_ips)
+        if not self.pinned_ips:
+            raise ValueError("At least one SSRF-validated address is required")
+
+    def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        requested_host = host.decode("ascii") if isinstance(host, bytes) else str(host)
+        if requested_host.lower().rstrip(".") != self.expected_host:
+            raise OSError("HTTP transport attempted to connect to an unexpected host")
+        last_error: Exception | None = None
+        for address in self.pinned_ips:
+            try:
+                return super().connect_tcp(
+                    address,
+                    port,
+                    timeout=timeout,
+                    local_address=local_address,
+                    socket_options=socket_options,
+                )
+            except (httpcore.ConnectError, httpcore.ConnectTimeout) as exc:
+                last_error = exc
+        if last_error is not None:
+            raise last_error
+        raise OSError("No validated MCP endpoint address was available")
+
+
+class _PinnedIPTransport(httpx.BaseTransport):
+    def __init__(self, *, host: str, resolved_ips: Sequence[str]) -> None:
+        self._pool = httpcore.ConnectionPool(
+            network_backend=_PinnedSyncBackend(host, resolved_ips),
+            retries=0,
+        )
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        core_request = httpcore.Request(
+            method=request.method,
+            url=str(request.url),
+            headers=request.headers.raw,
+            content=request.stream,
+            extensions=request.extensions,
+        )
+        response = self._pool.handle_request(core_request)
+        try:
+            body = response.read()
+            return httpx.Response(
+                status_code=response.status,
+                headers=response.headers,
+                content=body,
+                request=request,
+                extensions=response.extensions,
+            )
+        finally:
+            response.close()
+
+    def close(self) -> None:
+        self._pool.close()
+
+
+def _pinned_post(
+    *,
+    target,
+    json_body: dict[str, Any],
+    headers: dict[str, str],
+    timeout_seconds: float,
+) -> httpx.Response:
+    """Send an MCP request without performing a second, uncontrolled DNS lookup."""
+    with httpx.Client(
+        transport=_PinnedIPTransport(host=target.host, resolved_ips=target.resolved_ips),
+        timeout=timeout_seconds,
+        follow_redirects=False,
+        trust_env=False,
+    ) as client:
+        return client.post(target.url, json=json_body, headers=headers)
 
 
 class ASKMCPClient:
@@ -52,17 +137,17 @@ class ASKMCPClient:
         if require_enabled_flag and not mcp_client_enabled():
             raise PluginSecurityError("mcp_client_disabled", "MCP client is disabled (ASK_MCP_CLIENT_ENABLED=false).")
 
-        validate_remote_mcp_url(url, allow_http_for_tests=allow_http_for_tests)
+        target = validate_remote_mcp_url(url, allow_http_for_tests=allow_http_for_tests)
         headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
         if bearer_token:
             headers["Authorization"] = f"Bearer {bearer_token}"
 
         try:
-            resp = httpx.post(
-                url,
-                json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+            resp = _pinned_post(
+                target=target,
+                json_body={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
                 headers=headers,
-                timeout=self.timeout_seconds,
+                timeout_seconds=self.timeout_seconds,
             )
             resp.raise_for_status()
             payload = resp.json()
@@ -111,7 +196,7 @@ class ASKMCPClient:
         if require_enabled_flag and not mcp_client_enabled():
             raise PluginSecurityError("mcp_client_disabled", "MCP client is disabled (ASK_MCP_CLIENT_ENABLED=false).")
 
-        validate_remote_mcp_url(url, allow_http_for_tests=allow_http_for_tests)
+        target = validate_remote_mcp_url(url, allow_http_for_tests=allow_http_for_tests)
         check_mcp_tool_policy(
             tool_name=tool_name,
             is_enabled=is_enabled,
@@ -129,16 +214,16 @@ class ASKMCPClient:
             headers["Authorization"] = f"Bearer {bearer_token}"
 
         try:
-            resp = httpx.post(
-                url,
-                json={
+            resp = _pinned_post(
+                target=target,
+                json_body={
                     "jsonrpc": "2.0",
                     "id": 2,
                     "method": "tools/call",
                     "params": {"name": tool_name, "arguments": arguments},
                 },
                 headers=headers,
-                timeout=self.timeout_seconds,
+                timeout_seconds=self.timeout_seconds,
             )
             resp.raise_for_status()
             payload = resp.json()

@@ -21,6 +21,8 @@ import type {
   IntegrationInstance,
   IntegrationToolItem,
   IntegrationUsageItem,
+  MCPDiscoveredTool,
+  MCPExecutionPolicy,
   ProviderStatusResponse,
   VaultSecretMeta,
 } from "@/lib/ask-types";
@@ -84,6 +86,11 @@ export function AskDrawers({
   const [configCredDomain, setConfigCredDomain] = useState("");
   const [toolsMap, setToolsMap] = useState<Record<string, IntegrationToolItem[]>>({});
   const [usageMap, setUsageMap] = useState<Record<string, IntegrationUsageItem[]>>({});
+  const [mcpToolsMap, setMcpToolsMap] = useState<Record<string, MCPDiscoveredTool[]>>({});
+  const [mcpSelectedMap, setMcpSelectedMap] = useState<Record<string, string[]>>({});
+  const [mcpPolicyMap, setMcpPolicyMap] = useState<Record<string, Record<string, MCPExecutionPolicy>>>({});
+  const [mcpArgumentsMap, setMcpArgumentsMap] = useState<Record<string, string>>({});
+  const [mcpResultMap, setMcpResultMap] = useState<Record<string, string>>({});
 
   if (!openDrawer) return null;
 
@@ -165,6 +172,92 @@ export function AskDrawers({
       setUsageMap((prev) => ({ ...prev, [instanceId]: usage }));
     } catch (err) {
       onError(err);
+    }
+  };
+
+  const handleDiscoverMcpTools = async (instanceId: string) => {
+    try {
+      const result = await askApi.discoverMcpTools(instanceId);
+      setMcpToolsMap((prev) => ({ ...prev, [instanceId]: result.tools }));
+      setMcpSelectedMap((prev) => ({
+        ...prev,
+        [instanceId]: result.tools.filter((tool) => tool.is_enabled && !tool.disabled_by_policy).map((tool) => tool.tool_name),
+      }));
+      setMcpPolicyMap((prev) => ({
+        ...prev,
+        [instanceId]: Object.fromEntries(result.tools.map((tool) => [tool.tool_name, tool.execution_policy])),
+      }));
+      onNotice(`Discovered ${result.tools.length} remote MCP tool schemas. Review each before granting.`);
+      await handleInspectToolsAndUsage(instanceId);
+    } catch (err) {
+      onError(err);
+    }
+  };
+
+  const handleGrantMcpTools = async (instanceId: string) => {
+    const toolNames = mcpSelectedMap[instanceId] || [];
+    if (!toolNames.length) {
+      onNotice("Select at least one reviewed MCP tool before granting.");
+      return;
+    }
+    const toolPolicies = Object.fromEntries(
+      toolNames.map((name) => [name, mcpPolicyMap[instanceId]?.[name] || "blocked"])
+    );
+    if (Object.values(toolPolicies).some((policy) => policy === "blocked")) {
+      onNotice("Assign a reviewed capability policy to every selected tool first.");
+      return;
+    }
+    if (!window.confirm(`Grant ${toolNames.length} MCP tool(s)? Every invocation will still require administrator confirmation.`)) {
+      return;
+    }
+    try {
+      const safePolicies = toolPolicies as Record<string, Exclude<MCPExecutionPolicy, "blocked">>;
+      const result = await askApi.grantMcpTools(instanceId, safePolicies, true);
+      setMcpToolsMap((prev) => ({
+        ...prev,
+        [instanceId]: (prev[instanceId] || []).map((tool) => ({
+          ...tool,
+          execution_policy: safePolicies[tool.tool_name] || "blocked",
+          is_enabled: result.granted_tools.includes(tool.tool_name),
+        })),
+      }));
+      onNotice(`Granted ${result.granted_tools.length} reviewed MCP tool(s).`);
+      await handleInspectToolsAndUsage(instanceId);
+      onRefreshAll();
+    } catch (err) {
+      onError(err);
+    }
+  };
+
+  const handleInvokeMcpTool = async (instanceId: string, tool: MCPDiscoveredTool) => {
+    if (tool.disabled_by_policy || !tool.is_enabled) return;
+    let args: Record<string, unknown>;
+    try {
+      args = JSON.parse(mcpArgumentsMap[tool.namespaced_tool_name] || "{}") as Record<string, unknown>;
+      if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("Arguments must be a JSON object.");
+    } catch (err) {
+      onError(err);
+      return;
+    }
+    const serialized = JSON.stringify(args, null, 2);
+    if (!window.confirm(`Approve this remote MCP call?\n\nTool: ${tool.tool_name}\nArguments:\n${serialized}\n\nOutbound delivery and campaign activation are blocked by policy.`)) {
+      return;
+    }
+    try {
+      const result = await askApi.invokeMcpTool(instanceId, {
+        tool_name: tool.tool_name,
+        arguments: args,
+        approval_confirmed: true,
+      });
+      setMcpResultMap((prev) => ({
+        ...prev,
+        [tool.namespaced_tool_name]: JSON.stringify(result.result, null, 2),
+      }));
+      onNotice(`MCP tool ${tool.tool_name} completed; administrator approval was recorded.`);
+      await handleInspectToolsAndUsage(instanceId);
+    } catch (err) {
+      onError(err);
+      await handleInspectToolsAndUsage(instanceId);
     }
   };
 
@@ -563,6 +656,15 @@ export function AskDrawers({
                           >
                             Tools/Usage
                           </button>
+                          {item.integration_type === "mcp_remote" && (
+                            <button
+                              type="button"
+                              onClick={() => void handleDiscoverMcpTools(inst.id)}
+                              className="btn-secondary px-2 py-1 text-[11px]"
+                            >
+                              Discover MCP tools
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() =>
@@ -640,6 +742,95 @@ export function AskDrawers({
                           Tools: {(toolsMap[inst.id] || []).map((t) => t.namespaced_tool_name).join(", ") || "None"}
                         </p>
                         <p>Usage calls: {(usageMap[inst.id] || []).length}</p>
+                      </div>
+                    )}
+
+                    {inst && item.integration_type === "mcp_remote" && mcpToolsMap[inst.id] && (
+                      <div className="mt-2 space-y-2 border-t border-[#dedfd4] pt-2 text-[11px] text-[#4b5548]">
+                        <p className="font-semibold text-[#20291f]">Discovered MCP schemas</p>
+                        <p>Remote read-only hints are untrusted. Every new tool starts blocked until an administrator assigns a locally reviewed capability. Each invocation requires separate administrator approval.</p>
+                        {mcpToolsMap[inst.id].length === 0 ? (
+                          <p>No tools were returned by this endpoint.</p>
+                        ) : (
+                          <ul className="space-y-2">
+                            {mcpToolsMap[inst.id].map((tool) => {
+                              const selected = mcpSelectedMap[inst.id] || [];
+                              return (
+                                <li key={tool.namespaced_tool_name} className="rounded border border-[#dedfd4] bg-[#fffefa] p-2">
+                                  <label className="flex items-start gap-2">
+                                    <input
+                                      type="checkbox"
+                                      checked={selected.includes(tool.tool_name) && !tool.disabled_by_policy}
+                                      disabled={tool.disabled_by_policy}
+                                      onChange={(event) => setMcpSelectedMap((prev) => {
+                                        const current = new Set(prev[inst.id] || []);
+                                        if (event.target.checked) current.add(tool.tool_name);
+                                        else current.delete(tool.tool_name);
+                                        return { ...prev, [inst.id]: [...current] };
+                                      })}
+                                      aria-label={`Grant MCP tool ${tool.tool_name}`}
+                                    />
+                                    <span>
+                                      <strong>{tool.tool_name}</strong>
+                                      <span className="ml-2">{tool.disabled_by_policy ? "blocked until a local capability is assigned" : `remote read-only hint: ${tool.server_read_only_hint ? "yes" : "no"}; local capability: ${tool.execution_policy}`}</span>
+                                      <span className="block">{tool.description || "No description provided."}</span>
+                                      <code className="mt-1 block whitespace-pre-wrap break-all">{JSON.stringify(tool.input_schema)}</code>
+                                      <details className="mt-1">
+                                        <summary>Output schema</summary>
+                                        <code className="block whitespace-pre-wrap break-all">{JSON.stringify(tool.output_schema || {})}</code>
+                                      </details>
+                                      <select
+                                        aria-label={`Capability policy for ${tool.tool_name}`}
+                                        value={mcpPolicyMap[inst.id]?.[tool.tool_name] || "blocked"}
+                                        disabled={tool.disabled_by_policy}
+                                        onChange={(event) => setMcpPolicyMap((prev) => ({
+                                          ...prev,
+                                          [inst.id]: { ...(prev[inst.id] || {}), [tool.tool_name]: event.target.value as MCPExecutionPolicy },
+                                        }))}
+                                        className="input-dark mt-1 text-[11px]"
+                                      >
+                                        <option value="blocked">Blocked (default)</option>
+                                        <option value="read_only">Read only</option>
+                                        <option value="draft_only">Create or update drafts</option>
+                                        <option value="crm_write">Prospect/contact CRM update</option>
+                                      </select>
+                                    </span>
+                                  </label>
+                                  {tool.is_enabled && !tool.disabled_by_policy && (
+                                    <div className="mt-2 space-y-1">
+                                      <label className="block" htmlFor={`mcp-args-${tool.namespaced_tool_name}`}>Arguments JSON</label>
+                                      <textarea
+                                        id={`mcp-args-${tool.namespaced_tool_name}`}
+                                        rows={3}
+                                        value={mcpArgumentsMap[tool.namespaced_tool_name] ?? "{}"}
+                                        onChange={(event) => setMcpArgumentsMap((prev) => ({ ...prev, [tool.namespaced_tool_name]: event.target.value }))}
+                                        className="input-dark font-mono text-[11px]"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleInvokeMcpTool(inst.id, tool)}
+                                        className="btn-secondary px-2.5 py-1 text-[11px]"
+                                      >
+                                        Review and run with approval
+                                      </button>
+                                      {mcpResultMap[tool.namespaced_tool_name] && (
+                                        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-[#f1f0e8] p-2">{mcpResultMap[tool.namespaced_tool_name]}</pre>
+                                      )}
+                                    </div>
+                                  )}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleGrantMcpTools(inst.id)}
+                          disabled={!mcpSelectedMap[inst.id]?.length}
+                          className="btn-primary px-2.5 py-1 text-[11px] disabled:opacity-50"
+                        >
+                          Grant selected tools
+                        </button>
                       </div>
                     )}
                   </div>

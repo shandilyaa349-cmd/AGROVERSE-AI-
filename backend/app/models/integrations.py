@@ -135,6 +135,8 @@ class IntegrationToolRegistry(Base):
     namespaced_tool_name: Mapped[str] = mapped_column(String(180), nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     input_schema_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    output_schema_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    execution_policy: Mapped[str] = mapped_column(String(20), nullable=False, default="blocked")
     is_read_only: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     requires_confirmation: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     is_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
