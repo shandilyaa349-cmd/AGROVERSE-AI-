@@ -1,5 +1,12 @@
 # Security audit — 2026-12-12
 
+### 2026-12-13: outreach consent and database checks
+
+- Old ASK behavior was reproduced in Chromium: one click set `opt_in_verified=true` for a public address and supplied an unsupported default HS code. The corrected local flow does not submit a draft on review and requires manual consent details before the form submits. This is an operator attestation, not independent verification of consent.
+- Local PostgreSQL 16.16 synthetic verification confirmed the stronger staging check rejects a missing operation grant, identical admin/runtime roles and missing private fixtures. This is not evidence of a real hosted leak or a verified Neon configuration.
+
+---
+
 ## Verified locally
 
 - JWT issuer, audience, expiry, subject, JTI, and token type checks.

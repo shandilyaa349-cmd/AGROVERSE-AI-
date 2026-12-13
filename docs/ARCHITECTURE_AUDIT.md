@@ -1,5 +1,11 @@
 # AGROVERSE AI architecture audit — 2026-12-12
 
+### 2026-12-13: ASK → Outreach boundary
+
+ASK lead discovery now links to the existing Trade Intelligence review form rather than writing a draft. No recipient or commodity is transferred in the URL, and all form fields start blank. The operator must enter product, HS code and consent evidence and confirm opt-in. The existing API and separate send approval are unchanged.
+
+---
+
 ## System map
 
 ```text

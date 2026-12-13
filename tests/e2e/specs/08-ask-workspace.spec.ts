@@ -150,3 +150,98 @@ test.describe('V2.5 ASK Workspace (/ask) & Local-First Execution', () => {
     expect([200, 204]).toContain(delMon.status());
   });
 });
+
+test('ASK public lead leaves consent and commodity unknown until the operator supplies them', async ({ page }) => {
+  // Browser regression with synthetic API fixtures. No external contact or mail provider.
+  const draftPosts: unknown[] = [];
+  const mutationPaths: string[] = [];
+  const timestamp = '2026-12-01T00:00:00Z';
+  const company = 'Synthetic Dubai Produce Trader';
+  const email = 'inquiries@trader.example';
+  await page.addInitScript(() => localStorage.setItem('agroverse_access_token', 'synthetic-ui-fixture'));
+  await page.route((url) => url.origin === new URL(BACKEND_URL).origin && url.pathname.startsWith('/api/'), async (route) => {
+    const req = route.request();
+    const pathname = new URL(req.url()).pathname;
+    if (req.method() === 'OPTIONS') {
+      await route.fulfill({
+        status: 204,
+        headers: {
+          'access-control-allow-origin': new URL(FRONTEND_URL).origin,
+          'access-control-allow-headers': req.headers()['access-control-request-headers'] || '*',
+          'access-control-allow-methods': 'GET, POST, OPTIONS',
+        },
+      });
+      return;
+    }
+    let json: unknown = [];
+    if (req.method() !== 'GET') {
+      mutationPaths.push(pathname);
+      if (pathname === '/api/v1/trade-ai/outreach-drafts') draftPosts.push(req.postDataJSON());
+      json = { draft_id: 'synthetic-draft' };
+    } else if (pathname === '/api/v1/auth/me') {
+      json = {
+        user: { id: 'ui-user', email: 'operator@tenant.example', full_name: 'Fixture User' },
+        org: { id: 'ui-tenant', name: 'Fixture Tenant', org_type: 'supplier' },
+        membership: { role: 'owner' },
+      };
+    } else if (pathname === '/api/ask/conversations') {
+      json = [{
+        id: 'fixture-conversation', title: 'Synthetic public lead', default_mode: 'research',
+        default_depth: 'quick', created_at: timestamp, updated_at: timestamp,
+      }];
+    } else if (pathname === '/api/ask/conversations/fixture-conversation/messages') {
+      json = [{ id: 'fixture-message', role: 'user', content: 'Find produce companies', job_id: 'fixture-job' }];
+    } else if (pathname === '/api/ask/jobs/fixture-job') {
+      json = { id: 'fixture-job', status: 'completed', mode: 'research', depth: 'quick', created_at: timestamp };
+    } else if (pathname === '/api/ask/jobs/fixture-job/results') {
+      json = {
+        discovered_companies: [{
+          id: 'fixture-lead', legal_name: company, country_code: 'AE',
+          company_type: 'buyer', buyer_activity_status: 'unknown', verification_state: 'discovered',
+          contacts: [{ contact_type: 'email', normalized_value: email }],
+          categories_json: [], hs_codes_json: [],
+        }],
+      };
+    } else if (pathname.endsWith('/providers/status') || pathname.endsWith('/ai/status')) {
+      json = {};
+    }
+    await route.fulfill({
+      json,
+      headers: { 'access-control-allow-origin': new URL(FRONTEND_URL).origin },
+    });
+  });
+
+  await page.goto(`${FRONTEND_URL}/ask?conv=fixture-conversation`);
+  await page.getByRole('button', { name: 'Review leads', exact: true }).click();
+  const lead = page.locator('article').filter({ hasText: company });
+  await expect(lead).toContainText(email);
+  await lead.getByRole('button', { name: 'Draft Outreach', exact: true })
+    .or(lead.getByRole('link', { name: 'Review Outreach', exact: true })).click();
+  // Wait for either the old draft request's completion or the corrected review route.
+  await expect(page.getByText(/approval-gated outreach draft created|public email is not proof of opt-in/i).first())
+    .toBeVisible();
+  expect(draftPosts, 'The ASK lead must not create a draft or assert opt-in').toEqual([]);
+  await expect(page).toHaveURL(/\/trade-intelligence#outreach-drafts$/);
+
+  const form = page.locator('#outreach-drafts form');
+  const verified = form.getByRole('checkbox', { name: /recipient opt-in verified/i });
+  for (const label of ['Recipient Company', 'Opt-in Business Email', 'Product Name', 'HS Code', /Consent Basis/i]) {
+    await expect(form.getByLabel(label)).toHaveValue('');
+  }
+  await expect(verified).not.toBeChecked();
+  const submit = form.getByRole('button', { name: 'Generate Outreach Draft' });
+  await expect(submit).toBeDisabled();
+  await form.getByLabel('Recipient Company').fill(company);
+  await form.getByLabel('Opt-in Business Email').fill(email);
+  await form.getByLabel('Product Name').fill('Fresh synthetic mangoes');
+  await form.getByLabel('HS Code').fill('080450');
+  await form.getByLabel(/Consent Basis/i).fill('Synthetic opt-in record QA-001');
+  await expect(submit).toBeDisabled();
+  await verified.check();
+  await submit.click();
+  await expect.poll(() => draftPosts).toEqual([expect.objectContaining({
+    recipient_company: company, recipient_contact: email, product_name: 'Fresh synthetic mangoes',
+    hs_code: '080450', consent_basis: 'Synthetic opt-in record QA-001', opt_in_verified: true,
+  })]);
+  expect(mutationPaths).toEqual(['/api/v1/trade-ai/outreach-drafts']);
+});

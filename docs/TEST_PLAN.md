@@ -1,5 +1,13 @@
 # Test plan — 2026-12-12
 
+### 2026-12-13 staging check
+
+- Exact remote staging head: `cad90e4a67e17f54c55e716d50afe9e55a735233`. Its [push CI](https://github.com/shandilyaa349-cmd/AGROVERSE-AI-/actions/runs/48980627743) passed 251 backend tests (3 skipped) and 22 Chromium tests; the production release gate was skipped. Docker validation covered Compose configuration only; mypy did not execute.
+- The new Playwright test in `08-ask-workspace.spec.ts` uses real Chromium and local Next.js with synthetic API responses. It reproduced the incorrect draft request before the fix and passed after. It also passed against a local production build. Lint, TypeScript, the two auth tests, and the 23-page build passed. This isolates the browser workflow; it does not test an email provider.
+- The unpushed database contract adds positive, known-row checks and individual grants; earlier PostgreSQL 16.16 synthetic checks passed. Hosted database tests require opt-in configuration and were not run against Neon.
+
+---
+
 ## Executed locally
 
 | Area | Command/scope | Result |

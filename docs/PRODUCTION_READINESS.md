@@ -1,5 +1,11 @@
 # AGROVERSE AI — Production Readiness Review (25 Mandatory Checks)
 
+### 2026-12-13 checkpoint — no production sign-off
+
+The latest [staging push CI](https://github.com/shandilyaa349-cmd/AGROVERSE-AI-/actions/runs/48980627743) at `cad90e4` passed 251 backend and 22 Chromium tests. Three backend checks and the production release gate were skipped. The local ASK consent fix passed its browser regression; the strengthened database checks passed with synthetic local fixtures only. Neither patch was pushed because the scheduled runner did not have verified GitHub write access. A hosted staging deploy, live Neon or provider delivery are not proven. The matrix below is historical.
+
+---
+
 **Branch:** `staging` (`dc061c1`)
 **Date:** 2026-12-09
 **Working tree:** dirty; uncommitted implementation and documentation changes are present. This is a local/staging evidence snapshot, not a production-release sign-off.

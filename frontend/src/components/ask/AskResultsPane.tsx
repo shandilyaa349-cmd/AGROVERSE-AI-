@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Activity,
   Search,
@@ -17,7 +18,7 @@ import {
   ExternalLink,
   Mail,
 } from "lucide-react";
-import { ApiClientError, apiFetch, getStoredTokens } from "@/lib/api";
+import { ApiClientError, getStoredTokens } from "@/lib/api";
 import { API_ORIGIN, askApi } from "@/lib/ask-api";
 import type {
   AskAgentEvent,
@@ -25,7 +26,6 @@ import type {
   AskJobResults,
   BrowserSession,
   DatasetDefinition,
-  DiscoveredCompany,
   MonitorRule,
   MonitorRun,
 } from "@/lib/ask-types";
@@ -258,32 +258,6 @@ export function AskResultsPane({
     }
   };
 
-  const handleGenerateOutreach = async (company: DiscoveredCompany) => {
-    const emailContact = company.contacts?.find((c) => c.contact_type === "email")?.normalized_value;
-    if (!emailContact) {
-      onNotice(`No published business email found for ${company.legal_name}; cannot draft email without contact evidence.`);
-      return;
-    }
-    try {
-      await apiFetch("/trade-ai/outreach-drafts", {
-        method: "POST",
-        body: JSON.stringify({
-          recipient_company: company.legal_name,
-          recipient_contact: emailContact,
-          channel: "email",
-          consent_basis: "Published official business inquiry contact from ASK evidence",
-          opt_in_verified: true,
-          product_name: (company.categories_json && company.categories_json[0]) || "Agricultural Commodities",
-          hs_code: (company.hs_codes_json && company.hs_codes_json[0]) || "100630",
-          is_bulk: false,
-        }),
-      });
-      onNotice(`Approval-gated outreach draft created for ${company.legal_name}. Review in Trade Intel before sending.`);
-    } catch (err) {
-      onError(err);
-    }
-  };
-
   return (
     <section aria-label="ASK live workspace results" className="panel flex flex-col p-4 sm:p-5">
       {hasResearchOutput && (
@@ -360,7 +334,7 @@ export function AskResultsPane({
             <p>
               <span className="font-semibold">Next actions:</span>{" "}
               {discoveredCompanies.length > 0
-                ? "review lead evidence and buyer intent, then create approval-gated outreach drafts only for suitable contacts"
+                ? "review lead evidence and buyer intent before confirming opt-in separately"
                 : searchResults.length > 0
                 ? "review the source pages and fetch permitted company pages to turn public evidence into leads"
                 : "run Research with a specific commodity and customer count to discover evidence-backed leads"}
@@ -868,13 +842,12 @@ export function AskResultsPane({
                         Lead Score {(comp.lead_score.overall_score * 100).toFixed(0)}%
                       </span>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => void handleGenerateOutreach(comp)}
+                    <Link
+                      href="/trade-intelligence#outreach-drafts"
                       className="btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[11px]"
                     >
-                      <Mail className="h-3 w-3" /> Draft Outreach
-                    </button>
+                      <Mail className="h-3 w-3" /> Review Outreach
+                    </Link>
                   </div>
                 </div>
 
