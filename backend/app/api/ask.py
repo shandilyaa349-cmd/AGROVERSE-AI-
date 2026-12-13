@@ -875,12 +875,19 @@ def download_ask_report_pdf(
         if company_ids
         else []
     )
+    evidences = (
+        db.query(EvidenceObservation)
+        .filter(EvidenceObservation.job_id == job_id, EvidenceObservation.organization_id == auth.org_id)
+        .order_by(EvidenceObservation.retrieved_at, EvidenceObservation.id)
+        .all()
+    )
     data = build_ask_report_pdf(
         goal=str((job.query_params or {}).get("goal") or "Agricultural trade research"),
         result_summary=dict(job.result_summary or {}),
         companies=companies,
         contacts=contacts,
         checks=checks,
+        evidences=evidences,
     )
     return Response(
         content=data,
