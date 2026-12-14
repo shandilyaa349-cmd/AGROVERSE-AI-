@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { BACKEND_URL, DEMO_PASSWORD, FRONTEND_URL, authHeaders, loginUser } from '../helpers/api';
@@ -151,7 +151,9 @@ test.describe('V2.5 ASK Workspace (/ask) & Local-First Execution', () => {
   });
 });
 
-test('ASK public lead leaves consent and commodity unknown until the operator supplies them', async ({ page }) => {
+test('ASK public lead leaves consent and commodity unknown until the operator supplies them', async ({ page, browserName }, testInfo) => {
+  const touch = testInfo.project.use.hasTouch === true;
+  const activate = (locator: Locator) => touch ? locator.tap() : locator.click();
   // Browser regression with synthetic API fixtures. No external contact or mail provider.
   const draftPosts: unknown[] = [];
   const mutationPaths: string[] = [];
@@ -212,11 +214,24 @@ test('ASK public lead leaves consent and commodity unknown until the operator su
   });
 
   await page.goto(`${FRONTEND_URL}/ask?conv=fixture-conversation`);
-  await page.getByRole('button', { name: 'Review leads', exact: true }).click();
+  if (touch) {
+    if (browserName === 'chromium') {
+      await expect.poll(() => page.evaluate(() => navigator.maxTouchPoints)).toBeGreaterThan(0);
+    }
+    // Linux WebKit can report zero hardware touch points with this profile.
+    // Observe the actual dispatched touch event rather than simulating support.
+    await page.evaluate(() => {
+      document.addEventListener('touchstart', () => {
+        document.documentElement.dataset.qaTouchSeen = 'true';
+      }, { once: true });
+    });
+  }
+  await activate(page.getByRole('button', { name: 'Review leads', exact: true }));
+  if (touch) await expect(page.locator('html')).toHaveAttribute('data-qa-touch-seen', 'true');
   const lead = page.locator('article').filter({ hasText: company });
   await expect(lead).toContainText(email);
-  await lead.getByRole('button', { name: 'Draft Outreach', exact: true })
-    .or(lead.getByRole('link', { name: 'Review Outreach', exact: true })).click();
+  await activate(lead.getByRole('button', { name: 'Draft Outreach', exact: true })
+    .or(lead.getByRole('link', { name: 'Review Outreach', exact: true })));
   // Wait for either the old draft request's completion or the corrected review route.
   await expect(page.getByText(/approval-gated outreach draft created|public email is not proof of opt-in/i).first())
     .toBeVisible();
@@ -229,6 +244,16 @@ test('ASK public lead leaves consent and commodity unknown until the operator su
     await expect(form.getByLabel(label)).toHaveValue('');
   }
   await expect(verified).not.toBeChecked();
+  expect(mutationPaths, 'Opening outreach review must not write anything').toEqual([]);
+  if (touch) {
+    const warning = page.getByText(/public email is not proof of opt-in/i);
+    await warning.scrollIntoViewIfNeeded();
+    await expect(warning).toBeInViewport();
+    await expect.poll(() => page.evaluate(() =>
+      document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )).toBeLessThanOrEqual(2);
+    await page.screenshot({ path: testInfo.outputPath('outreach-review-before-action.png') });
+  }
   const submit = form.getByRole('button', { name: 'Generate Outreach Draft' });
   await expect(submit).toBeDisabled();
   await form.getByLabel('Recipient Company').fill(company);
@@ -237,8 +262,13 @@ test('ASK public lead leaves consent and commodity unknown until the operator su
   await form.getByLabel('HS Code').fill('080450');
   await form.getByLabel(/Consent Basis/i).fill('Synthetic opt-in record QA-001');
   await expect(submit).toBeDisabled();
-  await verified.check();
-  await submit.click();
+  if (touch) {
+    await verified.tap();
+    await expect(verified).toBeChecked();
+  } else {
+    await verified.check();
+  }
+  await activate(submit);
   await expect.poll(() => draftPosts).toEqual([expect.objectContaining({
     recipient_company: company, recipient_contact: email, product_name: 'Fresh synthetic mangoes',
     hs_code: '080450', consent_basis: 'Synthetic opt-in record QA-001', opt_in_verified: true,
