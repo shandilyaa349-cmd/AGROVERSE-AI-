@@ -1,5 +1,11 @@
 # Bug tracker — audit run 2026-12-12
 
+### 2026-12-14 verification
+
+AUD-013: PDF export dropped structured product, registry and contact source links. Reproduced through the authenticated endpoint; fixed and verified with extracted text, link targets and cross-organization access checks. AUD-014: the MCP stdio regression could select system Python; fixed the test fixture path and reran the full backend suite.
+
+---
+
 ### 2026-12-13 findings (local changes, not pushed)
 
 | ID | Priority | Finding | Retest |

@@ -1,5 +1,11 @@
 # Test plan — 2026-12-12
 
+### 2026-12-14 verification
+
+The combined candidate passed 252 backend tests (3 opt-in hosted checks skipped), 23 Playwright cases, frontend lint/typecheck, 2 auth tests, production build, and lint of changed backend files. The backend and browser lanes used separate clean PostgreSQL 16.16 + pgvector fixtures; browser testing used the production Next.js bundle, FastAPI and the ASK worker. The new browser consent case intercepts the API with synthetic data.
+
+---
+
 ### 2026-12-13 staging check
 
 - Exact remote staging head: `cad90e4a67e17f54c55e716d50afe9e55a735233`. Its [push CI](https://github.com/shandilyaa349-cmd/AGROVERSE-AI-/actions/runs/48980627743) passed 251 backend tests (3 skipped) and 22 Chromium tests; the production release gate was skipped. Docker validation covered Compose configuration only; mypy did not execute.

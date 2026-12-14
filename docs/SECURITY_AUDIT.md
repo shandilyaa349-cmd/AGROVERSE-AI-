@@ -1,5 +1,11 @@
 # Security audit — 2026-12-12
 
+### 2026-12-14 verification
+
+The PDF regression denies another organization and excludes its evidence, including a fixture referencing the same job. The browser fixture confirms ASK does not write an outreach draft for a published address and that no approval/send occurs during the consent flow. Neither test is proof of independent opt-in or hosted settings.
+
+---
+
 ### 2026-12-13: outreach consent and database checks
 
 - Old ASK behavior was reproduced in Chromium: one click set `opt_in_verified=true` for a public address and supplied an unsupported default HS code. The corrected local flow does not submit a draft on review and requires manual consent details before the form submits. This is an operator attestation, not independent verification of consent.

@@ -1,5 +1,11 @@
 # API test report — 2026-12-12
 
+### 2026-12-14 verification
+
+Local PostgreSQL + FastAPI retest: 252 passed, 3 skipped. The new PDF regression extracts date-stamped source labels, URI targets, wrapped links and explicit unknowns; the second organization receives 404. An external email provider was not contacted.
+
+---
+
 ### 2026-12-13 scope update
 
 [Exact staging push CI](https://github.com/shandilyaa349-cmd/AGROVERSE-AI-/actions/runs/48980627743): 251 backend passed, 3 skipped (two hosted database checks and one live TinyFish check). Local Chromium intercepted all API calls for the new form test: ASK emitted no write; explicit form submission produced one draft POST and no approval/send call. This is browser request evidence, not a fresh live API or delivery retest.

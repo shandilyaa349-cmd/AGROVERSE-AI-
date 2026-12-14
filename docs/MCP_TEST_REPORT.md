@@ -1,5 +1,11 @@
 # MCP test report — 2026-12-12
 
+### 2026-12-14 verification
+
+The local MCP SDK stdio round trip passed after the test harness kept the virtualenv path when Python is a symlink. The full backend run passed. The HTTP MCP lane still uses transport fixtures; no live remote MCP authorization was inferred.
+
+---
+
 ### 2026-12-13 scope update
 
 No new MCP-specific run was performed in this pass; the existing local/mocked coverage is unchanged. Remote MCP still lacks live staging evidence.

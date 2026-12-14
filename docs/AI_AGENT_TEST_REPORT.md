@@ -1,5 +1,11 @@
 # AI agent and provider report — 2026-12-12
 
+### 2026-12-14 verification
+
+The local ASK worker completed durable zero-key jobs in the application browser suite. PDF evidence is preserved separately from the narrative and an unknown buyer expiry, legal identity or supplier capacity is not asserted. No live AI or research provider was used in this pass.
+
+---
+
 ### 2026-12-13: sourced lead is not opted in
 
 A synthetic ASK buyer prospect with a public email but no verified opt-in or known HS code remained visible and did not become an outreach draft. The corrected browser workflow passed. No AI provider, lead discovery service, email provider or live lead was contacted in this pass.

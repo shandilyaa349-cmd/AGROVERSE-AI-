@@ -1,5 +1,11 @@
 # AGROVERSE AI — Production Readiness Review (25 Mandatory Checks)
 
+### 2026-12-14 verification
+
+Local candidate: 252 backend passed (3 opt-in hosted checks skipped), 23 browser cases passed, frontend build and focused lint passed. Exact previous [staging CI on cad90e4](https://github.com/shandilyaa349-cmd/AGROVERSE-AI-/actions/runs/48980627743) reported 251 backend and 22 Playwright passes, not the candidate. Hosted Neon, external data/delivery providers and production readiness are not verified. This checkpoint does not approve deployment.
+
+---
+
 ### 2026-12-13 checkpoint — no production sign-off
 
 The latest [staging push CI](https://github.com/shandilyaa349-cmd/AGROVERSE-AI-/actions/runs/48980627743) at `cad90e4` passed 251 backend and 22 Chromium tests. Three backend checks and the production release gate were skipped. The local ASK consent fix passed its browser regression; the strengthened database checks passed with synthetic local fixtures only. Neither patch was pushed because the scheduled runner did not have verified GitHub write access. A hosted staging deploy, live Neon or provider delivery are not proven. The matrix below is historical.
