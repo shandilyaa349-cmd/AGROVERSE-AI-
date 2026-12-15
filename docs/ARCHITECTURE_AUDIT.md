@@ -1,5 +1,11 @@
 # AGROVERSE AI architecture audit — 2026-12-12
 
+### 2026-12-15 QA checkpoint
+
+Retained the existing marketplace UI and API/storage architecture. The browser supplies explicit buyer-request visibility and commercial fields. Other API clients retain the existing default, so this is not a global privacy-policy migration. See [buyer request coverage](RFQ_AUDIENCE_QA.md).
+
+---
+
 ### 2026-12-14 verification
 
 ASK now passes structured evidence from the existing job-and-organization scope to the PDF renderer. The report labels and links product evidence, registry checks and observed contacts separately from the model narrative. No UI redesign, new service, or schema migration was required.

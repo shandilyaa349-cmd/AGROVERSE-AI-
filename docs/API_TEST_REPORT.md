@@ -1,5 +1,11 @@
 # API test report — 2026-12-12
 
+### 2026-12-15 QA checkpoint
+
+The real local API and database regression checks two successful explicit fixture submissions, persisted values after browser reload, isolation for a private request, denial when signed out, and a supplier quote on the intentionally shared request. No endpoint semantics changed for existing API clients.
+
+---
+
 ### 2026-12-14 verification
 
 Local PostgreSQL + FastAPI retest: 252 passed, 3 skipped. The new PDF regression extracts date-stamped source labels, URI targets, wrapped links and explicit unknowns; the second organization receives 404. An external email provider was not contacted.

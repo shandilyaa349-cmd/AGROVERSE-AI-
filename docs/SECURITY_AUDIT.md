@@ -1,5 +1,11 @@
 # Security audit — 2026-12-12
 
+### 2026-12-15 QA checkpoint
+
+The buyer-request form no longer selects supplier visibility by default. Local tests cover owner-only private listing, denial of access from another buyer or supplier, and denial when signed out. This fix does not rewrite historical records, change API defaults for other clients, or approve production.
+
+---
+
 ### 2026-12-14 verification
 
 The PDF regression denies another organization and excludes its evidence, including a fixture referencing the same job. The browser fixture confirms ASK does not write an outreach draft for a published address and that no approval/send occurs during the consent flow. Neither test is proof of independent opt-in or hosted settings.

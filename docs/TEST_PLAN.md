@@ -1,5 +1,11 @@
 # Test plan — 2026-12-12
 
+### 2026-12-15 QA checkpoint
+
+Added a real local browser/API/database buyer-request workflow check: incomplete form, missing audience, private save and reload, denial to other users, explicit supplier sharing, supplier quote and buyer reload. Added opt-in Android-size Chromium and iPhone-size Linux WebKit for two fixture-backed ASK and trade-guidance flows. Detailed totals are in [Production Readiness](PRODUCTION_READINESS.md).
+
+---
+
 ### 2026-12-14 verification
 
 The combined candidate passed 252 backend tests (3 opt-in hosted checks skipped), 23 Playwright cases, frontend lint/typecheck, 2 auth tests, production build, and lint of changed backend files. The backend and browser lanes used separate clean PostgreSQL 16.16 + pgvector fixtures; browser testing used the production Next.js bundle, FastAPI and the ASK worker. The new browser consent case intercepts the API with synthetic data.

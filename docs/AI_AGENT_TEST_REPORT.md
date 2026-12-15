@@ -1,5 +1,11 @@
 # AI agent and provider report — 2026-12-12
 
+### 2026-12-15 QA checkpoint
+
+New phone-size browser fixtures check that ASK lead review does not assume consent or commodity data and does not write a draft on open. A synthetic draft is requested only after explicit input. This does not validate live buyer discovery, TinyFish, Gmail delivery, or Ollama reasoning.
+
+---
+
 ### 2026-12-14 verification
 
 The local ASK worker completed durable zero-key jobs in the application browser suite. PDF evidence is preserved separately from the narrative and an unknown buyer expiry, legal identity or supplier capacity is not asserted. No live AI or research provider was used in this pass.

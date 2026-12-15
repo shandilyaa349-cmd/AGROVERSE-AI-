@@ -1,5 +1,11 @@
 # MCP test report — 2026-12-12
 
+### 2026-12-15 QA checkpoint
+
+The combined candidate does not change MCP discovery, permissions, or execution. Regression evidence is part of the local backend suite in [Production Readiness](PRODUCTION_READINESS.md); this is not a new live remote MCP acceptance check.
+
+---
+
 ### 2026-12-14 verification
 
 The local MCP SDK stdio round trip passed after the test harness kept the virtualenv path when Python is a symlink. The full backend run passed. The HTTP MCP lane still uses transport fixtures; no live remote MCP authorization was inferred.
