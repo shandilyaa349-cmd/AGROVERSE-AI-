@@ -199,3 +199,85 @@ def test_gmail_adapter_creates_draft_and_never_calls_send(monkeypatch: pytest.Mo
     assert message["threadId"] == "thread-x"
     assert [request.method for request in requests] == ["POST", "GET"]
     assert all("/messages/send" not in str(request.url) for request in requests)
+
+
+def test_discover_marketplace_matches_product_titles_and_multiword_queries() -> None:
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    from app.api.v1.outreach import discover_marketplace
+    from app.models import (
+        Company,
+        Organization,
+        OutreachActivity,
+        OutreachProspect,
+        Product,
+        ResearchJob,
+        User,
+    )
+    from app.schemas.outreach import DiscoveryQuery
+
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    for tbl in (
+        User.__table__,
+        Organization.__table__,
+        Company.__table__,
+        Product.__table__,
+        ResearchJob.__table__,
+        OutreachProspect.__table__,
+        OutreachActivity.__table__,
+    ):
+        tbl.create(engine)
+    db = sessionmaker(bind=engine, expire_on_commit=False)()
+    try:
+        org_sup = Organization(id=uuid4(), name="Spice Co-op", slug="spice-coop", org_type="supplier", country="IN")
+        org_me = Organization(id=uuid4(), name="Buyer Org", slug="buyer-org", org_type="buyer", country="AE")
+        user_me = User(id=uuid4(), email="buyer@example.com", password_hash="x", full_name="Buyer")
+        db.add_all([org_sup, org_me, user_me])
+        db.flush()
+
+        comp = Company(
+            id=uuid4(),
+            organization_id=org_sup.id,
+            legal_name="Malabar Spice Exports Pvt Ltd",
+            display_name="Malabar Spice Exports",
+            company_type="supplier",
+            country="IN",
+            description="Bulk agricultural spices",
+            moderation_status="approved",
+        )
+        prod = Product(
+            id=uuid4(),
+            company_id=comp.id,
+            organization_id=org_sup.id,
+            title="Whole Coriander Seeds Eagle Grade",
+            slug="whole-coriander-seeds",
+            category_slug="spices",
+            hs_code="090921",
+            description="Export grade coriander",
+            unit="mt",
+            moderation_status="approved",
+        )
+        db.add_all([comp, prod])
+        db.commit()
+
+        auth = SimpleNamespace(user_id=user_me.id, org_id=org_me.id, role="buyer")
+        found = discover_marketplace(
+            payload=DiscoveryQuery(q="Coriander Industry", category_slug="spices"),
+            db=db,
+            auth=auth,
+        )
+        assert len(found) == 1
+        assert found[0].company_name == "Malabar Spice Exports"
+    finally:
+        db.close()
+        engine.dispose()
+

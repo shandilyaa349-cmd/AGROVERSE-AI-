@@ -12,6 +12,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 
 from app.security.middleware import client_identity_from_request
 from app.security.rate_limit import DatabaseRateLimiter, RateLimitRule
@@ -31,14 +32,17 @@ def test_edge_identity_ignores_spoofed_forwarding_header(monkeypatch):
 
 
 @pytest.mark.integration
-def test_database_rate_limit_is_shared_across_instances(monkeypatch):
+def test_database_rate_limit_is_shared_across_instances():
     """Two Worker isolates must consume one Neon window atomically."""
-    if not os.environ.get("DATABASE_URL"):
-        pytest.skip("requires an explicit PostgreSQL DATABASE_URL")
     from app.core.config import get_settings
     from app.core.database import SessionLocal, configure_engines
 
     get_settings.cache_clear()
+    settings = get_settings()
+    url = make_url(settings.DATABASE_URL)
+    local = settings.APP_ENV in {"development", "test"} and url.host in {"localhost", "127.0.0.1", "::1"}
+    if not local and not os.environ.get("DATABASE_URL"):
+        pytest.skip("requires local PostgreSQL or an explicit integration DATABASE_URL")
     configure_engines()
     key = f"integration-isolate-{uuid.uuid4()}"
     bucket = f"integration_{uuid.uuid4().hex[:20]}"

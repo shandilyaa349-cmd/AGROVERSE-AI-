@@ -2,16 +2,25 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
+import secrets
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
 
 import httpx
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.models import IntegrationCredential
 from app.services.vault import decrypt_vault_secret_value, get_vault_crypto, store_vault_secret
 
 _TOKEN_URL = "https://oauth2.googleapis.com/token"
+_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+_GMAIL_COMPOSE_SCOPE = "https://www.googleapis.com/auth/gmail.compose"
 _TOKEN_SAFETY_WINDOW = timedelta(seconds=60)
 _CREDENTIAL_TYPES = {
     "gmail_access_token": "oauth_access_token",
@@ -130,3 +139,211 @@ def get_tenant_gmail_access_token(db: Session, *, organization_id: uuid.UUID) ->
     )
     db.flush()
     return token
+
+
+def _upsert_gmail_secret(
+    db: Session,
+    *,
+    org_id: uuid.UUID,
+    name: str,
+    secret_value: str,
+    expires_at: datetime | None = None,
+) -> IntegrationCredential:
+    existing = _credential(db, org_id, name)
+    secret_type = _CREDENTIAL_TYPES[name]
+    if existing is None:
+        row = store_vault_secret(
+            db,
+            organization_id=org_id,
+            name=name,
+            secret_value=secret_value,
+            domain_scope="gmail.googleapis.com",
+            secret_type=secret_type,
+        )
+    else:
+        crypto = get_vault_crypto()
+        existing.encrypted_payload = crypto.encrypt_secret({
+            "value": secret_value,
+            "domain_scope": "gmail.googleapis.com",
+            "secret_type": secret_type,
+            "preview": "***",
+        })
+        existing.key_version = crypto.key_version
+        existing.scopes_json = [f"type:{secret_type}", "domain:gmail.googleapis.com"]
+        existing.rotated_at = datetime.now(timezone.utc)
+        row = existing
+    if expires_at is not None:
+        row.expires_at = expires_at
+    return row
+
+
+def save_gmail_vault_credentials(
+    db: Session,
+    *,
+    organization_id: uuid.UUID,
+    client_id: str | None = None,
+    client_secret: str | None = None,
+    refresh_token: str | None = None,
+    access_token: str | None = None,
+    expires_in_seconds: int = 3600,
+) -> dict[str, object]:
+    """Encrypt and store tenant Gmail OAuth fields scoped to gmail.googleapis.com."""
+    now = datetime.now(timezone.utc)
+    if client_id and client_id.strip():
+        _upsert_gmail_secret(db, org_id=organization_id, name="gmail_client_id", secret_value=client_id.strip())
+    if client_secret and client_secret.strip():
+        _upsert_gmail_secret(db, org_id=organization_id, name="gmail_client_secret", secret_value=client_secret.strip())
+    if refresh_token and refresh_token.strip():
+        _upsert_gmail_secret(db, org_id=organization_id, name="gmail_refresh_token", secret_value=refresh_token.strip())
+    if access_token and access_token.strip():
+        _upsert_gmail_secret(
+            db,
+            org_id=organization_id,
+            name="gmail_access_token",
+            secret_value=access_token.strip(),
+            expires_at=now + timedelta(seconds=expires_in_seconds),
+        )
+    db.flush()
+    return get_gmail_connection_status(db, organization_id=organization_id)
+
+
+def get_gmail_connection_status(db: Session, *, organization_id: uuid.UUID) -> dict[str, object]:
+    """Return non-secret Gmail OAuth readiness for an organization."""
+    access = _credential(db, organization_id, "gmail_access_token")
+    refresh = _credential(db, organization_id, "gmail_refresh_token")
+    client_id = _credential(db, organization_id, "gmail_client_id")
+    client_secret = _credential(db, organization_id, "gmail_client_secret")
+
+    has_access = _has_gmail_scope(access, "gmail_access_token")
+    has_refresh = _has_gmail_scope(refresh, "gmail_refresh_token")
+    has_client = _has_gmail_scope(client_id, "gmail_client_id") and _has_gmail_scope(client_secret, "gmail_client_secret")
+    expires_at = _utc(access.expires_at) if access else None
+    now = datetime.now(timezone.utc)
+    access_fresh = bool(has_access and (expires_at is None or expires_at > now + _TOKEN_SAFETY_WINDOW))
+    connected = bool((has_refresh and has_client) or access_fresh)
+    mode = (
+        "oauth_refresh_ready"
+        if (has_refresh and has_client)
+        else ("access_token_only" if access_fresh else ("client_configured" if has_client else "not_configured"))
+    )
+    return {
+        "connected": connected,
+        "has_access_token": access_fresh,
+        "has_refresh_token": has_refresh,
+        "has_client_credentials": has_client,
+        "expires_at": expires_at,
+        "mode": mode,
+    }
+
+
+def disconnect_gmail_credentials(db: Session, *, organization_id: uuid.UUID) -> int:
+    """Delete org-scoped Gmail OAuth secrets from Vault."""
+    deleted = (
+        db.query(IntegrationCredential)
+        .filter(
+            IntegrationCredential.organization_id == organization_id,
+            IntegrationCredential.credential_ref_name.in_(tuple(_CREDENTIAL_TYPES.keys())),
+        )
+        .delete(synchronize_session=False)
+    )
+    db.flush()
+    return int(deleted or 0)
+
+
+def _sign_oauth_state(payload: dict[str, object]) -> str:
+    secret = get_settings().JWT_SECRET_KEY.encode("utf-8")
+    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    import base64
+
+    b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    sig = hmac.new(secret, b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{b64}.{sig}"
+
+
+def verify_oauth_state(token: str) -> dict[str, object]:
+    import base64
+
+    if "." not in token:
+        raise GmailOAuthError("Invalid OAuth state parameter")
+    b64, sig = token.rsplit(".", 1)
+    secret = get_settings().JWT_SECRET_KEY.encode("utf-8")
+    expected = hmac.new(secret, b64.encode("ascii"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        raise GmailOAuthError("OAuth state signature verification failed")
+    padded = b64 + "=" * (-len(b64) % 4)
+    data = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+    if not isinstance(data, dict) or int(data.get("exp", 0)) < int(time.time()):
+        raise GmailOAuthError("OAuth state has expired")
+    return data
+
+
+def build_gmail_oauth_authorize_url(
+    db: Session,
+    *,
+    organization_id: uuid.UUID,
+    redirect_uri: str,
+) -> str:
+    """Build a Google OAuth 2.0 authorization URL using tenant Vault client_id."""
+    client_id_cred = _credential(db, organization_id, "gmail_client_id")
+    if not _has_gmail_scope(client_id_cred, "gmail_client_id"):
+        raise GmailOAuthError("Save Gmail OAuth Client ID and Client Secret first before launching OAuth consent.")
+    client_id = decrypt_vault_secret_value(client_id_cred)
+    state = _sign_oauth_state(
+        {
+            "org_id": str(organization_id),
+            "redirect_uri": redirect_uri,
+            "nonce": secrets.token_hex(8),
+            "exp": int(time.time()) + 600,
+        }
+    )
+    params = urlencode(
+        {
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": _GMAIL_COMPOSE_SCOPE,
+            "access_type": "offline",
+            "prompt": "consent",
+            "state": state,
+        }
+    )
+    return f"{_AUTH_URL}?{params}"
+
+
+def exchange_gmail_oauth_code(
+    db: Session,
+    *,
+    organization_id: uuid.UUID,
+    code: str,
+    redirect_uri: str,
+) -> dict[str, object]:
+    """Exchange Google authorization code for refresh/access tokens and save encrypted in Vault."""
+    client_id_cred = _credential(db, organization_id, "gmail_client_id")
+    client_secret_cred = _credential(db, organization_id, "gmail_client_secret")
+    if not (_has_gmail_scope(client_id_cred, "gmail_client_id") and _has_gmail_scope(client_secret_cred, "gmail_client_secret")):
+        raise GmailOAuthError("Gmail OAuth Client ID and Client Secret must be configured in Vault.")
+    form = {
+        "grant_type": "authorization_code",
+        "code": code.strip(),
+        "redirect_uri": redirect_uri,
+        "client_id": decrypt_vault_secret_value(client_id_cred),
+        "client_secret": decrypt_vault_secret_value(client_secret_cred),
+    }
+    try:
+        response = httpx.post(_TOKEN_URL, data=form, timeout=10.0)
+        response.raise_for_status()
+        payload = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise GmailOAuthError(f"Google OAuth authorization code exchange failed ({type(exc).__name__})") from exc
+    access_token = payload.get("access_token") if isinstance(payload, dict) else None
+    refresh_token = payload.get("refresh_token") if isinstance(payload, dict) else None
+    expires_in = int(payload.get("expires_in") or 3600) if isinstance(payload, dict) else 3600
+    if not isinstance(access_token, str) or not access_token.strip():
+        raise GmailOAuthError("Google OAuth exchange returned no access_token")
+    return save_gmail_vault_credentials(
+        db,
+        organization_id=organization_id,
+        refresh_token=refresh_token if isinstance(refresh_token, str) else None,
+        access_token=access_token,
+        expires_in_seconds=max(60, min(86400, expires_in)),
+    )

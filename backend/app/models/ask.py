@@ -56,7 +56,7 @@ class AskMessage(Base):
     __tablename__ = "ask_messages"
     __table_args__ = (
         CheckConstraint("role IN ('user', 'assistant', 'system', 'tool')", name="ck_ask_message_role"),
-        Index("ix_ask_messages_conv_created", "conversation_id", "created_at"),
+        Index("ix_ask_messages_conv_cursor", "conversation_id", "created_at", "id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -96,10 +96,18 @@ class AskDocument(Base):
         UUID(as_uuid=True), ForeignKey("stored_files.id", ondelete="CASCADE"), nullable=False, unique=True
     )
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    language_hint: Mapped[Optional[str]] = mapped_column(String(5), nullable=True)
+    localized_titles: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
     content_type: Mapped[str] = mapped_column(String(120), nullable=False)
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="ready")
+    embedding_model: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+    @property
+    def semantic_indexed(self) -> bool:
+        return self.embedding_model is not None
 
 
 class Vector(UserDefinedType):
@@ -176,6 +184,23 @@ class AgentMemory(Base):
     memory_key: Mapped[str] = mapped_column(String(160), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
+class AgentMemoryPreference(Base):
+    """Per-user, per-organization consent to use explicitly saved ASK memories."""
+
+    __tablename__ = "agent_memory_preferences"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
     )
@@ -589,6 +614,9 @@ class MonitorRun(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    job_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("research_jobs.id", ondelete="SET NULL"), nullable=True, unique=True
+    )
     rule_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("monitor_rules.id", ondelete="CASCADE"), nullable=False, index=True
     )

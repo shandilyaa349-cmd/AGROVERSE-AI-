@@ -228,4 +228,17 @@ def validate_agricultural_category(
                 f"HS code '{digits}' is not permitted under agricultural category '{slug}'."
             )
 
+        # Catch clear title/code contradictions without guessing codes for every crop.
+        known_title_prefixes = {
+            "rice": "1006",
+            "basmati": "1006",
+            "wheat": "1001",
+            "turmeric": "091030",
+        }
+        for commodity, prefix in known_title_prefixes.items():
+            if re.search(rf"\b{commodity}\b", title.lower()) and not digits.startswith(prefix):
+                raise NonAgriculturalCategoryError(
+                    f"Product title mentions '{commodity}', but HS code '{digits}' does not match its expected prefix '{prefix}'."
+                )
+
     return cat

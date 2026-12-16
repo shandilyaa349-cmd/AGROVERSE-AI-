@@ -1,0 +1,12 @@
+.billing-page .billing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 16px; margin-block: 16px; }
+.billing-controls { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; margin-block: 16px; }
+.billing-controls label, .billing-invoice form label { display: grid; gap: 6px; }
+.billing-price { font-size: 1.6rem; font-weight: 650; }
+.billing-price small { font-size: .85rem; font-weight: 400; }
+.billing-table-wrap { overflow-x: auto; }
+.billing-table-wrap table { width: 100%; border-collapse: collapse; }
+.billing-table-wrap th, .billing-table-wrap td { text-align: left; padding: 10px; border-bottom: 1px solid var(--line, #dedfd4); }
+.billing-meter { margin-block: 12px; }
+.billing-meter progress { width: min(100%, 440px); accent-color: #39734c; }
+.billing-invoice { padding-block: 12px; border-bottom: 1px solid var(--line, #dedfd4); }
+.billing-page button + button, .billing-invoice button + button { margin-inline-start: 8px; }

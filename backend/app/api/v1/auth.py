@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -15,13 +17,15 @@ from app.core.database import set_rls_context
 from app.core.security import (
     AuthContext,
     create_access_token,
+    create_email_verification_token,
     create_refresh_token,
     decode_jwt_token,
     get_current_auth,
+    get_optional_auth,
     get_rls_db,
     hash_password,
     sha256_hex,
-    verify_password,
+    verify_login_password,
 )
 from app.models import (
     Company,
@@ -34,6 +38,7 @@ from app.models import (
 )
 from app.schemas.auth import (
     AuthTokenResponse,
+    CompanySessionOut,
     LoginRequest,
     LogoutRequest,
     MembershipOut,
@@ -46,12 +51,28 @@ from app.schemas.auth import (
     RegisterRequest,
     TokenPairResponse,
     UserOut,
+    VerifyEmailConfirmBody,
+    VerifyEmailRequestBody,
 )
 from app.security import TurnstileResult, TurnstileVerificationError
 from app.services.audit import record_audit_log
 from app.services.email import LocalInboxEmailAdapter, get_email_adapter
+from app.services.marketplace_quality import flag_company_duplicate, normalize_country
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+logger = logging.getLogger("agroverse.auth")
+
+
+def _send_account_message(*, email: str, subject: str, body: str, dedupe_key: str) -> None:
+    """Keep provider failures from revealing whether an account exists."""
+    try:
+        result = get_email_adapter().send_transactional(
+            to_email=email, subject=subject, text_body=body, dedupe_key=dedupe_key,
+        )
+        if result.status in {"failed", "suppressed"}:
+            logger.warning("Account notification delivery unavailable")
+    except Exception:
+        logger.warning("Account notification delivery unavailable")
 
 
 def _slugify(value: str) -> str:
@@ -61,7 +82,7 @@ def _slugify(value: str) -> str:
 
 def check_turnstile_if_applicable(request: Request, token: str | None) -> None:
     settings = get_settings()
-    is_production = settings.APP_ENV.strip().lower() == "production"
+    is_production = settings.APP_ENV.strip().lower() in {"staging", "production"}
     sec = getattr(request.app.state, "security_runtime", None)
     if sec is None:
         if is_production or settings.TURNSTILE_ENFORCE:
@@ -99,14 +120,17 @@ def _issue_session_tokens(
     user_id: uuid.UUID,
     org_id: uuid.UUID,
     role: str,
+    session_id: str | None = None,
 ) -> tuple[str, str]:
-    access_token, _, _ = create_access_token(user_id=user_id, org_id=org_id, role=role)
+    session_id = session_id or uuid.uuid4().hex
+    access_token, _, _ = create_access_token(user_id=user_id, org_id=org_id, role=role, session_id=session_id)
     refresh_token, refresh_jti, refresh_exp = create_refresh_token(
         user_id=user_id, org_id=org_id, role=role
     )
     db.add(
         RefreshToken(
             user_id=user_id,
+            session_id=session_id,
             token_jti=refresh_jti,
             token_hash=sha256_hex(refresh_token),
             expires_at=refresh_exp,
@@ -139,6 +163,11 @@ def register(
             detail="An account with this email already exists.",
         )
 
+    try:
+        country = normalize_country(payload.country_code)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
     base_slug = _slugify(payload.org_name)
     slug = f"{base_slug}-{secrets.token_hex(3)}"
 
@@ -146,7 +175,7 @@ def register(
         name=payload.org_name.strip(),
         slug=slug,
         org_type=payload.org_type,
-        country=payload.country_code.strip().upper(),
+        country=country,
         state=payload.state_region,
         city=payload.city,
         is_demo=False,
@@ -181,7 +210,7 @@ def register(
         legal_name=payload.org_name.strip(),
         display_name=payload.org_name.strip(),
         company_type=payload.org_type,
-        country=payload.country_code.strip().upper(),
+        country=country,
         state_province=payload.state_region,
         city=payload.city,
         primary_categories=[],
@@ -191,6 +220,8 @@ def register(
         is_demo=False,
     )
     db.add(company)
+    db.flush()
+    flag_company_duplicate(db, company)
 
     access_token, refresh_token = _issue_session_tokens(
         db, user_id=user.id, org_id=org.id, role=role
@@ -209,11 +240,16 @@ def register(
     db.refresh(user)
     db.refresh(org)
     db.refresh(membership)
+    db.refresh(company)
 
     return AuthTokenResponse(
         user=UserOut.model_validate(user),
         org=OrganizationOut.model_validate(org),
         membership=MembershipOut.model_validate(membership),
+        company=CompanySessionOut.model_validate(company),
+        org_type=org.org_type,
+        company_type=company.company_type,
+        moderation_status=company.moderation_status,
         access_token=access_token,
         refresh_token=refresh_token,
     )
@@ -230,7 +266,8 @@ def login(
     set_rls_context(db, bypass=True)
     email = payload.email.strip().lower()
     user = db.query(User).filter(User.email == email).first()
-    if not user or not user.is_active or user.deleted_at is not None or not verify_password(payload.password, user.password_hash):
+    password_ok = verify_login_password(payload.password, user)
+    if not user or not user.is_active or user.deleted_at is not None or not password_ok:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password.",
@@ -263,12 +300,17 @@ def login(
         actor_org_id=org.id,
         request=request,
     )
+    company = db.query(Company).filter(Company.organization_id == org.id).first()
     db.commit()
 
     return AuthTokenResponse(
         user=UserOut.model_validate(user),
         org=OrganizationOut.model_validate(org),
         membership=MembershipOut.model_validate(membership),
+        company=CompanySessionOut.model_validate(company) if company else None,
+        org_type=org.org_type,
+        company_type=company.company_type if company else org.org_type,
+        moderation_status=company.moderation_status if company else None,
         access_token=access_token,
         refresh_token=refresh_token,
     )
@@ -286,15 +328,18 @@ def refresh_session(
     org_id = uuid.UUID(claims["org_id"])
 
     set_rls_context(db, bypass=True)
-    stored = db.query(RefreshToken).filter(RefreshToken.token_jti == jti).first()
-    if not stored or stored.token_hash != sha256_hex(payload.refresh_token):
+    stored = db.query(RefreshToken).filter(RefreshToken.token_jti == jti).with_for_update().first()
+    if not stored or stored.user_id != user_id or not secrets.compare_digest(
+        stored.token_hash, sha256_hex(payload.refresh_token)
+    ):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token unrecognized.")
 
     now = datetime.now(timezone.utc)
     if stored.revoked_at is not None:
-        # Token reuse detection: revoke all active refresh tokens for this user
+        # Reuse invalidates this session, including its outstanding access tokens.
         db.query(RefreshToken).filter(
-            RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None)
+            RefreshToken.user_id == user_id, RefreshToken.session_id == stored.session_id,
+            RefreshToken.revoked_at.is_(None)
         ).update({"revoked_at": now})
         db.commit()
         raise HTTPException(
@@ -319,7 +364,7 @@ def refresh_session(
 
     stored.revoked_at = now
     access_token, new_refresh_token = _issue_session_tokens(
-        db, user_id=user_id, org_id=org_id, role=membership.role
+        db, user_id=user_id, org_id=org_id, role=membership.role, session_id=stored.session_id
     )
     record_audit_log(
         db,
@@ -344,17 +389,11 @@ def logout(
 ) -> dict[str, str]:
     set_rls_context(db, bypass=True)
     now = datetime.now(timezone.utc)
-    if payload.refresh_token:
-        db.query(RefreshToken).filter(
-            RefreshToken.user_id == auth.user_id,
-            RefreshToken.token_hash == sha256_hex(payload.refresh_token),
-            RefreshToken.revoked_at.is_(None),
-        ).update({"revoked_at": now})
-    else:
-        db.query(RefreshToken).filter(
-            RefreshToken.user_id == auth.user_id,
-            RefreshToken.revoked_at.is_(None),
-        ).update({"revoked_at": now})
+    db.query(RefreshToken).filter(
+        RefreshToken.user_id == auth.user_id,
+        RefreshToken.session_id == auth.session_id,
+        RefreshToken.revoked_at.is_(None),
+    ).update({"revoked_at": now})
 
     record_audit_log(
         db,
@@ -389,10 +428,15 @@ def get_me(
         if quota
         else None
     )
+    company = db.query(Company).filter(Company.organization_id == auth.org_id).first()
     return MeResponse(
         user=UserOut.model_validate(auth.user),
         org=OrganizationOut.model_validate(auth.org),
         membership=MembershipOut.model_validate(auth.membership),
+        company=CompanySessionOut.model_validate(company) if company else None,
+        org_type=auth.org.org_type,
+        company_type=company.company_type if company else auth.org.org_type,
+        moderation_status=company.moderation_status if company else None,
         quota=quota_out,
     )
 
@@ -417,16 +461,6 @@ def request_account_recovery(
             expires_at=datetime.now(timezone.utc) + timedelta(minutes=30),
         )
         db.add(reset)
-        adapter = get_email_adapter()
-        adapter.send_transactional(
-            to_email=user.email,
-            subject="AGROVERSE AI Account Recovery",
-            text_body=(
-                f"Hello {user.full_name},\n\n"
-                f"Use this recovery token within 30 minutes to reset your password:\n{raw_token}\n"
-            ),
-            dedupe_key=f"recovery-{user.id}-{reset.token_hash[:12]}",
-        )
         record_audit_log(
             db,
             action="auth.recovery_requested",
@@ -436,6 +470,13 @@ def request_account_recovery(
             request=request,
         )
         db.commit()
+        _send_account_message(
+            email=user.email,
+            subject="AGROVERSE AI Account Recovery",
+            body=(f"Hello {user.full_name},\n\n"
+                  f"Use this recovery token within 30 minutes to reset your password:\n{raw_token}\n"),
+            dedupe_key=f"recovery-{user.id}-{reset.token_hash[:12]}",
+        )
     return {"message": "If an account exists, recovery instructions were dispatched."}
 
 
@@ -450,6 +491,7 @@ def confirm_account_recovery(
     rec = (
         db.query(PasswordResetToken)
         .filter(PasswordResetToken.token_hash == sha256_hex(payload.token))
+        .with_for_update()
         .first()
     )
     if not rec or rec.used_at is not None or rec.expires_at <= now:
@@ -479,11 +521,96 @@ def confirm_account_recovery(
     return {"status": "password_reset"}
 
 
+@router.post("/verify-email/request", status_code=status.HTTP_202_ACCEPTED)
+def request_email_verification(
+    request: Request,
+    payload: Optional[VerifyEmailRequestBody] = Body(default=None),
+    auth: Optional[AuthContext] = Depends(get_optional_auth),
+    db: Session = Depends(get_rls_db),
+) -> dict[str, str]:
+    check_turnstile_if_applicable(request, payload.turnstile_token if payload else None)
+    raw_email = payload.email if (payload and payload.email) else (auth.user.email if auth else None)
+    if not raw_email:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Email address is required when unauthenticated.",
+        )
+
+    set_rls_context(db, bypass=True)
+    email = raw_email.strip().lower()
+    user = db.query(User).filter(User.email == email, User.is_active.is_(True)).first()
+    if user and get_settings().APP_ENV.strip().lower() == "production" and user.is_demo:
+        user = None
+    if user and user.deleted_at is None and not user.is_verified_email:
+        raw_token, jti, _ = create_email_verification_token(user_id=user.id, email=user.email)
+        record_audit_log(
+            db,
+            action="auth.email_verification_requested",
+            resource_type="user",
+            resource_id=str(user.id),
+            actor_user_id=user.id,
+            request=request,
+        )
+        db.commit()
+        _send_account_message(
+            email=user.email,
+            subject="AGROVERSE AI Email Verification",
+            body=(f"Hello {user.full_name},\n\n"
+                  f"Use this verification token within 24 hours to verify your email:\n{raw_token}\n"),
+            dedupe_key=f"verify-email-{user.id}-{jti[:12]}",
+        )
+    return {"message": "If an unverified account exists, verification instructions were dispatched."}
+
+
+@router.post("/verify-email/confirm")
+def confirm_email_verification(
+    payload: VerifyEmailConfirmBody,
+    request: Request,
+    db: Session = Depends(get_rls_db),
+) -> dict[str, str | bool]:
+    try:
+        claims = decode_jwt_token(payload.token, expected_type="email_verification")
+        user_id = uuid.UUID(claims["sub"])
+        token_email = str(claims.get("email") or "").strip().lower()
+    except (HTTPException, KeyError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired verification token.",
+        ) from exc
+
+    set_rls_context(db, bypass=True)
+    user = db.get(User, user_id)
+    if (
+        not user
+        or not user.is_active
+        or user.deleted_at is not None
+        or user.email.strip().lower() != token_email
+    ):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Account unavailable.")
+    if user.is_verified_email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email is already verified or verification token was already used.",
+        )
+
+    user.is_verified_email = True
+    record_audit_log(
+        db,
+        action="auth.email_verified",
+        resource_type="user",
+        resource_id=str(user.id),
+        actor_user_id=user.id,
+        request=request,
+    )
+    db.commit()
+    return {"status": "email_verified", "is_verified_email": True}
+
+
 @router.get("/dev-inbox")
 def get_dev_email_inbox(auth: AuthContext = Depends(get_current_auth)) -> dict:
     """Dev/test inspection endpoint for local test inbox messages (admin/dev only)."""
     settings = get_settings()
-    if settings.APP_ENV not in {"development", "test", "staging"} and auth.role != "admin":
+    if settings.APP_ENV.strip().lower() not in {"development", "test"}:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Unavailable in production.")
     adapter = get_email_adapter()
     if isinstance(adapter, LocalInboxEmailAdapter):

@@ -33,7 +33,7 @@ jobs:
       - name: Check forbidden files (.env, sqlite, private keys)
         run: |
           set -euo pipefail
-          FORBIDDEN=$(git ls-files | grep -E '(^\.env$|\.env\.local$|\.pem$|\.key$|\.sqlite3?$|\.db$)' || true)
+          FORBIDDEN=$(git ls-files | grep -E '((^|/)\.env($|\.local$|\.production$|\.staging$|\.oci$)|\.pem$|\.key$|\.sqlite3?$|\.db$)' || true)
           if [ -n "$FORBIDDEN" ]; then
             echo "Forbidden tracked files detected:"
             echo "$FORBIDDEN"
@@ -43,8 +43,8 @@ jobs:
       - name: Scan repository for high-confidence secret patterns
         run: |
           set -euo pipefail
-          if grep -rnE "(\bsk-[A-Za-z0-9]{20,}\b|\bghp_[A-Za-z0-9]{30,}\b|\bAKIA[0-9A-Z]{16}\b|\bre_[A-Za-z0-9]{20,}\b|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----)" \
-            --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.venv --exclude-dir=.next --exclude-dir=playwright-report --exclude-dir=craft_anything_evidence .; then
+          if grep -rnE "(\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b|\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b|\bAKIA[0-9A-Z]{16}\b|\bre_[A-Za-z0-9_]{20,}\b|\bAIza[A-Za-z0-9_-]{35}\b|\bgsk_[A-Za-z0-9]{40,}\b|\bxox[baprs]-[A-Za-z0-9-]{16,}\b|\bwhsec_[A-Za-z0-9+/=]{16,}\b|-----BEGIN (RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----)" \
+            --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.venv --exclude-dir=.next --exclude-dir=playwright-report --exclude-dir=craft_anything_evidence --exclude-dir=.local-pgdata --exclude-dir=storage_data --exclude-dir=output --exclude-dir=tmp --exclude-dir=capture --exclude-dir=.ruff_cache .; then
             echo "Potential hardcoded secret detected!"
             exit 1
           fi
@@ -111,13 +111,13 @@ jobs:
 
       - name: Backend lint (ruff)
         working-directory: backend
-        run: |
-          if command -v ruff >/dev/null 2>&1; then ruff check .; else echo "ruff not installed; skipping"; fi
+        run: ruff check app tests
 
       - name: Backend typecheck (mypy)
         working-directory: backend
         run: |
-          if command -v mypy >/dev/null 2>&1; then mypy app; else echo "mypy not installed; skipping"; fi
+          python -m pip install 'mypy==1.20.2'
+          python ../scripts/check_backend_types.py
 
       - name: Run Alembic migrations
         working-directory: backend
@@ -152,6 +152,10 @@ jobs:
         working-directory: frontend
         run: npm run lint
 
+      - name: Run frontend auth unit tests
+        working-directory: frontend
+        run: npm run test:auth
+
       - name: Typecheck frontend
         working-directory: frontend
         run: npx tsc --noEmit
@@ -166,7 +170,7 @@ jobs:
         working-directory: frontend
         run: |
           set -euo pipefail
-          if grep -rnE "(JWT_SECRET|POSTGRES_PASSWORD|RESEND_API_KEY|OPENAI_API_KEY|TURNSTILE_SECRET|sk-[A-Za-z0-9]{20,})" .next/static 2>/dev/null; then
+          if grep -rnE "(JWT_SECRET|POSTGRES_PASSWORD|RESEND_API_KEY|OPENAI_API_KEY|TURNSTILE_SECRET|VAULT_MASTER_KEY|TINYFISH_API_KEY|ANTHROPIC_API_KEY|NVIDIA_NIM_API_KEY|DGFT_REGISTRY_API_KEY|GSTIN_REGISTRY_API_KEY|APEDA_REGISTRY_API_KEY|sk-[A-Za-z0-9]{20,})" .next/static 2>/dev/null; then
             echo "Secret leaked into frontend client bundle!"
             exit 1
           fi
@@ -252,7 +256,7 @@ jobs:
           npm ci
           npx playwright install chromium --with-deps
 
-      - name: Start backend & frontend and run Playwright E2E
+      - name: Start backend & frontend and run smoke + Playwright E2E
         run: |
           set -euo pipefail
           (cd backend && uvicorn app.main:app --host 127.0.0.1 --port 8000) &
@@ -262,12 +266,21 @@ jobs:
           (cd frontend && npm run start -- -p 3000 -H 127.0.0.1) &
           FRONT_PID=$!
           trap "kill $BACK_PID $WORKER_PID $FRONT_PID 2>/dev/null || true" EXIT
+          READY=0
           for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:8000/health >/dev/null && curl -sf http://127.0.0.1:3000 >/dev/null; then
+            if curl -sf http://127.0.0.1:8000/ready >/dev/null && curl -sf http://127.0.0.1:3000 >/dev/null; then
+              READY=1
               break
             fi
             sleep 2
           done
+          if [ "$READY" -ne 1 ]; then
+            echo "Backend or frontend did not become ready within timeout"
+            exit 1
+          fi
+          curl -sf http://127.0.0.1:8000/health >/dev/null
+          curl -sf http://127.0.0.1:8000/api/v1/categories >/dev/null
+          curl -sf http://127.0.0.1:8000/api/v1/products >/dev/null
           cd tests/e2e && npx playwright test
 
       - name: Upload Playwright report & layout screenshots (bounded retention)
@@ -287,11 +300,62 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
-      - name: Validate docker-compose.yml
+      - name: Validate docker-compose.yml and docker-compose.oci.yml
         run: |
+          set -euo pipefail
           cp .env.example .env
           docker compose config -q
           rm -f .env
+          cp .env.example backend/.env.oci
+          docker compose -f backend/docker-compose.oci.yml config -q
+          rm -f backend/.env.oci
+
+  staging-dry-run:
+    name: Cloudflare Staging Build and Dry Runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NEXT_PUBLIC_API_URL: https://api-staging.example.invalid/api/v1
+      NEXT_PUBLIC_TURNSTILE_SITE_KEY: staging-placeholder
+      WRANGLER_SEND_METRICS: "false"
+      WRANGLER_HIDE_BANNER: "true"
+      LOCAL_API_PROXY_TARGET: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: astral-sh/setup-uv@v6
+      - name: Install build tools
+        run: npm install --prefix "$RUNNER_TEMP/agro-wrangler" --no-save wrangler@4.173.1
+      - name: Validate staging templates
+        run: python scripts/check_staging_config.py
+      - name: Build Vinext staging frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build:vinext:staging
+      - name: Dry-run staging Workers locally
+        env:
+          WRANGLER_JS: ${{ runner.temp }}/agro-wrangler/node_modules/wrangler/bin/wrangler.js
+        run: |
+          python scripts/check_frontend_dry_run.py
+          python scripts/check_worker_dry_run.py --fresh-vendor
+
+  staging-approval:
+    name: Staging Readiness Approval (No Deployment)
+    needs: [secret-scan, backend-ci, frontend-ci, e2e-playwright, docker-compose-validate, staging-dry-run]
+    if: github.ref == 'refs/heads/staging' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Record approval gate
+        run: |
+          echo "Staging readiness approved. No resources were changed."
+          echo "Deployment requires a separately authorized release procedure."
 
   deploy-gate-manual:
     name: Production Release Gate (Requires Environment Approval)

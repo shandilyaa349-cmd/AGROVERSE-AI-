@@ -1,25 +1,25 @@
-const CACHE_NAME = "agroverse-shell-v2";
-const OFFLINE_URL = "/offline";
+const CACHE_NAME = "agroverse-shell-v7";
+const MAX_STATIC_ENTRIES = 160;
+const OFFLINE_URL = "/offline-shell.html";
 const PRECACHE_ASSETS = [
-  "/",
-  "/offline",
-  "/categories",
-  "/products",
-  "/suppliers",
-  "/buyers",
+  OFFLINE_URL,
   "/manifest.webmanifest",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
+  "/icons/icon-maskable.png",
   "/icons/icon.svg"
 ];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(PRECACHE_ASSETS).catch(() => undefined);
+      return cache.addAll(PRECACHE_ASSETS);
     })
   );
-  self.skipWaiting();
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data?.type === "SKIP_WAITING") self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
@@ -30,9 +30,8 @@ self.addEventListener("activate", (event) => {
           .filter((key) => key.startsWith("agroverse-shell-") && key !== CACHE_NAME)
           .map((key) => caches.delete(key))
       )
-    )
+    ).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener("fetch", (event) => {
@@ -40,9 +39,8 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
-  // Local development bundles change at stable URLs. Never serve an old
-  // component bundle against newly rendered HTML, or cache Next RSC responses.
-  if (url.hostname === "localhost" || url.hostname === "127.0.0.1" || request.headers.get("rsc")) return;
+  if (url.origin !== self.location.origin) return;
+  if (request.headers.get("rsc")) return;
   // Never cache API calls, auth requests, or private downloads
   if (
     url.pathname.startsWith("/api/") ||
@@ -54,22 +52,13 @@ self.addEventListener("fetch", (event) => {
 
   if (request.mode === "navigate") {
     event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response.ok && url.origin === self.location.origin) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        })
+      fetch(request, { cache: "no-store" })
         .catch(async () => {
-          const cached = await caches.match(request);
-          if (cached) return cached;
           const offlinePage = await caches.match(OFFLINE_URL);
           return (
             offlinePage ||
             new Response(
-              "<!doctype html><html><body style='background:#0a0f1e;color:#f8fafc;font-family:sans-serif;padding:2rem'><h1>AGROVERSE AI — Offline</h1><p>Reconnect to browse live agricultural listings and RFQs.</p></body></html>",
+              "<!doctype html><html lang='en'><body style='background:#f7f6f1;color:#20291f;font-family:system-ui;padding:2rem'><h1>AGROVERSE AI is offline</h1><p>Reconnect to access live listings and your workspace.</p><a href='/'>Try again</a></body></html>",
               { headers: { "Content-Type": "text/html; charset=utf-8" } }
             )
           );
@@ -78,20 +67,31 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (url.origin === self.location.origin && /\.(?:js|css|png|jpg|jpeg|webp|svg|woff2|ico|webmanifest)$/.test(url.pathname)) {
-    event.respondWith(
-      caches.match(request).then((cached) => {
-        const networkFetch = fetch(request)
-          .then((response) => {
-            if (response.ok) {
-              const copy = response.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-            }
-            return response;
-          })
-          .catch(() => cached);
-        return cached || networkFetch;
-      })
-    );
+  if (!url.search && url.origin === self.location.origin &&
+      (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/") ||
+       /^\/thumbs\/commodity-[\w-]+\.webp$/.test(url.pathname) ||
+       /^\/(?:commodity-|agroverse-)[\w.-]+\.(?:webp|png)$/.test(url.pathname))) {
+    // These files are public build assets. Bump the cache version when changing
+    // stable image filenames. Never cache API responses or authenticated content.
+    event.respondWith((async () => {
+      let cache;
+      try { cache = await caches.open(CACHE_NAME); } catch { return fetch(request); }
+      const cached = await cache.match(request).catch(() => undefined);
+      if (cached) return cached;
+      const response = await fetch(request);
+      if (response.ok && response.type === "basic") {
+        try {
+          await cache.put(request, response.clone());
+          const keys = await cache.keys();
+          if (keys.length > MAX_STATIC_ENTRIES) {
+            const removable = keys.find((key) => !PRECACHE_ASSETS.includes(new URL(key.url).pathname));
+            if (removable) await cache.delete(removable);
+          }
+        } catch {
+          // Storage pressure must not prevent the network response.
+        }
+      }
+      return response;
+    })());
   }
 });

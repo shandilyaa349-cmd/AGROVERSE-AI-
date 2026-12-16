@@ -349,6 +349,9 @@ def test_matching_engine_ranks_verified_compatible_suppliers_and_excludes_invali
 
 
 def test_ai_adapter_zero_key_deterministic_and_ollama_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "ASK_ALLOW_PAID_PROVIDERS", True)
     monkeypatch.setenv("APP_ENV", "test")
     monkeypatch.setenv("AI_ALLOW_DETERMINISTIC_FALLBACK", "true")
     monkeypatch.setenv("AGROVERSE_DISABLE_OLLAMA", "1")

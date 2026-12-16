@@ -92,6 +92,9 @@ def test_resend_webhook_records_suppression(monkeypatch) -> None:
     calls = []
 
     class FakeDb:
+        def commit(self):
+            pass
+
         def close(self):
             pass
 
@@ -103,6 +106,7 @@ def test_resend_webhook_records_suppression(monkeypatch) -> None:
         lambda: SimpleNamespace(EMAIL_WEBHOOK_SECRET=webhook_secret, MAX_UPLOAD_BYTES=1024),
     )
     monkeypatch.setattr(email_api, "get_admin_session", lambda: FakeDb())
+    monkeypatch.setattr(email_api, "_claim_webhook_event", lambda db, message_id: True)
     monkeypatch.setattr(
         email_api,
         "record_email_suppression",

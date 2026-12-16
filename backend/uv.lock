@@ -26,13 +26,16 @@ dependencies = [
     { name = "httpcore" },
     { name = "httpx" },
     { name = "jsonschema" },
+    { name = "openpyxl" },
     { name = "pg8000" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "pyjwt" },
     { name = "pypdf" },
     { name = "python-multipart" },
+    { name = "reportlab" },
     { name = "sqlalchemy" },
+    { name = "tzdata" },
     { name = "uvicorn" },
 ]
 
@@ -42,18 +45,14 @@ production = [
     { name = "boto3" },
     { name = "lxml" },
     { name = "mcp" },
-    { name = "openpyxl" },
     { name = "playwright" },
     { name = "psycopg2-binary" },
-    { name = "reportlab" },
     { name = "trafilatura" },
 ]
 test = [
-    { name = "openpyxl" },
     { name = "psycopg2-binary" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
-    { name = "reportlab" },
     { name = "ruff" },
 ]
 
@@ -78,8 +77,7 @@ requires-dist = [
     { name = "jsonschema", specifier = ">=4.23.0,<5.0.0" },
     { name = "lxml", marker = "extra == 'production'", specifier = ">=5.0.0,<7.0.0" },
     { name = "mcp", marker = "extra == 'production'", specifier = ">=1.2.0,<3.0.0" },
-    { name = "openpyxl", marker = "extra == 'production'", specifier = ">=3.1.5,<4.0.0" },
-    { name = "openpyxl", marker = "extra == 'test'", specifier = ">=3.1.5,<4.0.0" },
+    { name = "openpyxl", specifier = ">=3.1.5,<4.0.0" },
     { name = "pg8000", specifier = ">=1.31.2,<2.0.0" },
     { name = "playwright", marker = "extra == 'production'", specifier = ">=1.49.0,<2.0.0" },
     { name = "psycopg2-binary", marker = "extra == 'production'", specifier = ">=2.9.10,<3.0.0" },
@@ -91,11 +89,11 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8.3.3,<9.0.0" },
     { name = "pytest-asyncio", marker = "extra == 'test'", specifier = ">=0.24.0,<1.0.0" },
     { name = "python-multipart", specifier = ">=0.0.12,<1.0.0" },
-    { name = "reportlab", marker = "extra == 'production'", specifier = ">=4.2.0,<5.0.0" },
-    { name = "reportlab", marker = "extra == 'test'", specifier = ">=4.2.0,<5.0.0" },
+    { name = "reportlab", specifier = ">=4.2.0,<5.0.0" },
     { name = "ruff", marker = "extra == 'test'", specifier = ">=0.7.0,<1.0.0" },
     { name = "sqlalchemy", specifier = ">=2.0.35,<3.0.0" },
     { name = "trafilatura", marker = "extra == 'production'", specifier = ">=2.0.0,<3.0.0" },
+    { name = "tzdata", specifier = ">=2025.1" },
     { name = "uvicorn", specifier = ">=0.32.0,<1.0.0" },
 ]
 provides-extras = ["production", "test"]

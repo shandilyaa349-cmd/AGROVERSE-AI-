@@ -2,6 +2,8 @@ from app.services import scheduler_tick
 
 
 def test_scheduler_tick_is_bounded_and_runs_maintenance(monkeypatch):
+    monkeypatch.setattr("app.services.trade_operations_scheduler.run_trade_overdue_tick", lambda **_: 0)
+    monkeypatch.setattr("app.services.sourcing_recommendations.run_sourcing_tick", lambda **_: 0)
     calls = {"jobs": 0, "pruned": 0, "monitors": 0}
 
     def fake_job():

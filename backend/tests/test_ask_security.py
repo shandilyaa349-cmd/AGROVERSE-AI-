@@ -220,9 +220,19 @@ def test_vault_encryption_key_rotation_and_masking() -> None:
 def test_vault_crypto_never_falls_back_to_jwt_secret(monkeypatch) -> None:
     pytest.importorskip("cryptography")
     monkeypatch.delenv("ASK_VAULT_MASTER_KEY", raising=False)
+    monkeypatch.delenv("VAULT_MASTER_KEY", raising=False)
     monkeypatch.setenv("JWT_SECRET_KEY", "jwt-signing-secret-that-must-not-encrypt-vault")
     with pytest.raises(VaultCryptoError, match="dedicated Vault master secret"):
         VaultCrypto()
+
+
+def test_vault_crypto_reads_vault_master_key_fallback(monkeypatch) -> None:
+    pytest.importorskip("cryptography")
+    monkeypatch.delenv("ASK_VAULT_MASTER_KEY", raising=False)
+    monkeypatch.setenv("VAULT_MASTER_KEY", "shared-vault-master-key-fallback-123456")
+    crypto = VaultCrypto()
+    ciphertext = crypto.encrypt_secret("vault-secret-value")
+    assert crypto.decrypt_secret(ciphertext) == "vault-secret-value"
 
 
 def test_dedicated_vault_key_reads_legacy_development_ciphertext(monkeypatch) -> None:
@@ -614,6 +624,7 @@ def test_plugin_runner_timeout_crash_and_disabled_external_policy(tmp_path: Path
     # Non-zero exit crash isolation
     crash_script = tmp_path / "crash_plugin.py"
     crash_script.write_text("import sys\nsys.exit(2)\n", encoding="utf-8")
+    crash_runner = IsolatedPluginRunner(allowed_scripts_dir=tmp_path, timeout_seconds=15)
     with pytest.raises(PluginSecurityError) as exc_crash:
-        runner.run_subprocess_json(script_path=crash_script, manifest=manifest, request_payload={"action": "ping"})
+        crash_runner.run_subprocess_json(script_path=crash_script, manifest=manifest, request_payload={"action": "ping"})
     assert exc_crash.value.code == "plugin_crashed"

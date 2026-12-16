@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useEffect, useState, useSyncExternalStore } from "react";
-import { Download, WifiOff } from "lucide-react";
+import React, { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { Download, RefreshCw, WifiOff, X } from "lucide-react";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -17,10 +17,36 @@ function subscribeOnline(cb: () => void) {
   };
 }
 
-export function PwaProvider() {
+const InstallContext = createContext<{ available: boolean; install: () => Promise<boolean> }>({
+  available: false,
+  install: async () => false,
+});
+
+export function InstallAppButton() {
+  const { available, install } = useContext(InstallContext);
+  const [instructions, setInstructions] = useState(false);
+  const [platform, setPlatform] = useState<"ios" | "other" | null>(null);
+  useEffect(() => {
+    const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const standalone = matchMedia("(display-mode: standalone)").matches || Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+    if (!standalone) queueMicrotask(() => setPlatform(ios ? "ios" : "other"));
+  }, []);
+  if (!available && !platform) return null;
+  return (
+    <div><button type="button" onClick={() => { if (available) void install(); else setInstructions(v => !v); }}
+      aria-expanded={!available ? instructions : undefined} className="mt-3 inline-flex min-h-[44px] items-center gap-2 text-sm font-semibold text-brand hover:underline">
+      <Download className="h-4 w-4" aria-hidden="true" /> Install app
+    </button>{instructions && <p className="max-w-sm text-sm text-muted" role="status">{platform === "ios"
+      ? "In Safari, tap Share, then Add to Home Screen."
+      : "Open your browser menu and choose Install app or Add to Home screen if available. Installation requires a supported browser and a secure connection."}</p>}</div>
+  );
+}
+
+export function PwaProvider({ children }: { children: React.ReactNode }) {
   const [installEvent, setInstallEvent] =
     useState<BeforeInstallPromptEvent | null>(null);
-  const [dismissed, setDismissed] = useState(false);
+  const [waiting, setWaiting] = useState<ServiceWorker | null>(null);
+  const [reconnected, setReconnected] = useState(false);
 
   const isOffline = useSyncExternalStore(
     subscribeOnline,
@@ -29,9 +55,42 @@ export function PwaProvider() {
   );
 
   useEffect(() => {
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    let mounted = true;
+    let registration: ServiceWorkerRegistration | undefined;
+    let reloadRequested = false;
+    let timer: number | undefined;
+    const controllerChange = () => { if (reloadRequested) window.location.reload(); };
+    const requestUpdate = () => { if (registration?.waiting) { reloadRequested = true; registration.waiting.postMessage({ type: "SKIP_WAITING" }); } };
+    const online = () => { setReconnected(true); window.clearTimeout(timer); timer = window.setTimeout(() => setReconnected(false), 4000); };
+    const offline = () => setReconnected(false);
+    const installed = () => setInstallEvent(null);
+    const viewport = window.visualViewport;
+    const resizeViewport = () => {
+      const editing = document.activeElement instanceof HTMLElement &&
+        (document.activeElement.matches("input, textarea, [contenteditable='true']"));
+      const inset = editing && viewport ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0;
+      document.documentElement.style.setProperty("--keyboard-inset", `${inset > 120 ? inset : 0}px`);
+      document.documentElement.toggleAttribute("data-keyboard-open", inset > 120);
+    };
+    const focusViewport = () => window.requestAnimationFrame(resizeViewport);
+    viewport?.addEventListener("resize", resizeViewport);
+    viewport?.addEventListener("scroll", resizeViewport);
+    document.addEventListener("focusin", focusViewport);
+    document.addEventListener("focusout", focusViewport);
+    const update = () => { if (mounted && registration?.waiting && navigator.serviceWorker.controller) setWaiting(registration.waiting); };
+    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
+      navigator.serviceWorker.register("/sw.js").then(reg => {
+        if (!mounted) return;
+        registration = reg; update();
+        reg.addEventListener("updatefound", () => reg.installing?.addEventListener("statechange", update));
+      }).catch(() => undefined);
+      navigator.serviceWorker.addEventListener("controllerchange", controllerChange);
     }
+    const applyUpdate = () => requestUpdate();
+    window.addEventListener("agroverse-apply-pwa-update", applyUpdate);
+    window.addEventListener("online", online);
+    window.addEventListener("offline", offline);
+    window.addEventListener("appinstalled", installed);
 
     const handleBeforeInstall = (e: Event) => {
       e.preventDefault();
@@ -40,59 +99,48 @@ export function PwaProvider() {
 
     window.addEventListener("beforeinstallprompt", handleBeforeInstall);
     return () => {
+      mounted = false;
+      viewport?.removeEventListener("resize", resizeViewport);
+      viewport?.removeEventListener("scroll", resizeViewport);
+      document.removeEventListener("focusin", focusViewport);
+      document.removeEventListener("focusout", focusViewport);
+      document.documentElement.style.removeProperty("--keyboard-inset");
+      document.documentElement.removeAttribute("data-keyboard-open");
+      window.clearTimeout(timer);
+      window.removeEventListener("agroverse-apply-pwa-update", applyUpdate);
+      window.removeEventListener("online", online);
+      window.removeEventListener("offline", offline);
+      window.removeEventListener("appinstalled", installed);
+      if ("serviceWorker" in navigator) navigator.serviceWorker.removeEventListener("controllerchange", controllerChange);
       window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
     };
   }, []);
 
   const triggerInstall = async () => {
-    if (!installEvent) return;
-    await installEvent.prompt();
-    await installEvent.userChoice;
-    setInstallEvent(null);
+    if (!installEvent) return false;
+    try { await installEvent.prompt(); return (await installEvent.userChoice).outcome === "accepted"; }
+    catch { return false; }
+    finally { setInstallEvent(null); }
   };
 
   return (
-    <>
+    <InstallContext.Provider value={{ available: Boolean(installEvent), install: triggerInstall }}>
       {isOffline && (
         <div
           role="status"
-          className="border-b border-amber-500/40 bg-amber-950/70 px-4 py-2 text-center text-xs font-medium text-amber-200"
+          className="border-b border-[#f59e0b]/40 bg-[#f59e0b]/15 px-4 py-2 text-center text-xs font-medium text-warning"
         >
           <span className="inline-flex items-center gap-1.5">
             <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
-            Offline mode active — cached marketplace shell is shown; live API writes require connectivity.
+            Offline. Live listings, research and account actions require a connection.
           </span>
         </div>
       )}
-      {installEvent && !dismissed && (
-        <div role="status" className="flex flex-col gap-3 border-b border-[#dedfd4] bg-[#f1f0e8] px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-8">
-          <div>
-          <p className="text-xs font-semibold text-white">
-            Install AGROVERSE AI App
-          </p>
-          <p className="mt-1 text-xs text-slate-300">
-            Add this PWA to your home screen or desktop for faster RFQ & catalog access.
-          </p>
-          </div>
-          <div className="mt-3 flex items-center gap-2 sm:mt-0">
-            <button
-              type="button"
-              onClick={triggerInstall}
-              className="btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
-            >
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              Install PWA
-            </button>
-            <button
-              type="button"
-              onClick={() => setDismissed(true)}
-              className="btn-secondary px-2.5 py-1.5 text-xs"
-            >
-              Dismiss
-            </button>
-          </div>
-        </div>
-      )}
-    </>
+      {!isOffline && reconnected && <div role="status" className="pwa-notice">Connection restored. You can retry your action.</div>}
+      {waiting && <div role="status" className="pwa-notice">An app update is ready. Save your work before updating.
+        <button type="button" onClick={() => window.dispatchEvent(new Event("agroverse-apply-pwa-update"))}><RefreshCw size={16} /> Update</button>
+        <button type="button" aria-label="Dismiss update notice" onClick={() => setWaiting(null)}><X size={16} /></button></div>}
+      {children}
+    </InstallContext.Provider>
   );
 }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
 from typing import Any
 
@@ -14,6 +15,15 @@ _VECTOR_DIMENSIONS = 768
 
 class EmbeddingProviderError(RuntimeError):
     """Configured embedding provider failed or returned invalid vectors."""
+
+
+def embedding_fingerprint() -> str | None:
+    settings = get_settings()
+    provider = settings.ASK_EMBEDDING_PROVIDER.strip().lower()
+    if provider not in {"ollama", "openai_compatible"}:
+        return None
+    identity = f"{provider}\0{settings.ASK_EMBEDDING_BASE_URL.rstrip('/')}\0{settings.ASK_EMBEDDING_MODEL}"
+    return hashlib.sha256(identity.encode()).hexdigest()
 
 
 def embed_texts(texts: list[str]) -> list[list[float]] | None:
@@ -36,6 +46,8 @@ def embed_texts(texts: list[str]) -> list[list[float]] | None:
         raise EmbeddingProviderError("Embedding provider URL and model must be configured")
     headers: dict[str, str] = {}
     if provider == "openai_compatible":
+        if not settings.ASK_ALLOW_PAID_PROVIDERS:
+            raise EmbeddingProviderError("External embedding provider is disabled")
         if not settings.ASK_EMBEDDING_API_KEY.strip():
             raise EmbeddingProviderError("ASK_EMBEDDING_API_KEY is required for the configured provider")
         headers["Authorization"] = f"Bearer {settings.ASK_EMBEDDING_API_KEY.strip()}"
@@ -45,7 +57,7 @@ def embed_texts(texts: list[str]) -> list[list[float]] | None:
         endpoint = f"{base_url}/api/embed"
         body = {"model": model, "input": texts}
     try:
-        response = httpx.post(endpoint, json=body, headers=headers, timeout=20.0)
+        response = httpx.post(endpoint, json=body, headers=headers, timeout=settings.ASK_EMBEDDING_TIMEOUT_SECONDS)
         response.raise_for_status()
         payload = response.json()
     except (httpx.HTTPError, ValueError) as exc:

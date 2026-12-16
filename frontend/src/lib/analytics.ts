@@ -9,6 +9,10 @@ export type AnalyticsEventName =
   | "rfq_created"
   | "quote_submitted"
   | "order_agreed"
+  | "registration_completed"
+  | "onboarding_completed"
+  | "shortlist_saved"
+  | "research_completed"
   | "page_viewed";
 
 const PII_KEYS = new Set([
@@ -25,8 +29,10 @@ const PII_KEYS = new Set([
 
 export function getAnalyticsConsent(): "granted" | "denied" | "unset" {
   if (typeof window === "undefined") return "unset";
-  const val = window.localStorage.getItem(CONSENT_KEY);
-  if (val === "granted" || val === "denied") return val;
+  try {
+    const val = window.localStorage.getItem(CONSENT_KEY);
+    if (val === "granted" || val === "denied") return val;
+  } catch { /* Storage may be unavailable. */ }
   return "unset";
 }
 
@@ -84,4 +90,15 @@ export async function trackEvent(params: {
   } catch {
     // Non-blocking analytics
   }
+}
+
+// The identifier stays in the browser and is never included in the analytics payload.
+export function trackResearchCompletionOnce(jobId: string) {
+  try {
+    if (getAnalyticsConsent() !== "granted") return;
+    const key = "agroverse_research_seen_" + jobId;
+    if (window.sessionStorage.getItem(key)) return;
+    window.sessionStorage.setItem(key, "1");
+    void trackEvent({ event_name: "research_completed" });
+  } catch { /* Storage may be unavailable. */ }
 }

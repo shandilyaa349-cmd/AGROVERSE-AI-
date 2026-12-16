@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, HttpUrl, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, HttpUrl, computed_field, field_validator
 
 
 class OutreachModel(BaseModel):
@@ -139,6 +139,7 @@ class DraftEdit(BaseModel):
 
 class DraftApproval(BaseModel):
     approval_confirmed: bool
+    content_hash: str | None = Field(default=None, min_length=64, max_length=64)
 
 
 class DraftOut(OutreachModel):
@@ -160,6 +161,13 @@ class DraftOut(OutreachModel):
     error_message: str | None
     created_at: datetime
     updated_at: datetime
+
+    @computed_field
+    @property
+    def content_hash(self) -> str:
+        from app.services.agent_approvals import content_hash
+        return content_hash({"draft_id": str(self.id), "prospect_id": str(self.prospect_id),
+                             "recipient": self.recipient_email, "subject": self.subject, "body": self.body})
 
 
 class ReplyCreate(BaseModel):
@@ -194,3 +202,57 @@ class DiscoveryQuery(BaseModel):
     hs_code: str | None = Field(default=None, max_length=20)
     source_job_id: uuid.UUID | None = None
     limit: int = Field(default=20, ge=1, le=50)
+
+
+class ImportFromAskRequest(BaseModel):
+    job_id: uuid.UUID
+    discovered_company_ids: list[uuid.UUID] | None = Field(default=None, max_length=50)
+    role_override: Literal["buyer", "supplier", "unknown"] | None = None
+
+
+class ImportFromAskResponse(BaseModel):
+    imported_count: int
+    skipped_count: int
+    prospects: list[ProspectOut]
+
+
+class ProspectOptInUpdate(BaseModel):
+    opt_in_verified: bool
+    opt_in_basis: str | None = Field(default=None, max_length=255)
+
+    @field_validator("opt_in_basis")
+    @classmethod
+    def require_basis_when_opted_in(cls, value: str | None, info):
+        if info.data.get("opt_in_verified") and not (value or "").strip():
+            raise ValueError("opt_in_basis is required when opt_in_verified is true")
+        return value
+
+
+class ProspectPageOut(BaseModel):
+    items: list[ProspectOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class GmailConnectCredentialsBody(BaseModel):
+    client_id: str | None = Field(default=None, max_length=400)
+    client_secret: str | None = Field(default=None, max_length=400)
+    refresh_token: str | None = Field(default=None, max_length=2000)
+    access_token: str | None = Field(default=None, max_length=2000)
+    expires_in_seconds: int = Field(default=3600, ge=60, le=86400)
+
+
+class GmailOAuthStartBody(BaseModel):
+    client_id: str | None = Field(default=None, max_length=400)
+    client_secret: str | None = Field(default=None, max_length=400)
+    redirect_uri: str | None = Field(default=None, max_length=500)
+
+
+class GmailConnectionStatusOut(BaseModel):
+    connected: bool
+    has_access_token: bool
+    has_refresh_token: bool
+    has_client_credentials: bool
+    expires_at: datetime | None = None
+    mode: str

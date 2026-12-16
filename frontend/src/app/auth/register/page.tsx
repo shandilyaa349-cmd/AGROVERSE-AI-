@@ -3,17 +3,22 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { safeAuthReturn } from "@/lib/auth-return";
 import { UserPlus } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { COMMON_COUNTRIES } from "@/lib/constants";
 import { ErrorBanner } from "@/components/StateFeedback";
 import { TURNSTILE_ENABLED, TurnstileField } from "@/components/TurnstileField";
+import { PasswordField } from "@/components/AccountFields";
+import { trackEvent } from "@/lib/analytics";
 
 export default function RegisterPage() {
   const router = useRouter();
   const { register } = useAuth();
-  const [orgType, setOrgType] = useState<"supplier" | "buyer">("supplier");
-  const [countryCode, setCountryCode] = useState("IN");
+  const [orgType, setOrgType] = useState<"supplier" | "buyer" | "both">("supplier");
+  const [countryCode, setCountryCode] = useState("");
+  const [stateRegion, setStateRegion] = useState("");
+  const [city, setCity] = useState("");
   const [orgName, setOrgName] = useState("");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -24,6 +29,7 @@ export default function RegisterPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting || (TURNSTILE_ENABLED && !turnstileToken)) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -34,9 +40,12 @@ export default function RegisterPage() {
         org_name: orgName.trim(),
         org_type: orgType,
         country_code: countryCode,
+        state_region: stateRegion.trim() || undefined,
+        city: city.trim() || undefined,
         turnstile_token: turnstileToken.trim() || undefined,
       });
-      router.push("/dashboard");
+      void trackEvent({ event_name: "registration_completed" }).catch(() => undefined);
+      router.push(safeAuthReturn(new URLSearchParams(window.location.search).get("next")) ?? "/onboarding");
     } catch (err) {
       setError(err);
     } finally {
@@ -46,39 +55,42 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="mx-auto max-w-lg px-4 py-10">
+    <div className="mx-auto max-w-xl px-4 py-10">
       <div className="panel p-6 sm:p-8">
-        <div className="flex items-center gap-2 text-[#00d084]">
+        <div className="flex items-center gap-2 text-brand">
           <UserPlus className="h-5 w-5" aria-hidden="true" />
-          <h1 className="text-xl font-bold text-white">Create your account</h1>
+          <h1 className="text-xl font-bold text-ink">Create your account</h1>
         </div>
-        <p className="mt-1 text-xs text-slate-400">
+        <p className="mt-1 text-xs text-muted">
           Free core discovery, RFQ submission, and quotations. No compulsory paid membership.
         </p>
 
-        {error ? <div className="mt-4"><ErrorBanner error={error} /></div> : null}
+        {error ? (
+          <div className="mt-4">
+            <ErrorBanner error={error} />
+          </div>
+        ) : null}
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
           <fieldset>
-            <legend className="mb-1.5 text-xs font-medium text-slate-300">
+            <legend className="mb-1.5 text-xs font-medium text-ink">
               Primary Marketplace Role
             </legend>
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid gap-2 sm:grid-cols-3">
               <button
                 type="button"
                 aria-pressed={orgType === "supplier"}
                 onClick={() => {
                   setOrgType("supplier");
-                  setCountryCode("IN");
                 }}
-                className={`rounded-lg border px-3 py-2.5 text-left text-xs transition-colors ${
+                className={`min-h-[56px] rounded-lg border px-3 py-2.5 text-left text-xs transition-colors ${
                   orgType === "supplier"
-                    ? "border-[#00d084] bg-[#00d084]/15 text-white"
-                    : "border-[#2a3a57] bg-[#0a0f1e] text-slate-300"
+                    ? "border-[#00d084]/60 bg-[#00d084]/15 text-brand"
+                    : "border-line bg-canvas text-ink hover:border-[#00d084]/35"
                 }`}
               >
                 <p className="font-semibold">Supplier / Exporter</p>
-                <p className="mt-0.5 text-[11px] text-slate-400">
+                <p className="mt-0.5 text-[11px] text-muted">
                   List produce, quote RFQs, upload IEC/APEDA
                 </p>
               </button>
@@ -87,17 +99,31 @@ export default function RegisterPage() {
                 aria-pressed={orgType === "buyer"}
                 onClick={() => {
                   setOrgType("buyer");
-                  if (countryCode === "IN") setCountryCode("AE");
                 }}
-                className={`rounded-lg border px-3 py-2.5 text-left text-xs transition-colors ${
+                className={`min-h-[56px] rounded-lg border px-3 py-2.5 text-left text-xs transition-colors ${
                   orgType === "buyer"
-                    ? "border-[#f59e0b] bg-[#f59e0b]/15 text-white"
-                    : "border-[#2a3a57] bg-[#0a0f1e] text-slate-300"
+                    ? "border-[#f59e0b]/60 bg-[#f59e0b]/15 text-warning"
+                    : "border-line bg-canvas text-ink hover:border-[#f59e0b]/35"
                 }`}
               >
                 <p className="font-semibold">Buyer / Importer</p>
-                <p className="mt-0.5 text-[11px] text-slate-400">
+                <p className="mt-0.5 text-[11px] text-muted">
                   Post RFQs, compare quotes, shortlist suppliers
+                </p>
+              </button>
+              <button
+                type="button"
+                aria-pressed={orgType === "both"}
+                onClick={() => setOrgType("both")}
+                className={`min-h-[56px] rounded-lg border px-3 py-2.5 text-left text-xs transition-colors ${
+                  orgType === "both"
+                    ? "border-[#00d084]/60 bg-[#00d084]/15 text-brand"
+                    : "border-line bg-canvas text-ink hover:border-[#00d084]/35"
+                }`}
+              >
+                <p className="font-semibold">Both Buyer &amp; Supplier</p>
+                <p className="mt-0.5 text-[11px] text-muted">
+                  Source commodities and export produce
                 </p>
               </button>
             </div>
@@ -105,13 +131,14 @@ export default function RegisterPage() {
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor="reg-org" className="mb-1 block text-xs font-medium text-slate-300">
+              <label htmlFor="reg-org" className="mb-1 block text-xs font-medium text-muted">
                 Organization Name
               </label>
               <input
                 id="reg-org"
                 type="text"
                 required
+                minLength={2}
                 value={orgName}
                 onChange={(e) => setOrgName(e.target.value)}
                 placeholder="Deccan Agro Exports Pvt Ltd"
@@ -119,15 +146,17 @@ export default function RegisterPage() {
               />
             </div>
             <div>
-              <label htmlFor="reg-country" className="mb-1 block text-xs font-medium text-slate-300">
+              <label htmlFor="reg-country" className="mb-1 block text-xs font-medium text-muted">
                 Country (ISO-2)
               </label>
               <select
                 id="reg-country"
+                required
                 value={countryCode}
                 onChange={(e) => setCountryCode(e.target.value)}
                 className="input-dark"
               >
+                <option value="">Select a country</option>
                 {COMMON_COUNTRIES.map((c) => (
                   <option key={c.code} value={c.code}>
                     {c.code} · {c.name}
@@ -135,16 +164,43 @@ export default function RegisterPage() {
                 ))}
               </select>
             </div>
+            <div>
+              <label htmlFor="reg-state" className="mb-1 block text-xs font-medium text-muted">
+                State / Region (optional)
+              </label>
+              <input
+                id="reg-state"
+                type="text"
+                value={stateRegion}
+                onChange={(e) => setStateRegion(e.target.value)}
+                placeholder="Maharashtra"
+                className="input-dark"
+              />
+            </div>
+            <div>
+              <label htmlFor="reg-city" className="mb-1 block text-xs font-medium text-muted">
+                City (optional)
+              </label>
+              <input
+                id="reg-city"
+                type="text"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                placeholder="Nashik"
+                className="input-dark"
+              />
+            </div>
           </div>
 
           <div>
-            <label htmlFor="reg-name" className="mb-1 block text-xs font-medium text-slate-300">
+            <label htmlFor="reg-name" className="mb-1 block text-xs font-medium text-muted">
               Your Full Name
             </label>
             <input
               id="reg-name"
               type="text"
               required
+              minLength={2}
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               placeholder="Aarav Deshmukh"
@@ -153,7 +209,7 @@ export default function RegisterPage() {
           </div>
 
           <div>
-            <label htmlFor="reg-email" className="mb-1 block text-xs font-medium text-slate-300">
+            <label htmlFor="reg-email" className="mb-1 block text-xs font-medium text-muted">
               Work Email
             </label>
             <input
@@ -168,18 +224,10 @@ export default function RegisterPage() {
           </div>
 
           <div>
-            <label htmlFor="reg-pass" className="mb-1 block text-xs font-medium text-slate-300">
+            <label htmlFor="reg-pass" className="mb-1 block text-xs font-medium text-muted">
               Password (minimum 8 characters)
             </label>
-            <input
-              id="reg-pass"
-              type="password"
-              required
-              minLength={8}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="input-dark"
-            />
+            <PasswordField id="reg-pass" value={password} onChange={setPassword} autoComplete="new-password" minLength={8} />
           </div>
 
           <TurnstileField value={turnstileToken} onChange={setTurnstileToken} action="signup" />
@@ -187,15 +235,20 @@ export default function RegisterPage() {
           <button
             type="submit"
             disabled={submitting || (TURNSTILE_ENABLED && !turnstileToken)}
-            className="btn-primary w-full py-2.5 text-sm"
+            className="btn-primary min-h-[44px] w-full py-2.5 text-sm"
           >
             {submitting ? "Creating organization..." : "Create Account & Continue"}
           </button>
         </form>
 
-        <p className="mt-4 text-center text-xs text-slate-400">
+        <p className="mt-4 text-center text-xs text-muted">
           Already registered?{" "}
-          <Link href="/auth/login" className="font-semibold text-[#00d084] hover:underline">
+          <Link href="/auth/login" onClick={(event) => {
+            const next = safeAuthReturn(new URLSearchParams(window.location.search).get("next"));
+            if (next) {
+              event.preventDefault(); router.push(`/auth/login?next=${encodeURIComponent(next)}`);
+            }
+          }} className="font-semibold text-brand hover:underline">
             Sign In
           </Link>
         </p>

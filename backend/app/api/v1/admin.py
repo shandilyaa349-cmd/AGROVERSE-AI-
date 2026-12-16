@@ -11,7 +11,16 @@ from sqlalchemy.orm import Session
 
 from app.core.database import set_rls_context
 from app.core.security import AuthContext, get_rls_db, require_roles
-from app.models import AuditLog, Company, OrgQuota, Product, VerificationRecord
+from app.models import (
+    AuditLog,
+    Company,
+    MarketplaceQualityReview,
+    OrgQuota,
+    Product,
+    StoredFile,
+    VerificationEvidence,
+    VerificationRecord,
+)
 from app.schemas.catalog import CompanyPrivateOut, ProductOut
 from app.schemas.compliance import (
     AuditLogOut,
@@ -21,23 +30,54 @@ from app.schemas.compliance import (
     VerificationReviewBody,
 )
 from app.services.audit import record_audit_log
+from app.services.marketplace_quality import (
+    current_verification_filter,
+    effective_record_status,
+    public_source_url,
+    refresh_company_verification,
+)
 from app.services.notifications import notify_organization
 
 router = APIRouter(prefix="/admin", tags=["admin-and-moderation"])
 
 
+@router.get("/performance")
+def performance_snapshot(auth: AuthContext = Depends(require_roles("admin"))) -> dict:
+    from app.services.performance_metrics import snapshot
+    return snapshot()
+
+
 @router.get("/moderation/queue")
 def get_moderation_queue(
+    page: int = Query(1, ge=1),
     auth: AuthContext = Depends(require_roles("moderator", "admin")),
     db: Session = Depends(get_rls_db),
 ) -> dict:
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
-    pending_companies = db.query(Company).filter(Company.moderation_status == "pending").all()
-    pending_products = db.query(Product).filter(Product.moderation_status == "pending").all()
-    pending_verifications = (
-        db.query(VerificationRecord).filter(VerificationRecord.status == "pending").all()
+    size = 25
+
+    def queue_page(query, model):
+        rows = query.order_by(model.created_at, model.id).offset((page - 1) * size).limit(size + 1).all()
+        return rows[:size], len(rows) > size
+
+    pending_companies, more_companies = queue_page(db.query(Company).filter(Company.moderation_status == "pending"), Company)
+    pending_products, more_products = queue_page(db.query(Product).filter(Product.moderation_status == "pending"), Product)
+    pending_verifications, more_verifications = queue_page(
+        db.query(VerificationRecord).filter(
+            VerificationRecord.status.in_(["pending", "needs_clarification"]) |
+            ((VerificationRecord.status == "verified") & ~current_verification_filter(include_documents=True))
+        ), VerificationRecord
     )
+    quality_reviews, more_quality = queue_page(db.query(MarketplaceQualityReview).filter(
+        MarketplaceQualityReview.status.in_(["pending", "needs_clarification"])
+    ), MarketplaceQualityReview)
+    quality_names = {}
+    for model, kind, field in ((Company, "company", Company.display_name), (Product, "product", Product.title)):
+        ids = [r.target_id for r in quality_reviews if r.target_type == kind]
+        if ids:
+            quality_names.update({(kind, ident): name for ident, name in db.query(model.id, field).filter(model.id.in_(ids)).all()})
     return {
+        "page": page, "has_more": any((more_companies, more_products, more_verifications, more_quality)),
         "companies": [
             CompanyPrivateOut(
                 id=c.id,
@@ -66,7 +106,14 @@ def get_moderation_queue(
             for c in pending_companies
         ],
         "products": [ProductOut.model_validate(p) for p in pending_products],
-        "verifications": [VerificationOut.model_validate(v) for v in pending_verifications],
+        "verifications": [VerificationOut.model_validate(v).model_copy(update={"status": effective_record_status(v)})
+                          for v in pending_verifications],
+        "quality_reviews": [
+            {"id": str(r.id), "target_type": r.target_type, "target_id": str(r.target_id),
+             "target_name": quality_names.get((r.target_type, r.target_id)),
+             "reason": r.reason, "status": r.status, "created_at": r.created_at}
+            for r in quality_reviews
+        ],
     }
 
 
@@ -81,7 +128,7 @@ def moderate_company(
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     if payload.status not in {"approved", "suspended", "pending"}:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Company moderation status must be approved, suspended, or pending.",
         )
     company = db.get(Company, company_id)
@@ -121,7 +168,7 @@ def moderate_product(
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     if payload.status not in {"approved", "rejected", "pending"}:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Product moderation status must be approved, rejected, or pending.",
         )
     product = db.get(Product, product_id)
@@ -151,37 +198,41 @@ def review_verification(
     db: Session = Depends(get_rls_db),
 ) -> VerificationOut:
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
-    rec = db.get(VerificationRecord, verification_id)
+    rec = db.query(VerificationRecord).filter(VerificationRecord.id == verification_id).with_for_update().first()
     if not rec:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Verification record not found.")
+    if rec.organization_id == auth.org_id:
+        raise HTTPException(status_code=403, detail="A separate organization reviewer is required.")
 
+    if payload.status == "verified":
+        if rec.expires_at and rec.expires_at < datetime.now(timezone.utc).date():
+            raise HTTPException(status_code=409, detail="Expired evidence requires a new submission.")
+        clean = db.query(VerificationEvidence.id).join(StoredFile, StoredFile.id == VerificationEvidence.file_id).filter(
+            VerificationEvidence.verification_record_id == rec.id,
+            VerificationEvidence.organization_id == rec.organization_id,
+            StoredFile.organization_id == rec.organization_id,
+            StoredFile.quarantine_status == "clean",
+        ).first()
+        if not clean:
+            raise HTTPException(status_code=409, detail="A clean supporting document or registry snapshot is required.")
+    try:
+        public_url = public_source_url(payload.public_source_url)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     rec.status = payload.status
     rec.reviewer_user_id = auth.user_id
+    rec.reviewed_at = datetime.now(timezone.utc)
+    rec.public_source_url = public_url if payload.status == "verified" else None
     rec.review_notes = payload.review_notes
     if payload.verification_scope:
         rec.verification_scope = payload.verification_scope
     if payload.source_url:
         rec.source_url = payload.source_url
-    if payload.status == "verified":
-        rec.verified_at = datetime.now(timezone.utc)
+    rec.verified_at = rec.reviewed_at if payload.status == "verified" else None
 
     company = db.get(Company, rec.company_id)
     if company:
-        if payload.status == "verified":
-            company.verification_status = "verified"
-        elif payload.status == "rejected":
-            # Keep verified if another record is verified, else rejected
-            other_verified = (
-                db.query(VerificationRecord)
-                .filter(
-                    VerificationRecord.company_id == company.id,
-                    VerificationRecord.id != rec.id,
-                    VerificationRecord.status == "verified",
-                )
-                .first()
-            )
-            if not other_verified:
-                company.verification_status = "rejected"
+        refresh_company_verification(db, company)
 
     notify_organization(
         db,
@@ -206,6 +257,35 @@ def review_verification(
     return VerificationOut.model_validate(rec)
 
 
+@router.post("/moderation/quality/{review_id}")
+def review_marketplace_quality(
+    review_id: uuid.UUID, payload: ModerationDecisionBody, request: Request,
+    auth: AuthContext = Depends(require_roles("moderator", "admin")),
+    db: Session = Depends(get_rls_db),
+) -> dict:
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    review = db.query(MarketplaceQualityReview).filter(MarketplaceQualityReview.id == review_id).with_for_update().first()
+    if not review:
+        raise HTTPException(status_code=404, detail="Quality review not found.")
+    mapping = {"approved": "resolved", "rejected": "dismissed", "pending": "needs_clarification"}
+    if payload.status not in mapping or not payload.notes or len(payload.notes.strip()) < 3:
+        raise HTTPException(status_code=422, detail="Provide a decision and a review reason.")
+    review.status = mapping[payload.status]
+    review.decision_notes = payload.notes.strip()
+    review.reviewer_user_id = auth.user_id
+    review.reviewed_at = datetime.now(timezone.utc)
+    target = db.get(Company if review.target_type == "company" else Product, review.target_id)
+    if target:
+        notify_organization(db, organization_id=target.organization_id, kind="quality_reviewed",
+                            title=f"Marketplace quality review {review.status}", body=review.decision_notes,
+                            link_url="/companies/me" if review.target_type == "company" else f"/products/{review.target_id}")
+    record_audit_log(db, action="marketplace.quality_reviewed", resource_type="quality_review",
+                     resource_id=str(review.id), actor_user_id=auth.user_id, actor_org_id=auth.org_id,
+                     request=request, metadata={"status": review.status})
+    db.commit()
+    return {"id": str(review.id), "status": review.status}
+
+
 @router.get("/audit-logs", response_model=list[AuditLogOut])
 def list_audit_logs(
     limit: int = Query(default=100, ge=1, le=500),
@@ -214,7 +294,8 @@ def list_audit_logs(
 ) -> list[AuditLogOut]:
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     rows = db.query(AuditLog).order_by(desc(AuditLog.created_at)).limit(limit).all()
-    return [AuditLogOut.model_validate(r) for r in rows]
+    # The moderation view needs the event identity, not arbitrary audit metadata.
+    return [AuditLogOut.model_validate(r).model_copy(update={"metadata_json": {}}) for r in rows]
 
 
 @router.get("/quotas")

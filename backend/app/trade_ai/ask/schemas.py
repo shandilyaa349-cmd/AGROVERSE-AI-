@@ -166,12 +166,15 @@ class DiscoveredCompanyProfile(BaseModel):
 
 
 class SearchRequest(BaseModel):
+    allow_paid_integrations: bool = False
+    supplier_hs: str | None = None
     query: str = Field(min_length=2, max_length=400)
     allowed_domains: list[str] = Field(default_factory=list)
     blocked_domains: list[str] = Field(default_factory=list)
     country: str | None = None
     language: str = "en"
     limit: int = Field(default=10, ge=1, le=50)
+    include_public_web: bool = False
 
 
 class SearchResultItem(BaseModel):
@@ -192,6 +195,7 @@ class SearchResponse(BaseModel):
 
 
 class FetchRequest(BaseModel):
+    allow_paid_integrations: bool = False
     urls: list[str] = Field(min_length=1, max_length=10)
     format: str = Field(default="markdown", pattern="^(markdown|text|json)$")
     cache_preference: str = Field(default="prefer_cache", pattern="^(prefer_cache|bypass_cache)$")
@@ -268,8 +272,12 @@ class ASKBudgeConfig(BaseModel):
 
 
 class ASKRunRequest(BaseModel):
-    goal: str = Field(min_length=2, max_length=2000)
+    goal: str = Field(min_length=2, max_length=4000)
+    response_language: str | None = Field(default=None, pattern="^(en|hi|ar|fr|es|pt)$")
     document_context: str = Field(default="", max_length=8000)
+    memory_context: str = Field(default="", max_length=1500)
+    conversation_context: str = Field(default="", max_length=6000)
+    previous_question: str = Field(default="", max_length=4000)
     mode: ASKMode = ASKMode.AUTO
     depth: ASKDepth = ASKDepth.STANDARD
     country: str | None = None
@@ -285,6 +293,8 @@ class ASKRunRequest(BaseModel):
     budget: ASKBudgeConfig = Field(default_factory=ASKBudgeConfig)
     ollama_model: str | None = None
     policy_mode: str = Field(default="local_only", pattern="^(local_only|auto_local_first|plugin_mcp|cloud_authorized)$")
+    agent_template: str | None = Field(default=None, max_length=64)
+    reasoning_effort: str | None = Field(default=None, pattern="^(low|medium|high)$")
 
 
 class ASKEvent(BaseModel):
@@ -305,6 +315,13 @@ class ASKRunResult(BaseModel):
     status: str = Field(pattern="^(completed|partial|failed|cancelled)$")
     provider_used: str = "deterministic"
     degraded: bool = False
+    agent_template: str | None = None
+    sub_questions: list[str] = Field(default_factory=list)
+    citation_audit: dict[str, Any] | None = None
+    mcp_executions: list[dict[str, Any]] = Field(default_factory=list)
+    contract_tracker: dict[str, Any] | None = None
+    support_escalation: dict[str, Any] | None = None
+    document_citations: list[dict[str, Any]] = Field(default_factory=list)
     plan_steps: list[str] = Field(default_factory=list)
     answer_markdown: str
     search_results: list[SearchResultItem] = Field(default_factory=list)

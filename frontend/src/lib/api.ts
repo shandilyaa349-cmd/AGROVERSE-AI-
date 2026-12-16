@@ -1,4 +1,5 @@
 import { API_BASE_URL } from "./constants";
+import { detectLocale, storedLocale } from "./i18n";
 
 const ACCESS_KEY = "agroverse_access_token";
 const REFRESH_KEY = "agroverse_refresh_token";
@@ -57,6 +58,13 @@ export function setStoredTokens(
 
 export function clearStoredTokens() {
   setStoredTokens(null, null);
+  // Remove account-related drafts and retry state on logout or confirmed expiry.
+  try {
+    const sessionKeys = Object.keys(window.sessionStorage).filter(key => key.startsWith("agroverse:ask-pending:") || key.startsWith("agroverse:finder-recent:") ||
+      key.startsWith("agroverse:market-research:") || key === "agroverse:home-ask-draft" || key === "agroverse:ask-rfq-draft");
+    sessionKeys.forEach(key => window.sessionStorage.removeItem(key));
+    ["buyer", "supplier"].forEach(kind => window.localStorage.removeItem(`agroverse:finder-recent:${kind}`));
+  } catch { /* Storage may be unavailable in private browsing. */ }
 }
 
 function makeRequestId(): string {
@@ -82,6 +90,7 @@ async function refreshAccessTokenDetailed(): Promise<RefreshResult> {
     try {
       const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
         method: "POST",
+        cache: "no-store",
         headers: {
           "Content-Type": "application/json",
           "X-Request-ID": makeRequestId(),
@@ -118,17 +127,22 @@ export async function refreshAccessToken(): Promise<string | null> {
 export interface ApiFetchOptions extends RequestInit {
   auth?: boolean;
   retryOn401?: boolean;
+  responseType?: "blob";
+  timeoutMs?: number;
 }
 
 export async function apiFetch<T>(
   path: string,
   options: ApiFetchOptions = {}
 ): Promise<T> {
-  const { auth = true, retryOn401 = true, headers, body, ...rest } = options;
+  const { auth = true, retryOn401 = true, responseType, headers, body, timeoutMs, ...rest } = options;
   const reqId = makeRequestId();
 
   const mergedHeaders = new Headers(headers);
   mergedHeaders.set("X-Request-ID", reqId);
+  if (typeof navigator !== "undefined" && !mergedHeaders.has("Accept-Language")) {
+    mergedHeaders.set("Accept-Language", storedLocale() || detectLocale(navigator.languages));
+  }
   if (
     body &&
     !(body instanceof FormData) &&
@@ -144,25 +158,41 @@ export async function apiFetch<T>(
     }
   }
 
-  const url = path.startsWith("http") ? path : `${API_BASE_URL}${path}`;
+  // ASK uses /api/ask alongside the versioned /api/v1 routes. A local
+  // same-origin proxy must keep that path intact.
+  const url = path.startsWith("http") || path.startsWith("/api/")
+    ? path
+    : `${API_BASE_URL}${path}`;
 
   let res: Response;
+  const controller = new AbortController();
+  const forwardAbort = () => controller.abort();
+  if (rest.signal?.aborted) controller.abort();
+  else rest.signal?.addEventListener("abort", forwardAbort, { once: true });
+  const timer = setTimeout(() => controller.abort(), timeoutMs ?? (body instanceof FormData ? 120000 : 30000));
   try {
     res = await fetch(url, {
       ...rest,
+      cache: "no-store",
       headers: mergedHeaders,
       body,
+      signal: controller.signal,
     });
   } catch (err) {
+    if (rest.signal?.aborted) throw err;
+    if (controller.signal.aborted) {
+      throw new ApiClientError("The request timed out. Please try again.", 0, "REQUEST_TIMEOUT", {}, reqId);
+    }
     throw new ApiClientError(
-      err instanceof Error
-        ? `Unable to reach AGROVERSE API (${err.message}). Ensure backend is running on ${API_BASE_URL}.`
-        : "Network error reaching AGROVERSE API.",
+      "Unable to connect. Check your connection and try again.",
       0,
       "NETWORK_UNREACHABLE",
       {},
       reqId
     );
+  } finally {
+    clearTimeout(timer);
+    rest.signal?.removeEventListener("abort", forwardAbort);
   }
 
   if (res.status === 401 && auth && retryOn401) {
@@ -179,6 +209,8 @@ export async function apiFetch<T>(
         reqId
       );
     }
+    clearStoredTokens();
+    if (typeof window !== "undefined") window.dispatchEvent(new Event("agroverse-session-expired"));
   }
 
   const responseReqId = res.headers.get("X-Request-ID") || reqId;
@@ -197,6 +229,7 @@ export async function apiFetch<T>(
       `Request failed with status ${res.status}`;
     const code =
       (typeof nested.code === "string" && nested.code) ||
+      (typeof errBody.code === "string" && errBody.code) ||
       `HTTP_${res.status}`;
     const details =
       (nested.details as Record<string, unknown> | undefined) || {};
@@ -206,6 +239,10 @@ export async function apiFetch<T>(
 
   if (res.status === 204) {
     return undefined as T;
+  }
+
+  if (responseType === "blob") {
+    return (await res.blob()) as T;
   }
 
   const contentType = res.headers.get("Content-Type") || "";

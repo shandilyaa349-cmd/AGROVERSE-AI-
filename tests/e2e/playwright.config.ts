@@ -18,6 +18,9 @@ export default defineConfig({
   ],
   use: {
     baseURL: frontendUrl,
+    launchOptions: process.env.E2E_BROWSER_EXECUTABLE
+      ? { executablePath: process.env.E2E_BROWSER_EXECUTABLE }
+      : undefined,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',

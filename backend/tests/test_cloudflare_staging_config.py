@@ -17,5 +17,10 @@ def test_staging_worker_isolated_config_is_fail_closed():
     assert config["triggers"]["crons"] == ["*/5 * * * *"]
     assert {item["binding"] for item in config["hyperdrive"]} == {"HYPERDRIVE", "HYPERDRIVE_ADMIN"}
     assert config["r2_buckets"][0]["binding"] == "PRIVATE_STORAGE"
-    assert config["ai"]["binding"] == "AI"
-    assert all(item["id"].startswith("0000") for item in config["hyperdrive"])
+    assert "ai" not in config
+    assert config["vars"]["STAGING_OFFLINE_PROVIDERS"] == "true"
+    assert config["vars"]["ASK_ALLOW_PAID_PROVIDERS"] == "false"
+    assert config["vars"]["EMAIL_BACKEND"] == "disabled"
+    ids = [item["id"] for item in config["hyperdrive"]]
+    assert len(set(ids)) == 2
+    assert all(re.fullmatch(r"[0-9a-fA-F]{32}", value) for value in ids)

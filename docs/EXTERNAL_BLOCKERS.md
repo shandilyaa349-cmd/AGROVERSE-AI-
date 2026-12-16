@@ -1,5 +1,21 @@
 # External Blockers
 
+## 2026-12-16 final integration gates
+
+The [final integration audit](FINAL_INTEGRATION_AUDIT_2026-12-16.md) lists staging infrastructure, release approvals and live acceptance still required. Both release decisions remain NO-GO.
+
+## Production launch approval
+
+Production remains **NO-GO**. The [launch plan](PRODUCTION_LAUNCH_PLAN.md) lists required business, legal, support and operational approvals. A verified staging environment, private storage, database recovery exercise, monitoring and incident ownership remain necessary. Public indexing requires an approved HTTPS origin and explicit production opt-in. No production resources were changed.
+
+## 2026-12-16 staging preparation
+
+Staging still requires an authorized isolated Neon branch, distinct runtime and admin Hyperdrive configurations, a private R2 bucket, staging Worker origins, Turnstile and independent JWT/vault secrets. GitHub environment reviewers and a separate deployment authorization are required. See the [staging runbook](STAGING_DEPLOYMENT_RUNBOOK.md). No cloud resources were queried or changed in this pass. Earlier account observations below are historical.
+
+## 2026-12-15 audit
+
+No staging or production resources were changed or queried. The [current audit](RELEASE_READINESS_AUDIT_2026-12-15.md) lists the infrastructure and live verification needed before release. Entries below are historical observations from the prior audit.
+
 Updated: 2026-12-12. Resource names only; no secret values are recorded here.
 
 | Priority | External action | Exact resource/configuration needed | Verification after access |

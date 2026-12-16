@@ -15,6 +15,7 @@ export interface OrgOut {
   name: string;
   slug: string;
   org_type: "buyer" | "supplier" | "both";
+  onboarding_focus?: "buyer" | "supplier" | null;
   country: string;
   state?: string | null;
   city?: string | null;
@@ -53,6 +54,8 @@ export interface AuthMeResponse {
   org: OrgOut;
   membership: MembershipOut;
   quota?: QuotaOut;
+  company_type?: "buyer" | "supplier" | "both" | null;
+  moderation_status?: "pending" | "approved" | "rejected" | "suspended" | null;
 }
 
 export interface CategoryOut {
@@ -78,10 +81,23 @@ export interface CompanyPublicOut {
   website?: string | null;
   public_contact_email?: string | null;
   public_contact_phone?: string | null;
-  verification_status: "unverified" | "pending" | "verified" | "rejected";
+  show_public_rfqs?: boolean;
+  verification_status: "unverified" | "pending" | "verified" | "rejected" | "expired";
   moderation_status: "pending" | "approved" | "rejected" | "suspended";
+  product_count?: number;
+  verified_badges?: string[];
+  verification_checked_at?: string | null;
+  verification_claims?: { type: string; scope: string; status: string; checked_at: string; expires_at?: string | null; source_url?: string | null }[];
   is_demo: boolean;
   created_at?: string;
+}
+
+export interface CompanyPrivateOut extends CompanyPublicOut {
+  legal_name: string;
+  show_contact_publicly: boolean;
+  iec_number?: string | null;
+  gstin_number?: string | null;
+  apeda_rcmc_number?: string | null;
 }
 
 export interface ProductOut {
@@ -109,6 +125,10 @@ export interface ProductOut {
   is_demo: boolean;
   supplier_name?: string | null;
   supplier_verification_status?: string | null;
+  company_name?: string | null;
+  company_country?: string | null;
+  company_verification_status?: string | null;
+  company_type?: string | null;
   disclosure?: {
     listing_type: "marketplace_listing" | string;
     availability_basis: string;
@@ -134,19 +154,61 @@ export interface RFQOut {
   destination_country: string;
   incoterm: string;
   delivery_timeline?: string | null;
+  delivery_date?: string | null;
   status: "open" | "quoted" | "negotiating" | "awarded" | "closed" | "cancelled";
   is_public_to_suppliers?: boolean;
+  buyer_country?: string | null;
+  quote_count?: number;
+  quality_score?: number;
+  expires_at?: string | null;
   is_demo: boolean;
   created_at?: string;
+}
+
+export interface PublicRFQOut {
+  id: string;
+  title: string;
+  category_slug: string;
+  hs_code?: string | null;
+  quantity: number | string;
+  unit: string;
+  destination_country: string;
+  origin_country_preference?: string | null;
+  target_price_usd?: number | string | null;
+  incoterm: string;
+  delivery_timeline?: string | null;
+  delivery_date?: string | null;
+  specifications?: string | null;
+  description?: string | null;
+  status?: string;
+  created_at?: string;
+  expires_at?: string | null;
+  buyer_country?: string | null;
+  buyer_verification_status?: string | null;
+  quote_count?: number;
+  quality_score?: number;
+  is_demo?: boolean;
 }
 
 export interface QuoteOut {
   id: string;
   rfq_id: string;
+  rfq_title?: string | null;
+  rfq_status?: string | null;
+  buyer_country?: string | null;
+  destination_country?: string | null;
   supplier_org_id: string;
   supplier_company_id?: string;
+  supplier_company_name?: string | null;
+  supplier_country?: string | null;
+  supplier_verification_status?: string | null;
   product_id?: string | null;
-  unit_price_usd: number | string;
+  product_title?: string | null;
+  unit_price_usd?: number | string | null;
+  unit_price?: number | string;
+  currency?: string;
+  revision?: number;
+  specifications?: string | null;
   quantity_offered: number | string;
   unit: string;
   moq_offered: number | string;
@@ -165,8 +227,16 @@ export interface InquiryOut {
   buyer_org_id: string;
   supplier_org_id: string;
   rfq_id?: string | null;
+  order_id?: string | null;
   product_id?: string | null;
   status: "open" | "closed";
+  counterparty_company_name?: string | null;
+  counterparty_company_id?: string | null;
+  product_title?: string | null;
+  rfq_title?: string | null;
+  message_count?: number;
+  unread_count?: number;
+  last_message_preview?: string | null;
   is_demo?: boolean;
   created_at?: string;
 }
@@ -178,7 +248,15 @@ export interface MessageOut {
   sender_user_id: string;
   body: string;
   attachment_file_id?: string | null;
+  attachment_filename?: string | null;
   created_at: string;
+}
+
+export interface HsSuggestionOut {
+  keyword?: string;
+  hs_code: string;
+  category: string;
+  description: string;
 }
 
 export interface ShipmentStatusOut {
@@ -189,6 +267,7 @@ export interface ShipmentStatusOut {
   status: string;
   reference_note?: string | null;
   file_id?: string | null;
+  attachment_filename?: string | null;
   created_at?: string;
 }
 
@@ -196,15 +275,24 @@ export interface OrderOut {
   id: string;
   order_number: string;
   rfq_id?: string | null;
+  rfq_title?: string | null;
+  hs_code?: string | null;
+  destination_country?: string | null;
   quote_id?: string | null;
   buyer_org_id: string;
   supplier_org_id: string;
+  buyer_company_name?: string | null;
+  supplier_company_name?: string | null;
   product_title: string;
   category_slug: string;
   quantity: number | string;
   unit: string;
-  agreed_unit_price_usd: number | string;
-  agreed_total_usd: number | string;
+  agreed_unit_price_usd?: number | string | null;
+  agreed_total_usd?: number | string | null;
+  agreed_unit_price?: number | string;
+  agreed_total?: number | string;
+  currency?: string;
+  status_history?: { status: string; at: string }[];
   incoterm: string;
   payment_terms_note: string;
   status: string;
@@ -244,12 +332,36 @@ export interface VerificationRecordOut {
   source_name: string;
   source_url?: string | null;
   verification_scope: string;
-  status: "pending" | "verified" | "rejected" | "expired";
+  status: "pending" | "verified" | "rejected" | "expired" | "needs_clarification" | "unverified" | "unavailable";
+  reviewed_at?: string | null;
   review_notes?: string | null;
   verified_at?: string | null;
+  checked_at?: string | null;
+  external_status?: "verified" | "unverified" | "unavailable" | string | null;
   expires_at?: string | null;
   is_demo?: boolean;
   created_at?: string;
+}
+
+export interface ConnectorStatusOut {
+  verification_type: string;
+  label: string;
+  configured: boolean;
+  status: "available" | "unavailable" | string;
+  official_portal_url: string;
+  reason?: string | null;
+  checked_at: string;
+}
+
+export interface VerificationCheckOut {
+  verification: VerificationRecordOut;
+  connector_status: "verified" | "unverified" | "unavailable" | string;
+  connector_configured: boolean;
+  official_portal_url: string;
+  checked_at: string;
+  message: string;
+  evidence_file_id?: string | null;
+  raw_summary?: Record<string, unknown> | null;
 }
 
 export interface TradeSourceOut {
@@ -357,6 +469,7 @@ export interface AIStatusOut {
 }
 
 export interface SavedLeadOut {
+  target_is_demo?: boolean;
   id: string;
   organization_id: string;
   user_id: string;
@@ -364,6 +477,14 @@ export interface SavedLeadOut {
   target_id: string;
   notes?: string | null;
   tags: string[];
+  status?: "shortlisted" | "contacted" | "evaluating" | "archived";
+  target_title?: string | null;
+  target_subtitle?: string | null;
+  target_country?: string | null;
+  target_verification_status?: string | null;
+  target_category?: string | null;
+  target_url?: string | null;
+  company_type?: "buyer" | "supplier" | "both" | null;
   created_at?: string;
 }
 
@@ -374,6 +495,9 @@ export interface NotificationOut {
   kind: string;
   title: string;
   body: string;
+  translation_language?: string | null;
+  original_title?: string | null;
+  original_body?: string | null;
   link_url?: string | null;
   is_read: boolean;
   created_at: string;

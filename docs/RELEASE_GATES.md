@@ -1,5 +1,21 @@
 # Release Gates
 
+## 2026-12-16 final integration audit
+
+Staging and production remain **NO-GO**. See the [final integration audit](FINAL_INTEGRATION_AUDIT_2026-12-16.md) for current local evidence and outstanding checks.
+
+## 2026-12-16 production launch preparation
+
+**Production NO-GO.** The [launch plan](PRODUCTION_LAUNCH_PLAN.md) records public website, SEO, support, business, privacy and rollback preparation. Production requires approved policies and support ownership, verified staging acceptance, operational recovery evidence and explicit release authorization. Local checks do not establish live readiness.
+
+## 2026-12-16 staging preparation
+
+**NO-GO** for staging deployment. Follow the [staging runbook](STAGING_DEPLOYMENT_RUNBOOK.md) for isolated infrastructure, approval, migration, rollback and acceptance requirements. Local dry runs do not verify live resources. Production deployment remains disabled.
+
+## 2026-12-15 audit
+
+**Staging NO-GO. Production NO-GO.** See the [current release-readiness audit](RELEASE_READINESS_AUDIT_2026-12-15.md) for local evidence, remaining verification and infrastructure blockers. The dated material below records earlier passes and does not establish current live readiness.
+
 Updated: 2026-12-12. Production recommendation: **NO-GO**. Staging deployment recommendation: **NO-GO pending isolated infrastructure and explicit deployment approval**.
 
 ## Required gates

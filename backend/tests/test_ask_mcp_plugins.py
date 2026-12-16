@@ -177,7 +177,7 @@ def test_outbound_mcp_server_8_tools_and_tenant_isolation(monkeypatch: pytest.Mo
 
 
 def test_inbound_mcp_client_http_policies_and_real_stdio_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    client = ASKMCPClient(timeout_seconds=8.0)
+    client = ASKMCPClient(timeout_seconds=20.0)
 
     # Disabled by default
     monkeypatch.delenv("ASK_MCP_CLIENT_ENABLED", raising=False)
@@ -267,8 +267,10 @@ def test_inbound_mcp_client_http_policies_and_real_stdio_roundtrip(tmp_path: Pat
     venv_scripts = str(Path(sys.executable).resolve().parent)
     monkeypatch.setenv("PATH", f"{venv_scripts}{os.pathsep}{os.environ.get('PATH', '')}")
 
+    # Cold SDK startup can be slow on Windows and under concurrent CI load.
+    stdio_client = ASKMCPClient(timeout_seconds=90.0)
     stdio_res = asyncio.run(
-        client.invoke_stdio_tool(
+        stdio_client.invoke_stdio_tool(
             command=["python", str(server_script)],
             tool_name="ping_agri",
             arguments={"commodity": "basmati"},

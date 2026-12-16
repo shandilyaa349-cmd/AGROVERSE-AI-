@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import secrets
 import uuid
 from datetime import datetime, timezone
 
@@ -9,16 +11,20 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import desc, or_
 from sqlalchemy.orm import Session
 
+from app.core.categories import AGRI_CATEGORIES
 from app.core.database import set_rls_context
-from app.core.security import AuthContext, get_current_auth, get_rls_db
+from app.core.security import AuthContext, get_current_auth, get_rls_db, hash_password, verify_password
 from app.models import (
     RFQ,
     AnalyticsEvent,
     DataRequest,
     Notification,
     OrderRecord,
+    RefreshToken,
     SavedLead,
+    SupportRequest,
 )
+from app.models.support import SupportArticleVote, SupportAttachment, SupportMessage, SupportPreference
 from app.schemas.compliance import (
     AnalyticsEventCreate,
     DataRequestCreate,
@@ -26,14 +32,14 @@ from app.schemas.compliance import (
     NotificationOut,
 )
 from app.services.audit import record_audit_log
+from app.services.localization import localize_notification
+from app.services.storage import delete_private_object_async, get_storage
 
 router = APIRouter(tags=["notifications-analytics-privacy"])
 
-_PII_KEYS = frozenset({"email", "phone", "full_name", "name", "ip", "ip_address", "password", "token"})
-
-
 @router.get("/notifications", response_model=list[NotificationOut])
 def list_notifications(
+    request: Request,
     auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_rls_db),
 ) -> list[NotificationOut]:
@@ -45,7 +51,17 @@ def list_notifications(
         .limit(50)
         .all()
     )
-    return [NotificationOut.model_validate(r) for r in rows]
+    browser_locale = request.headers.get("accept-language", "en").split(",")[0].split("-")[0].lower()
+    locale = (auth.user.regional_preferences or {}).get("locale", browser_locale)
+    result = []
+    for row in rows:
+        item = NotificationOut.model_validate(row)
+        title, body, translated = localize_notification(item.title, item.body, locale)
+        if translated:
+            item = item.model_copy(update={"title": title, "body": body, "translation_language": locale,
+                                           "original_title": item.title, "original_body": item.body})
+        result.append(item)
+    return result
 
 
 @router.post("/notifications/{notification_id}/read", response_model=NotificationOut)
@@ -87,14 +103,22 @@ def record_analytics_event(
     if not payload.consent_granted:
         return {"stored": False, "reason": "consent_not_granted"}
 
-    sanitized_props = {
-        k: v for k, v in payload.properties_json.items() if k.lower() not in _PII_KEYS
-    }
+    # Store only aggregate values with a known shape. Free-form strings and nested
+    # objects can contain personal information under arbitrary keys.
+    sanitized_props = {}
+    for key in ("result_count", "filter_count"):
+        value = payload.properties_json.get(key)
+        if type(value) is int and 0 <= value <= 1_000_000:
+            sanitized_props[key] = value
+    if payload.properties_json.get("scope") in ("products", "suppliers", "buyers", "categories"):
+        sanitized_props["scope"] = payload.properties_json["scope"]
     ev = AnalyticsEvent(
         event_name=payload.event_name,
-        session_anonymous_id=payload.session_anonymous_id,
-        category_slug=payload.category_slug,
-        country_code=payload.country_code,
+        session_anonymous_id=(payload.session_anonymous_id if
+            re.fullmatch(r"anon(?:-[A-Za-z0-9]{1,16})?", payload.session_anonymous_id) else "anon"),
+        category_slug=payload.category_slug if payload.category_slug in AGRI_CATEGORIES else None,
+        country_code=(payload.country_code.upper() if payload.country_code and
+                      re.fullmatch(r"[A-Za-z]{2}", payload.country_code) else None),
         consent_granted=True,
         properties_json=sanitized_props,
     )
@@ -111,7 +135,7 @@ def list_privacy_requests(
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     query = db.query(DataRequest)
     if auth.role != "admin":
-        query = query.filter(DataRequest.organization_id == auth.org_id)
+        query = query.filter(DataRequest.organization_id == auth.org_id, DataRequest.user_id == auth.user_id)
     rows = query.order_by(desc(DataRequest.created_at)).all()
     return [DataRequestOut.model_validate(r) for r in rows]
 
@@ -145,6 +169,19 @@ def _build_export_payload(db: Session, auth: AuthContext) -> dict:
         "rfq_count": len(rfqs),
         "saved_lead_count": len(leads),
         "order_count": len(orders),
+        "support_requests": [
+            {"id": str(row.id), "topic": row.topic, "subject": row.subject, "message": row.message,
+             "status": row.status, "priority": row.priority, "rating": row.rating, "feedback_type": row.feedback_type,
+             "reply": row.reply, "created_at": row.created_at.isoformat(),
+             "messages": [{"body": m.body, "staff": m.staff, "created_at": m.created_at.isoformat()}
+                          for m in db.query(SupportMessage).filter_by(request_id=row.id, internal=False)
+                          .order_by(SupportMessage.created_at).all()],
+             "attachments": [{"filename": a.filename, "size_bytes": a.size_bytes}
+                             for a in db.query(SupportAttachment).filter_by(request_id=row.id).all()]}
+            for row in db.query(SupportRequest).filter(
+                SupportRequest.user_id == auth.user_id, SupportRequest.organization_id == auth.org_id
+            ).order_by(SupportRequest.created_at.desc()).all()
+        ],
         "retention_notice": (
             "Agreed commercial trade records and compliance audit logs may be retained "
             "for statutory tax, export-control, and dispute obligations."
@@ -153,7 +190,7 @@ def _build_export_payload(db: Session, auth: AuthContext) -> dict:
 
 
 @router.post("/privacy/requests", response_model=DataRequestOut, status_code=status.HTTP_201_CREATED)
-def submit_privacy_request(
+async def submit_privacy_request(
     payload: DataRequestCreate,
     request: Request,
     auth: AuthContext = Depends(get_current_auth),
@@ -175,6 +212,8 @@ def submit_privacy_request(
             completed_at=now,
         )
     elif payload.request_type == "deletion":
+        if not payload.password or not verify_password(payload.password, auth.user.password_hash):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Password confirmation required.")
         # Check if organization has agreed trade orders requiring statutory retention
         has_orders = (
             db.query(OrderRecord)
@@ -189,7 +228,31 @@ def submit_privacy_request(
         )
         # Deactivate personal profile & scrub personal phone while retaining statutory trade ledger if orders exist
         set_rls_context(db, bypass=True)
+        attachments = db.query(SupportAttachment.storage_key).join(
+            SupportRequest, SupportRequest.id == SupportAttachment.request_id
+        ).filter(SupportRequest.user_id == auth.user_id).all()
+        # Keep the request pending if private object deletion fails. Storage deletion is idempotent.
+        if attachments:
+            storage = get_storage()
+            for (key,) in attachments:
+                await delete_private_object_async(storage, key)
+        db.query(SupportRequest).filter(SupportRequest.user_id == auth.user_id).delete(synchronize_session=False)
+        db.query(SupportArticleVote).filter(SupportArticleVote.user_id == auth.user_id).delete(synchronize_session=False)
+        db.query(SupportPreference).filter(SupportPreference.user_id == auth.user_id).delete(synchronize_session=False)
+        # Keep request history while removing previously stored personal export contents.
+        db.query(DataRequest).filter(DataRequest.user_id == auth.user_id).update(
+            {DataRequest.export_payload_json: None, DataRequest.reason: None}, synchronize_session=False
+        )
         auth.user.phone = None
+        auth.user.is_active = False
+        auth.user.deleted_at = now
+        auth.user.full_name = f"Deleted User {str(auth.user.id)[:8]}"
+        auth.user.email = f"deleted-{auth.user.id}@deleted.invalid"
+        auth.user.password_hash = hash_password(secrets.token_urlsafe(32))
+        auth.user.is_verified_email = False
+        db.query(RefreshToken).filter(
+            RefreshToken.user_id == auth.user_id, RefreshToken.revoked_at.is_(None)
+        ).update({"revoked_at": now})
         if has_orders:
             req_status = "partially_retained"
             notice = (
@@ -198,9 +261,6 @@ def submit_privacy_request(
             )
         else:
             req_status = "completed"
-            auth.user.is_active = False
-            auth.user.deleted_at = now
-            auth.user.full_name = f"Deleted User {str(auth.user.id)[:8]}"
             notice = (
                 "Account deactivated and personal identifiers scrubbed from active database; "
                 "immutable backups expire per backup retention schedule."

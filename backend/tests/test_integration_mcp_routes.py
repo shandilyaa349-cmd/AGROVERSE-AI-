@@ -70,6 +70,24 @@ def _context():
     return instance, catalog, auth
 
 
+@pytest.mark.parametrize("integration_type", ["mcp_remote", "cloud_model", "business_connector"])
+def test_external_integration_changes_require_admin(monkeypatch, integration_type):
+    instance, catalog, auth = _context()
+    catalog.integration_type = integration_type
+    auth.role = "member"
+    db = FakeDb(objects={IntegrationCatalog: catalog})
+    monkeypatch.setattr(api, "set_rls_context", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(api, "_get_org_instance", lambda *_args: instance)
+
+    with pytest.raises(HTTPException) as configure_error:
+        api.configure_integration(instance.id, api.IntegrationConfigureBody(config_json={}), auth, db)
+    assert configure_error.value.status_code == 403
+    with pytest.raises(HTTPException) as lifecycle_error:
+        api._lifecycle_catalog(db, instance, auth)
+    assert lifecycle_error.value.status_code == 403
+    assert db.commits == 0
+
+
 def test_discovery_persists_remote_schemas_disabled_until_granted(monkeypatch):
     instance, catalog, auth = _context()
     db = FakeDb(objects={IntegrationCatalog: catalog})
@@ -106,7 +124,6 @@ def test_discovery_persists_remote_schemas_disabled_until_granted(monkeypatch):
             return tools
 
     monkeypatch.setattr(api, "SellbirdMCPAdapter", FakeAdapter)
-
     result = api.discover_mcp_tools(instance.id, auth, db)
 
     assert result["tools"][0]["tool_name"] == "prospect_search"
@@ -223,12 +240,22 @@ def test_invocation_is_tenant_grant_scoped_and_records_usage(monkeypatch):
 
     monkeypatch.setattr(api, "SellbirdMCPAdapter", FakeAdapter)
 
+    approval_id = uuid.uuid4()
+    monkeypatch.setattr(api, "propose", lambda *_args, **_kwargs: SimpleNamespace(id=approval_id))
+    consumed = []
+    monkeypatch.setattr(api, "consume", lambda *_args, **kwargs: consumed.append(kwargs))
+    pending = api.invoke_mcp_tool(instance.id, api.MCPToolInvokeBody(
+        tool_name="prospect_search", arguments={"query": "rice importer"}, approval_confirmed=True), auth, db)
+    assert pending["status"] == "pending_approval" and pending["executed"] is False
+    assert not consumed
+
     result = api.invoke_mcp_tool(
         instance.id,
         api.MCPToolInvokeBody(
             tool_name="prospect_search",
             arguments={"query": "rice importer"},
             approval_confirmed=True,
+            approval_request_id=approval_id,
         ),
         auth,
         db,
@@ -240,7 +267,8 @@ def test_invocation_is_tenant_grant_scoped_and_records_usage(monkeypatch):
     assert usage.tool_name == "prospect_search"
     approval = next(row for row in db.added if isinstance(row, api.ApprovalEvent))
     assert approval.actor_user_id == auth.user_id
-    assert "args_sha256=" in approval.notes
+    assert str(approval_id) in approval.notes
+    assert consumed[0]["payload"]["arguments"] == {"query": "rice importer"}
 
 
 def test_invocation_rejects_missing_tenant_grant_before_remote_call(monkeypatch):
@@ -314,6 +342,7 @@ def test_invocation_revokes_grant_when_live_schema_drifts(monkeypatch):
             pytest.fail("Changed MCP tool contract must never be invoked")
 
     monkeypatch.setattr(api, "SellbirdMCPAdapter", ChangedContractAdapter)
+    monkeypatch.setattr(api, "consume", lambda *_args, **_kwargs: pytest.fail("Drift must not consume approval"))
 
     with pytest.raises(HTTPException) as exc_info:
         api.invoke_mcp_tool(
@@ -322,6 +351,7 @@ def test_invocation_revokes_grant_when_live_schema_drifts(monkeypatch):
                 tool_name="prospect_search",
                 arguments={"query": "rice importer"},
                 approval_confirmed=True,
+                approval_request_id=uuid.uuid4(),
             ),
             auth,
             db,

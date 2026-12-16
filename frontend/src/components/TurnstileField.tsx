@@ -53,6 +53,7 @@ function loadTurnstileScript(): Promise<void> {
       if (window.turnstile) resolve();
       else {
         turnstileScriptPromise = null;
+        script?.remove();
         reject(new Error("Cloudflare Turnstile did not initialize."));
       }
     };
@@ -60,6 +61,7 @@ function loadTurnstileScript(): Promise<void> {
       script?.removeEventListener("load", onLoad);
       script?.removeEventListener("error", onError);
       turnstileScriptPromise = null;
+      script?.remove();
       reject(new Error("Could not load Cloudflare Turnstile."));
     };
 
@@ -77,7 +79,7 @@ export function TurnstileField({
 }: {
   value: string;
   onChange: (token: string) => void;
-  action: "signup" | "login" | "rfq";
+  action: "signup" | "login" | "rfq" | "recovery" | "inquiry";
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<TurnstileWidgetId | null>(null);
@@ -95,14 +97,18 @@ export function TurnstileField({
           sitekey: TURNSTILE_SITE_KEY,
           action,
           callback: (token) => {
+            if (cancelled) return;
+            setLoadError(false);
             issuedTokenRef.current = true;
             onChange(token);
           },
           "expired-callback": () => {
+            if (cancelled) return;
             issuedTokenRef.current = false;
             onChange("");
           },
           "error-callback": () => {
+            if (cancelled) return;
             issuedTokenRef.current = false;
             onChange("");
             setLoadError(true);
@@ -129,28 +135,16 @@ export function TurnstileField({
     window.turnstile.reset(widgetIdRef.current);
   }, [value]);
 
-  if (!TURNSTILE_SITE_KEY) {
-    return (
-      <div className="rounded-lg border border-[#2a3a57] bg-[#0a0f1e]/70 p-3 text-xs">
-        <span className="inline-flex items-center gap-1.5 font-medium text-slate-200">
-          <Shield className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-          Bot protection is not configured for this build.
-        </span>
-        <p className="mt-1 text-slate-400">
-          Local development can continue without a challenge. Production builds require a Turnstile site key.
-        </p>
-      </div>
-    );
-  }
+  if (!TURNSTILE_SITE_KEY) return null;
 
   return (
-    <div className="rounded-lg border border-[#2a3a57] bg-[#0a0f1e]/70 p-3 text-xs">
-      <div className="mb-2 flex items-center gap-1.5 font-medium text-slate-200">
-        <Shield className="h-3.5 w-3.5 text-[#00d084]" aria-hidden="true" />
+    <div className="rounded-lg border border-[#cfd3c7] bg-canvas/70 p-3 text-xs">
+      <div className="mb-2 flex items-center gap-1.5 font-medium text-ink">
+        <Shield className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
         Bot protection challenge
       </div>
       <div ref={containerRef} aria-label="Cloudflare Turnstile challenge" />
-      <p className="mt-2 text-slate-400" aria-live="polite">
+      <p className="mt-2 text-muted" aria-live="polite">
         {loadError
           ? "Turnstile could not load. Check your connection and reload the page."
           : value

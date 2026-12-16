@@ -8,6 +8,7 @@ test.describe('End-to-End Trade Workflow: RFQ -> Quotation -> Messaging -> Order
     const badCategoryRes = await request.post(`${API_BASE}/rfqs`, {
       headers: authHeaders(buyer.access_token),
       data: {
+        confirmed: true,
         title: 'Consumer Laptops Bulk',
         category_slug: 'electronics',
         hs_code: '847130',
@@ -21,6 +22,7 @@ test.describe('End-to-End Trade Workflow: RFQ -> Quotation -> Messaging -> Order
     const badHsRes = await request.post(`${API_BASE}/rfqs`, {
       headers: authHeaders(buyer.access_token),
       data: {
+        confirmed: true,
         title: 'Disallowed HS under grains',
         category_slug: 'grains',
         hs_code: '847130',
@@ -40,6 +42,7 @@ test.describe('End-to-End Trade Workflow: RFQ -> Quotation -> Messaging -> Order
     const rfqRes = await request.post(`${API_BASE}/rfqs`, {
       headers: authHeaders(buyer.access_token),
       data: {
+        confirmed: true,
         title: '1121 Basmati Sella Rice 50 MT',
         category_slug: 'rice',
         hs_code: '100630',
@@ -94,7 +97,7 @@ test.describe('End-to-End Trade Workflow: RFQ -> Quotation -> Messaging -> Order
     // 4. Buyer accepts quote and creates agreed order record
     const acceptRes = await request.patch(`${API_BASE}/quotes/${quote.id}`, {
       headers: authHeaders(buyer.access_token),
-      data: { status: 'accepted' },
+      data: { status: 'accepted', confirmed: true },
     });
     expect(acceptRes.status(), await acceptRes.text()).toBe(200);
 

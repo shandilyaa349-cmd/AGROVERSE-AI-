@@ -36,6 +36,9 @@ _BLOCKED_HOSTNAMES = frozenset(
 _BLOCKED_HOST_SUFFIXES = (".localhost", ".local", ".internal", ".arpa")
 _CGNAT_NETWORK = ipaddress.ip_network("100.64.0.0/10")
 _METADATA_NETWORK = ipaddress.ip_network("169.254.0.0/16")
+_IPV6_TRANSITION_NETWORKS = tuple(ipaddress.ip_network(value) for value in (
+    "64:ff9b::/96", "64:ff9b:1::/48", "2002::/16", "2001::/32",
+))
 
 _PROMPT_INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("ignore_instructions", re.compile(r"(?i)ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions")),
@@ -103,8 +106,8 @@ class ValidatedTarget:
 
 
 def _is_blocked_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
-        if _is_blocked_ip(ip_obj.ipv4_mapped):
+    if isinstance(ip_obj, ipaddress.IPv6Address):
+        if ip_obj.ipv4_mapped is not None or any(ip_obj in network for network in _IPV6_TRANSITION_NETWORKS):
             return True
     if (
         ip_obj.is_private
@@ -144,7 +147,12 @@ def validate_public_url(
     if not cleaned:
         raise SSRFBlockedError("empty_url", "Target URL cannot be empty.")
 
-    parsed = urlparse(cleaned)
+    try:
+        parsed = urlparse(cleaned)
+        port = parsed.port
+        hostname = parsed.hostname
+    except ValueError as exc:
+        raise SSRFBlockedError("invalid_url", "Target URL is malformed.") from exc
     scheme = parsed.scheme.lower()
     if scheme not in allowed_schemes:
         raise SSRFBlockedError("disallowed_scheme", f"URL scheme '{scheme}' is not permitted.")
@@ -152,14 +160,14 @@ def validate_public_url(
     if parsed.username is not None or parsed.password is not None:
         raise SSRFBlockedError("userinfo_disallowed", "Embedded URL credentials/userinfo are not permitted.")
 
-    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    host = (hostname or "").strip().lower().rstrip(".")
     if not host:
         raise SSRFBlockedError("missing_host", "Target URL must contain a valid hostname.")
 
     if host in _BLOCKED_HOSTNAMES or any(host.endswith(suffix) for suffix in _BLOCKED_HOST_SUFFIXES):
         raise SSRFBlockedError("blocked_hostname", f"Target host '{host}' is blocked by SSRF policy.")
 
-    port = parsed.port or (443 if scheme == "https" else 80)
+    port = port if port is not None else (443 if scheme == "https" else 80)
     if port < 1 or port > 65535:
         raise SSRFBlockedError("invalid_port", f"Invalid port {port}.")
 
@@ -325,7 +333,7 @@ class VaultCrypto:
         previous_secrets: Sequence[tuple[str, str]] = (),
     ) -> None:
         Fernet, MultiFernet, _ = _import_fernet()
-        secret = master_secret or os.getenv("ASK_VAULT_MASTER_KEY") or ""
+        secret = master_secret or os.getenv("ASK_VAULT_MASTER_KEY") or os.getenv("VAULT_MASTER_KEY") or ""
         if not secret:
             raise VaultCryptoError("A dedicated Vault master secret must be configured.")
 
@@ -411,7 +419,7 @@ class AskBudgetPolicy:
 class AskBudgetTracker:
     """Per-job and per-tenant ASK resource cap enforcer."""
 
-    def __init__(self, policy: AskBudgetPolicy | None = None) -> None:
+    def __init__(self, policy: AskBudgetPolicy | None = None, *, max_time_seconds: float | None = None) -> None:
         self.policy = policy or AskBudgetPolicy()
         self._lock = threading.Lock()
         self.steps_used = 0
@@ -420,6 +428,14 @@ class AskBudgetTracker:
         self.llm_tokens_used = 0
         self.estimated_cost_usd = 0.0
         self.started_at = time.monotonic()
+        self.max_time_seconds = max_time_seconds
+
+    def check_time(self) -> None:
+        """Stop further work once the cooperative wall-clock budget is exhausted."""
+        if self.max_time_seconds is not None:
+            elapsed = time.monotonic() - self.started_at
+            if elapsed >= self.max_time_seconds:
+                raise AskBudgetExceededError("time_seconds", elapsed, self.max_time_seconds)
 
     def charge_step(self, count: int = 1) -> None:
         """Consume execution steps or raise AskBudgetExceededError."""

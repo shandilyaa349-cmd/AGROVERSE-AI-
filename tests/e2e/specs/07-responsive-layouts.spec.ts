@@ -12,7 +12,7 @@ const VIEWPORTS = [
 const ROUTES = ['/', '/products', '/suppliers', '/rfqs', '/auth/login'];
 
 test.describe('Responsive Layout Checks (375px, 768px, 1440px)', () => {
-  const screenshotDir = path.resolve(__dirname, '..', 'screenshots');
+  const screenshotDir = process.env.E2E_ARTIFACT_DIR || path.resolve(__dirname, '..', 'screenshots');
 
   test.beforeAll(() => {
     fs.mkdirSync(screenshotDir, { recursive: true });

@@ -115,8 +115,40 @@ def test_route_bucket_mapping() -> None:
     assert route_bucket_for_path("/api/v1/auth/recover", "POST") == "recovery"
     assert route_bucket_for_path("/api/v1/rfqs", "POST") == "rfq"
     assert route_bucket_for_path("/api/v1/trade-ai/match", "POST") == "ai_job"
+    assert route_bucket_for_path("/api/v1/outreach/discover", "POST") == "outreach_discover"
+    assert route_bucket_for_path("/api/v1/outreach/prospects", "POST") == "default"
     assert route_bucket_for_path("/api/v1/products/export", "GET") == "export"
     assert route_bucket_for_path("/api/v1/products", "GET") == "search"
+
+
+def test_security_runtime_dev_headroom_and_bearer_client_identity() -> None:
+    import uuid
+    from types import SimpleNamespace
+
+    from app.core.security import create_access_token
+    from app.security.config import SecuritySettings
+    from app.security.middleware import SecurityRuntime, client_identity_from_request
+
+    dev_runtime = SecurityRuntime(SecuritySettings(environment="development"))
+    test_runtime = SecurityRuntime(SecuritySettings(environment="test"))
+    assert dev_runtime.rate_limiter.get_rule("default").limit == test_runtime.rate_limiter.get_rule("default").limit * 5
+
+    uid = uuid.uuid4()
+    oid = uuid.uuid4()
+    token, _, _ = create_access_token(user_id=uid, org_id=oid, role="buyer")
+    req_with_jwt = SimpleNamespace(
+        state=SimpleNamespace(),
+        headers={"authorization": f"Bearer {token}"},
+        client=SimpleNamespace(host="127.0.0.1"),
+    )
+    assert client_identity_from_request(req_with_jwt) == f"user:{uid}"
+
+    req_bad_jwt = SimpleNamespace(
+        state=SimpleNamespace(),
+        headers={"authorization": "Bearer invalid.jwt.value"},
+        client=SimpleNamespace(host="127.0.0.1"),
+    )
+    assert client_identity_from_request(req_bad_jwt) == "ip:127.0.0.1"
 
 
 # ---------------------------------------------------------------------------

@@ -17,6 +17,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -60,6 +61,7 @@ class Company(Base):
     public_contact_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     public_contact_phone: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     show_contact_publicly: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    show_public_rfqs: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
     iec_number: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     gstin_number: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     apeda_rcmc_number: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
@@ -88,6 +90,7 @@ class Product(Base):
             name="ck_product_moderation",
         ),
         Index("ix_products_search", "category_slug", "origin_country", "hs_code", "moderation_status"),
+        Index("ix_products_category_newest", "category_slug", "moderation_status", text("created_at DESC"), "id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -132,6 +135,10 @@ class SavedLead(Base):
             "target_type IN ('company', 'product', 'rfq', 'observation')",
             name="ck_saved_lead_target_type",
         ),
+        CheckConstraint(
+            "status IN ('shortlisted', 'contacted', 'evaluating', 'archived')",
+            name="ck_saved_lead_status",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -143,6 +150,7 @@ class SavedLead(Base):
     )
     target_type: Mapped[str] = mapped_column(String(30), nullable=False)
     target_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="shortlisted", index=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)

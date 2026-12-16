@@ -57,12 +57,12 @@ test.describe('Authentication, Onboarding & Session Lifecycle', () => {
     expect(postLogoutRefresh.status()).toBe(401);
 
     // Browser UI login flow with demo buyer -> redirects to /dashboard
-    await page.goto(`${FRONTEND_URL}/auth/login`);
-    await expect(page.locator('body')).toContainText(/Bot protection is not configured|Local Dev Mode — no challenge required/i);
+    await page.goto(`${FRONTEND_URL}/auth/login`, { waitUntil: 'networkidle' });
+    await expect(page.locator('body')).not.toContainText(/Bot protection is not configured|Local Dev Mode — no challenge required/i);
     await expect(page.locator('input[type="email"]')).toBeVisible();
     await page.fill('input[type="email"]', 'buyer.demo@agroverse.example');
     await page.fill('input[type="password"]', DEMO_PASSWORD);
-    await page.click('button[type="submit"]');
+    await page.getByRole('main').getByRole('button', { name: 'Sign In', exact: true }).click();
     await page.waitForURL(/\/dashboard/, { timeout: 15_000 });
     await expect(page.locator('body')).toContainText(/Dashboard|Al-Noor|Tariq/i);
   });
@@ -75,6 +75,6 @@ test.describe('Authentication, Onboarding & Session Lifecycle', () => {
 
     await page.goto(`${FRONTEND_URL}/auth/register`);
     await expect(page.locator('body')).toContainText(/Register|Create|Organization/i);
-    await expect(page.locator('body')).toContainText(/Bot protection is not configured|Local Dev Mode — no challenge required/i);
+    await expect(page.locator('body')).not.toContainText(/Bot protection is not configured|Local Dev Mode — no challenge required/i);
   });
 });

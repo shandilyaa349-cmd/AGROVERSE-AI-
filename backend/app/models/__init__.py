@@ -1,9 +1,19 @@
 """SQLAlchemy ORM model exports."""
 
 from app.core.database import Base
+from app.models.agent_approval import AgentApprovalRequest
+from app.models.agri_data import (
+    AgriCommodity,
+    DataImportJob,
+    MarketPrice,
+    PriceAlertEvent,
+    PriceAlertRule,
+    PriceRevision,
+)
 from app.models.ask import (
     AgentEvent,
     AgentMemory,
+    AgentMemoryPreference,
     ApprovalEvent,
     AskConversation,
     AskDocument,
@@ -26,15 +36,24 @@ from app.models.ask import (
     ResearchTask,
     UsageRecord,
 )
+from app.models.billing import (
+    BillingInvoice,
+    BillingRecord,
+    BillingSubscription,
+    BillingUsage,
+    BillingWebhook,
+)
 from app.models.compliance import (
     AuditLog,
     DataRequest,
     EmailSuppression,
+    MarketplaceQualityReview,
     Notification,
     OrgQuota,
     StoredFile,
     VerificationEvidence,
     VerificationRecord,
+    WebhookReceipt,
 )
 from app.models.integrations import (
     IntegrationCatalog,
@@ -47,7 +66,11 @@ from app.models.integrations import (
     IntegrationVersion,
 )
 from app.models.intelligence import OutreachDraft, ResearchJob, TradeObservation
+from app.models.market_workspace import MarketWorkspaceEntry
 from app.models.marketplace import AnalyticsEvent, Company, Product, SavedLead
+from app.models.operations import OperationalAlert
+from app.models.recommendations import SourcingFeedback, SourcingPreference, SourcingSearch
+from app.models.logistics import Shipment, ShipmentCost, ShipmentEvent, ShipmentIssue, TradeChecklistTemplate, TradeDocument, TradeNotificationPreference
 from app.models.organization import (
     Membership,
     Organization,
@@ -66,18 +89,44 @@ from app.models.outreach import (
     OutreachProspect,
     OutreachReply,
 )
+from app.models.support import (
+    SupportArticle,
+    SupportArticleRevision,
+    SupportArticleVote,
+    SupportAttachment,
+    SupportMessage,
+    SupportPreference,
+    SupportRequest,
+)
 from app.models.trade import (
     RFQ,
     InquiryThread,
     Message,
     OrderRecord,
     Quote,
+    RFQDraft,
     ShipmentDocumentStatus,
 )
 
 __all__ = [
+    "BillingInvoice",
+    "BillingRecord",
+    "BillingSubscription",
+    "BillingUsage",
+    "BillingWebhook",
+    "AgriCommodity",
+    "DataImportJob",
+    "MarketPrice",
+    "PriceAlertEvent",
+    "PriceAlertRule",
+    "PriceRevision",
+    "MarketplaceQualityReview",
+    "AgentApprovalRequest",
+    "MarketWorkspaceEntry",
     "AgentEvent",
+    "RFQDraft",
     "AgentMemory",
+    "AgentMemoryPreference",
     "AnalyticsEvent",
     "ApprovalEvent",
     "AskConversation",
@@ -93,6 +142,7 @@ __all__ = [
     "ContactObservation",
     "DataRequest",
     "EmailSuppression",
+    "WebhookReceipt",
     "DatasetDefinition",
     "DatasetRow",
     "DiscoveredCompany",
@@ -112,6 +162,7 @@ __all__ = [
     "MonitorRule",
     "MonitorRun",
     "Notification",
+    "OperationalAlert",
     "OrderRecord",
     "OrgQuota",
     "Organization",
@@ -136,8 +187,25 @@ __all__ = [
     "ResearchSource",
     "ResearchTask",
     "SavedLead",
+    "SourcingFeedback",
+    "SourcingPreference",
+    "SourcingSearch",
+    "Shipment",
+    "ShipmentCost",
+    "ShipmentEvent",
+    "ShipmentIssue",
+    "TradeDocument",
+    "TradeChecklistTemplate",
+    "TradeNotificationPreference",
     "ShipmentDocumentStatus",
     "StoredFile",
+    "SupportRequest",
+    "SupportArticle",
+    "SupportArticleRevision",
+    "SupportArticleVote",
+    "SupportAttachment",
+    "SupportMessage",
+    "SupportPreference",
     "TradeObservation",
     "UsageRecord",
     "User",

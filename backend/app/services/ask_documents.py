@@ -9,12 +9,14 @@ import re
 import uuid
 import zipfile
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
 
+from sqlalchemy import Float, bindparam, cast, func
 from sqlalchemy.orm import Session
 
-from app.models.ask import AskDocumentChunk
-from app.services.ask_embeddings import embed_texts
+from app.models.ask import AskDocument, AskDocumentChunk, Vector
+from app.services.ask_embeddings import EmbeddingProviderError, embed_texts, embedding_fingerprint
 
 _MAX_EXTRACTED_CHARS = 2_000_000
 _CHUNK_SIZE = 1_200
@@ -46,6 +48,7 @@ class RankedDocumentChunk:
     location: str
     content: str
     score: float
+    chunk_index: int | None = None
 
 
 def extract_document(filename: str, content_type: str, data: bytes) -> list[ExtractedPage]:
@@ -62,6 +65,50 @@ def extract_document(filename: str, content_type: str, data: bytes) -> list[Extr
                 ExtractedPage(i + 1, f"Page {i + 1}", (page.extract_text() or "").strip())
                 for i, page in enumerate(reader.pages)
             ]
+        elif suffix == "docx" or content_type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+            import xml.etree.ElementTree as ET
+
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                entries = archive.infolist()
+                if len(entries) > 5_000 or sum(entry.file_size for entry in entries) > 50_000_000:
+                    raise DocumentExtractionError("DOCX exceeds the safe expansion limit.")
+                if "word/document.xml" not in archive.namelist():
+                    raise DocumentExtractionError("DOCX file does not contain word/document.xml.")
+                xml_bytes = archive.read("word/document.xml")
+
+            root = ET.fromstring(xml_bytes)
+            ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+            pages = []
+            section_num = 1
+            section_title = "Section 1"
+            current_lines: list[str] = []
+            for para in root.findall(".//w:body/w:p", ns):
+                texts = [t.text for t in para.findall(".//w:t", ns) if t.text]
+                line = "".join(texts).strip()
+                p_style = para.find("./w:pPr/w:pStyle", ns)
+                style_val = (
+                    p_style.attrib.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}val", "")
+                    if p_style is not None
+                    else ""
+                )
+                has_page_break = any(
+                    br.attrib.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}type") == "page"
+                    for br in para.findall(".//w:br", ns)
+                )
+                is_heading = style_val.lower().startswith("heading")
+                if (is_heading or has_page_break) and current_lines:
+                    pages.append(ExtractedPage(section_num, section_title, "\n".join(current_lines)))
+                    section_num += 1
+                    section_title = (
+                        f"Section {section_num}: {line[:72]}"
+                        if is_heading and line
+                        else f"Section {section_num}"
+                    )
+                    current_lines = []
+                if line:
+                    current_lines.append(line)
+            if current_lines:
+                pages.append(ExtractedPage(section_num, section_title, "\n".join(current_lines)))
         elif suffix == "xlsx":
             from openpyxl import load_workbook
 
@@ -103,7 +150,7 @@ def extract_document(filename: str, content_type: str, data: bytes) -> list[Extr
                 end = min(offset + 80, len(lines))
                 pages.append(ExtractedPage(None, f"Lines {offset + 1}-{end}", "\n".join(lines[offset:end])))
         else:
-            raise DocumentExtractionError("Only text, CSV, PDF, and XLSX documents can be indexed.")
+            raise DocumentExtractionError("Only text, CSV, PDF, DOCX, and XLSX documents can be indexed.")
     except DocumentExtractionError:
         raise
     except Exception as exc:
@@ -168,6 +215,7 @@ def rank_document_chunks(
             location=row.location,
             content=text,
             score=score,
+            chunk_index=getattr(row, "chunk_index", None),
         ))
     return sorted(ranked, key=lambda item: item.score, reverse=True)[: max(1, limit)]
 
@@ -211,8 +259,14 @@ def rank_document_chunks_hybrid(
             location=row.location,
             content=str(row.content or ""),
             score=(semantic_weight * semantic) + ((1 - semantic_weight) * lexical_score),
+            chunk_index=getattr(row, "chunk_index", None),
         ))
     return sorted(ranked, key=lambda item: item.score, reverse=True)[:max(1, limit)]
+
+
+def _lexical_only_chunk(row):
+    return SimpleNamespace(document_id=row.document_id, document=row.document, page_number=row.page_number,
+                           location=row.location, content=row.content, chunk_index=row.chunk_index, embedding=None)
 
 
 def retrieve_document_chunks(
@@ -222,22 +276,130 @@ def retrieve_document_chunks(
     document_ids: list[uuid.UUID],
     query: str,
     limit: int = 4,
+    fallback_to_leading: bool = False,
+    include_leading_chunks: bool = False,
+    diagnostics: dict[str, str] | None = None,
 ) -> list[RankedDocumentChunk]:
     """Retrieve only explicitly attached chunks belonging to the current tenant."""
     if not document_ids:
         return []
-    rows = (
-        db.query(AskDocumentChunk)
-        .filter(
+    base = db.query(AskDocumentChunk).filter(
             AskDocumentChunk.organization_id == organization_id,
             AskDocumentChunk.document_id.in_(document_ids),
-        )
-        .all()
     )
-    query_vectors = embed_texts([query])
+    try:
+        query_vectors = embed_texts([query])
+    except EmbeddingProviderError:
+        query_vectors = None
+        if diagnostics is not None:
+            diagnostics["warning"] = "Semantic search is unavailable. Keyword search was used."
+    fingerprint = embedding_fingerprint() if query_vectors else None
+    # Restrict candidate selection in PostgreSQL before loading document text.
+    # Exact pgvector distance is scoped to explicitly attached documents.
+    bind = db.get_bind() if hasattr(db, "get_bind") else None
+    if bind is not None and bind.dialect.name == "postgresql":
+        terms = list(dict.fromkeys(re.findall(r"[^\W_]+", query.lower())))
+        terms = [term for term in terms if len(term) > 2 and term not in _STOP_WORDS][:32]
+        candidates = []
+        if terms:
+            query_ts = func.to_tsquery("simple", " | ".join(terms))
+            document_ts = func.to_tsvector("simple", AskDocumentChunk.content)
+            candidates.extend(base.filter(document_ts.op("@@")(query_ts))
+                              .order_by(func.ts_rank_cd(document_ts, query_ts).desc(), AskDocumentChunk.id)
+                              .limit(64).all())
+        if query_vectors and fingerprint:
+            vector = cast(bindparam("ask_query_vector", query_vectors[0], type_=Vector(768)), Vector(768))
+            distance = AskDocumentChunk.embedding.op("<=>", return_type=Float)(vector)
+            candidates.extend(base.join(AskDocument, AskDocument.id == AskDocumentChunk.document_id)
+                              .filter(AskDocument.embedding_model == fingerprint,
+                                      AskDocumentChunk.embedding.is_not(None), distance < 0.75)
+                              .order_by(distance, AskDocumentChunk.id).limit(64).all())
+        if fallback_to_leading or include_leading_chunks:
+            candidates.extend(base.order_by(AskDocumentChunk.document_id, AskDocumentChunk.chunk_index)
+                              .limit(max(2, limit)).all())
+        rows = list({row.id: row for row in candidates}.values())
+    else:
+        # Portable fallback for non-PostgreSQL test/development databases.
+        rows = base.all()
     if query_vectors is None:
-        return rank_document_chunks(rows, query=query, limit=limit)
-    return rank_document_chunks_hybrid(rows, query=query, query_embedding=query_vectors[0], limit=limit)
+        ranked = rank_document_chunks(rows, query=query, limit=limit)
+    else:
+        # Do not compare vectors produced by a different model or an unknown legacy index.
+        if bind is not None and bind.dialect.name == "postgresql":
+            rank_rows = [
+                _lexical_only_chunk(row) if row.document.embedding_model != fingerprint else row for row in rows
+            ]
+        else:
+            rank_rows = rows
+        ranked = rank_document_chunks_hybrid(rank_rows, query=query, query_embedding=query_vectors[0], limit=limit)
+    if include_leading_chunks and rows:
+        ordered = sorted(rows, key=lambda r: (str(r.document_id), getattr(r, "chunk_index", 0) or 0))
+        by_key: dict[tuple[uuid.UUID, int | None, str], RankedDocumentChunk] = {}
+        # Guarantee leading chunks (e.g., cover/parties/effective-date/value sections) are always included
+        for row in ordered[: max(2, limit // 2)]:
+            key = (row.document_id, getattr(row, "chunk_index", None), row.location)
+            by_key[key] = RankedDocumentChunk(
+                document_id=row.document_id,
+                filename=row.document.original_filename,
+                page_number=row.page_number,
+                location=row.location,
+                content=str(row.content or ""),
+                score=0.5,
+                chunk_index=getattr(row, "chunk_index", None),
+            )
+        for item in ranked:
+            key = (item.document_id, item.chunk_index, item.location)
+            if key not in by_key:
+                by_key[key] = item
+        return sorted(
+            list(by_key.values())[: max(1, limit)],
+            key=lambda item: (str(item.document_id), item.chunk_index if item.chunk_index is not None else 0),
+        )
+    if not ranked and fallback_to_leading and rows:
+        if diagnostics is not None:
+            note = "No matching passage was found. Opening excerpts are provided for context."
+            diagnostics["warning"] = (diagnostics.get("warning", "") + " " + note).strip()
+        ordered = sorted(rows, key=lambda r: (str(r.document_id), getattr(r, "chunk_index", 0) or 0))
+        return [
+            RankedDocumentChunk(
+                document_id=row.document_id,
+                filename=row.document.original_filename,
+                page_number=row.page_number,
+                location=row.location,
+                content=str(row.content or ""),
+                score=0.1,
+                chunk_index=getattr(row, "chunk_index", None),
+            )
+            for row in ordered[: max(1, limit)]
+        ]
+    return ranked
+
+
+def serialize_document_citations(chunks: list[RankedDocumentChunk]) -> list[dict[str, Any]]:
+    """Build deduplicated, clickable uploaded_document citation objects."""
+    from datetime import datetime, timezone
+
+    seen: dict[tuple[uuid.UUID, str, int | None], dict[str, Any]] = {}
+    citations: list[dict[str, Any]] = []
+    for index, chunk in enumerate(chunks, start=1):
+        source_key = (chunk.document_id, chunk.location, chunk.chunk_index)
+        if source_key in seen:
+            seen[source_key]["citation_numbers"].append(index)
+            continue
+        citation = {
+            "title": chunk.filename,
+            "source_type": "uploaded_document",
+            "document_id": str(chunk.document_id),
+            "page_number": chunk.page_number,
+            "location": chunk.location,
+            "chunk_index": chunk.chunk_index,
+            "citation_numbers": [index],
+            "excerpt": chunk.content[:500],
+            "retrieved_at": datetime.now(timezone.utc).isoformat(),
+        }
+        seen[source_key] = citation
+        citations.append(citation)
+    return citations
 
 
 def render_document_context(chunks: list[RankedDocumentChunk]) -> str:

@@ -1,6 +1,7 @@
 {
   "name": "AGROVERSE AI — Agricultural Bulk Trade Marketplace",
   "short_name": "AGROVERSE AI",
+  "id": "/",
   "description": "Agriculture-only sourcing marketplace for India-first suppliers and global buyers, with public trade details, RFQs, and quotations.",
   "start_url": "/",
   "scope": "/",
@@ -35,6 +36,11 @@
     }
   ],
   "shortcuts": [
+    {
+      "name": "ASK AI research",
+      "short_name": "ASK AI",
+      "url": "/ask"
+    },
     {
       "name": "Product Catalog",
       "short_name": "Products",

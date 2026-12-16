@@ -101,6 +101,7 @@ class AggregateTradeFlow(BaseModel):
     quantity: float | None = Field(default=None, ge=0)
     quantity_unit: str | None = Field(default=None, max_length=32)
     value_usd: float | None = Field(default=None, ge=0)
+    export_allowed: bool = False
     provenance: ProvenanceMetadata
 
     @field_validator("hs_code")
@@ -235,6 +236,7 @@ class MatchScoreBreakdown(BaseModel):
 
 class MatchResult(BaseModel):
     candidate_id: str
+    company_id: str | None = None
     org_id: str
     company_name: str
     product_name: str

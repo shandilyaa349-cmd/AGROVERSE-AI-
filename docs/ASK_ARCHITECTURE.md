@@ -141,6 +141,14 @@ Admin/authorized-user scoped (`401`/`403` for anonymous or unauthorized roles; p
 
 ---
 
+### Conversation workspace
+
+The ASK workspace stores conversations and messages through the existing tenant-scoped APIs. `GET /api/ask/conversations?q=...` searches titles and message content within the caller's organization. Follow-up jobs receive a bounded excerpt of earlier turns from that conversation. Clear references can inherit the previous commodity and destination when the new question omits a commodity.
+
+Leased workers publish intermediate execution events in short transactions. The final event and answer are committed with the job result. The workspace replays persisted events and polls job status after the finite SSE response closes, including after a refresh. Validation appears only when the worker reports that phase. Retried jobs may retain earlier events, so the client checks current status before treating a replayed terminal event as final.
+
+Uploaded-document citation numbers refer to the exact retrieved chunk labels. Reports use the existing authenticated PDF endpoint. Saved research in the sidebar lists existing datasets. External actions remain subject to the existing approval controls.
+
 ## 5. Plugin Manifest Schema & Bidirectional MCP Contracts
 
 ### A. Plugin Manifest Schema (`agroverse.plugin.v1`)

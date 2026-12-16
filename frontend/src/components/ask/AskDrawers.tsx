@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import {
+  Brain,
   History,
   Settings,
   Cpu,
@@ -13,8 +14,12 @@ import {
   X,
 } from "lucide-react";
 import { askApi } from "@/lib/ask-api";
+import { apiFetch } from "@/lib/api";
+import { AskDocumentLibrary, AskMemoryPreference } from "@/components/ask/AskKnowledgeControls";
 import type {
+  AgentMemoryItem,
   AskConversation,
+  AskDocument,
   AskJob,
   BrowserProfileMeta,
   IntegrationCatalogItem,
@@ -27,7 +32,7 @@ import type {
   VaultSecretMeta,
 } from "@/lib/ask-types";
 
-export type AskDrawerKind = "history" | "usage" | "settings" | null;
+export type AskDrawerKind = "history" | "memory" | "usage" | "settings" | null;
 
 export function AskDrawers({
   openDrawer,
@@ -37,6 +42,9 @@ export function AskDrawers({
   onSelectConversation,
   onDeleteConversation,
   onNewConversation,
+  memories = [],
+  documents = [],
+  onInspectDocument,
   jobs,
   providerStatus,
   vaultSecrets,
@@ -45,6 +53,7 @@ export function AskDrawers({
   instances,
   policyMode,
   setPolicyMode,
+  onOpenGmailConnect,
   onRefreshAll,
   onNotice,
   onError,
@@ -56,6 +65,9 @@ export function AskDrawers({
   onSelectConversation: (id: string) => void;
   onDeleteConversation: (id: string) => void;
   onNewConversation: () => void;
+  memories?: AgentMemoryItem[];
+  documents?: AskDocument[];
+  onInspectDocument?: (doc: AskDocument) => void;
   jobs: AskJob[];
   providerStatus: ProviderStatusResponse | null;
   vaultSecrets: VaultSecretMeta[];
@@ -64,6 +76,7 @@ export function AskDrawers({
   instances: IntegrationInstance[];
   policyMode: string;
   setPolicyMode: (v: string) => void;
+  onOpenGmailConnect?: () => void;
   onRefreshAll: () => void;
   onNotice: (msg: string) => void;
   onError: (err: unknown) => void;
@@ -75,6 +88,13 @@ export function AskDrawers({
   const [profileName, setProfileName] = useState("");
   const [profileDomain, setProfileDomain] = useState("");
   const [profileConsent, setProfileConsent] = useState(false);
+
+  const [memKey, setMemKey] = useState("");
+  const [memContent, setMemContent] = useState("");
+  const [savingMem, setSavingMem] = useState(false);
+  const [memoryEnabled, setMemoryEnabled] = useState<boolean | null>(null);
+  const [editingMemory, setEditingMemory] = useState(false);
+  const [memoryNamespace, setMemoryNamespace] = useState("ask");
 
   const [catalogSearch, setCatalogSearch] = useState("");
   const [manifestInput, setManifestInput] = useState("");
@@ -130,6 +150,29 @@ export function AskDrawers({
     }
   };
 
+  const handleSaveMemory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!memKey.trim() || !memContent.trim()) return;
+    setSavingMem(true);
+    try {
+      await askApi.saveMemory({
+        namespace: memoryNamespace,
+        memory_key: memKey.trim(),
+        content: memContent.trim(),
+      });
+      setMemKey("");
+      setMemContent("");
+      setEditingMemory(false);
+      setMemoryNamespace("ask");
+      onNotice("Persistent agent memory saved.");
+      onRefreshAll();
+    } catch (err) {
+      onError(err);
+    } finally {
+      setSavingMem(false);
+    }
+  };
+
   const handleImportManifest = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -164,12 +207,18 @@ export function AskDrawers({
 
   const handleInspectToolsAndUsage = async (instanceId: string) => {
     try {
-      const [tools, usage] = await Promise.all([
-        askApi.listIntegrationTools(instanceId).catch(() => []),
-        askApi.listIntegrationUsage(instanceId).catch(() => []),
+      const [toolsRes, usageRes] = await Promise.allSettled([
+        askApi.listIntegrationTools(instanceId),
+        askApi.listIntegrationUsage(instanceId),
       ]);
-      setToolsMap((prev) => ({ ...prev, [instanceId]: tools }));
-      setUsageMap((prev) => ({ ...prev, [instanceId]: usage }));
+      if (toolsRes.status === "fulfilled") {
+        setToolsMap((prev) => ({ ...prev, [instanceId]: toolsRes.value }));
+      }
+      if (usageRes.status === "fulfilled") {
+        setUsageMap((prev) => ({ ...prev, [instanceId]: usageRes.value }));
+      }
+      if (toolsRes.status === "rejected") onError(toolsRes.reason);
+      else if (usageRes.status === "rejected") onError(usageRes.reason);
     } catch (err) {
       onError(err);
     }
@@ -249,6 +298,10 @@ export function AskDrawers({
         arguments: args,
         approval_confirmed: true,
       });
+      if (result.status === "pending_approval") {
+        onNotice("MCP call queued for review. Open Approvals to review and run it.");
+        return;
+      }
       setMcpResultMap((prev) => ({
         ...prev,
         [tool.namespaced_tool_name]: JSON.stringify(result.result, null, 2),
@@ -274,11 +327,12 @@ export function AskDrawers({
       aria-label={`ASK ${openDrawer} panel`}
       className="panel mb-6 p-4 sm:p-5"
     >
-      <div className="mb-4 flex items-center justify-between border-b border-[#dedfd4] pb-3">
-        <div className="flex items-center gap-2 text-sm font-semibold text-[#20291f]">
-          {openDrawer === "history" && <History className="h-4 w-4 text-[#254b35]" />}
-          {openDrawer === "usage" && <Cpu className="h-4 w-4 text-[#254b35]" />}
-          {openDrawer === "settings" && <Settings className="h-4 w-4 text-[#254b35]" />}
+      <div className="mb-4 flex items-center justify-between border-b border-line pb-3">
+        <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+          {openDrawer === "history" && <History className="h-4 w-4 text-brand" />}
+          {openDrawer === "memory" && <Brain className="h-4 w-4 text-brand" />}
+          {openDrawer === "usage" && <Cpu className="h-4 w-4 text-brand" />}
+          {openDrawer === "settings" && <Settings className="h-4 w-4 text-brand" />}
           <span className="capitalize">ASK {openDrawer}</span>
         </div>
         <button
@@ -294,7 +348,7 @@ export function AskDrawers({
       {openDrawer === "history" && (
         <div className="space-y-3 text-xs">
           <div className="flex items-center justify-between">
-            <span className="text-[#4b5548]">
+            <span className="text-muted">
               Tenant-scoped research conversations ({conversations.length})
             </span>
             <button type="button" onClick={onNewConversation} className="btn-primary px-3 py-1.5 text-xs">
@@ -307,8 +361,8 @@ export function AskDrawers({
                 key={conv.id}
                 className={`flex items-center justify-between gap-2 rounded-lg border p-3 ${
                   conv.id === activeConversationId
-                    ? "border-[#254b35] bg-[#dce9d8]"
-                    : "border-[#dedfd4] bg-[#f7f6f1]"
+                    ? "border-brand bg-leaf"
+                    : "border-line bg-canvas"
                 }`}
               >
                 <button
@@ -316,8 +370,8 @@ export function AskDrawers({
                   onClick={() => onSelectConversation(conv.id)}
                   className="min-w-0 flex-1 text-left"
                 >
-                  <p className="truncate font-semibold text-[#20291f]">{conv.title}</p>
-                  <p className="text-[11px] text-[#4b5548]">
+                  <p className="truncate font-semibold text-ink">{conv.title}</p>
+                  <p className="text-[11px] text-muted">
                     {conv.default_mode} · {conv.default_depth}
                   </p>
                 </button>
@@ -325,7 +379,7 @@ export function AskDrawers({
                   type="button"
                   aria-label="Delete conversation"
                   onClick={() => onDeleteConversation(conv.id)}
-                  className="rounded p-1 text-[#4b5548] hover:text-[#a52d35]"
+                  className="rounded p-1 text-muted hover:text-danger"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -335,24 +389,120 @@ export function AskDrawers({
         </div>
       )}
 
+      {openDrawer === "memory" && (
+        <div className="space-y-4 text-xs">
+          <p className="text-muted">
+            Save durable sourcing preferences, HS code focuses, and target markets scoped strictly to your account &amp; organization.
+          </p>
+          <AskMemoryPreference onChange={setMemoryEnabled} onError={onError} />
+          <form onSubmit={handleSaveMemory} className="grid gap-2.5 rounded-lg border border-line bg-canvas p-3 md:grid-cols-[1fr_2fr_auto]">
+            <input
+              type="text"
+              required
+              disabled={editingMemory}
+              aria-label="Memory key"
+              placeholder="Key (e.g. target_corridor)"
+              value={memKey}
+              onChange={(e) => setMemKey(e.target.value)}
+              className="input-dark text-xs"
+            />
+            <input
+              type="text"
+              required
+              aria-label="Memory content"
+              placeholder="Preference or fact (e.g. Focus on UAE & SA buyers for HS 100630)"
+              value={memContent}
+              onChange={(e) => setMemContent(e.target.value)}
+              className="input-dark text-xs"
+            />
+            <button type="submit" disabled={savingMem || memoryEnabled !== true} className="btn-primary px-3 py-1.5 text-xs">
+              {savingMem ? "Saving…" : editingMemory ? "Update preference" : "Save preference"}
+            </button>
+            {editingMemory && <button type="button" className="btn-secondary" onClick={() => {
+              setEditingMemory(false); setMemoryNamespace("ask"); setMemKey(""); setMemContent("");
+            }}>Cancel edit</button>}
+          </form>
+
+          {memories.length === 0 ? (
+            <p className="text-muted">No persistent memories stored yet.</p>
+          ) : (
+            <div className="space-y-2">
+              {memories.map((m) => (
+                <div
+                  key={m.id}
+                  className="flex items-start justify-between gap-2 rounded-lg border border-line bg-canvas px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono font-semibold text-brand">{m.memory_key}</span>
+                      <span className="rounded bg-paper px-1.5 py-0.5 text-[10px] text-muted">
+                        {m.namespace}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-ink">{m.content}</p>
+                  </div>
+                  <div className="flex shrink-0 gap-2">
+                  <button type="button" disabled={!memoryEnabled} className="text-brand" onClick={() => {
+                    setMemKey(m.memory_key); setMemContent(m.content); setMemoryNamespace(m.namespace); setEditingMemory(true);
+                  }}>Edit</button>
+                  <button
+                    type="button"
+                    aria-label={`Delete memory ${m.memory_key}`}
+                    onClick={() => {
+                      if (!window.confirm(`Delete saved preference ${m.memory_key}?`)) return;
+                      void askApi
+                        .deleteMemory(m.id)
+                        .then(() => {
+                          onNotice("Agent memory deleted.");
+                          onRefreshAll();
+                        })
+                        .catch(onError);
+                    }}
+                    className="rounded p-1 text-muted hover:text-danger"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <AskDocumentLibrary documents={documents} onInspect={onInspectDocument} onRefresh={onRefreshAll}
+            onNotice={onNotice} onError={onError} />
+        </div>
+      )}
+
       {openDrawer === "usage" && (
         <div className="space-y-4 text-xs">
+          <p className="text-muted">Embedding search · {providerStatus?.embeddings?.status || "Status unavailable"}
+            {providerStatus?.embeddings?.model ? ` · ${providerStatus.embeddings.model}` : ""}</p>
           <div className="grid gap-3 sm:grid-cols-3">
-            <div className="rounded-lg border border-[#dedfd4] bg-[#f7f6f1] p-3">
-              <p className="font-semibold text-[#20291f]">Local Ollama Runtime</p>
-              <p className="mt-1 text-[#4b5548]">
+            <div className="rounded-lg border border-line bg-canvas p-3">
+              <p className="font-semibold text-ink">Local Ollama Runtime</p>
+              <p className="mt-1 text-muted">
                 Status:{" "}
-                <strong className={providerStatus?.ollama?.available ? "text-[#254b35]" : "text-[#83561a]"}>
-                  {providerStatus?.ollama?.available ? "Connected (explicit runs)" : "AI unavailable — deterministic fallback active"}
+                <strong className={(providerStatus?.local_runtime?.ollama?.available ?? providerStatus?.ollama?.available) ? "text-brand" : "text-warning"}>
+                  {(providerStatus?.local_runtime?.ollama?.available ?? providerStatus?.ollama?.available) ? "Connected" : "Offline"}
                 </strong>
               </p>
-              <p className="mt-0.5 font-mono text-[11px] text-[#4b5548]">
-                Model: {providerStatus?.ollama?.active_model || "None"}
+              <p className="mt-0.5 font-mono text-[11px] text-muted">
+                Model: {providerStatus?.local_runtime?.ollama?.active_model || providerStatus?.ollama?.active_model || providerStatus?.local_runtime?.ollama?.default_model || "None"}
               </p>
+              {(providerStatus?.local_runtime?.ollama?.installed_models || providerStatus?.ollama?.installed_models || providerStatus?.ollama?.models)?.length ? (
+                <p className="mt-0.5 truncate font-mono text-[10px] text-muted">
+                  Installed: {(providerStatus?.local_runtime?.ollama?.installed_models || providerStatus?.ollama?.installed_models || providerStatus?.ollama?.models || []).join(", ")}
+                </p>
+              ) : null}
+              {(providerStatus?.local_runtime?.ollama?.error || providerStatus?.ollama?.error) && (
+                <p className="mt-0.5 text-[10px] text-warning">
+                  {providerStatus?.local_runtime?.ollama?.error || providerStatus?.ollama?.error}
+                </p>
+              )}
             </div>
-            <div className="rounded-lg border border-[#dedfd4] bg-[#f7f6f1] p-3">
-              <p className="font-semibold text-[#20291f]">Search & Fetch Engines</p>
-              <p className="mt-1 text-[#4b5548]">
+            <div className="rounded-lg border border-line bg-canvas p-3">
+              <p className="font-semibold text-ink">Search &amp; Fetch Engines</p>
+              <p className="mt-1 text-muted">
                 SearXNG:{" "}
                 <strong>
                   {providerStatus?.searxng?.available
@@ -362,17 +512,33 @@ export function AskDrawers({
                     : "Not configured (Official source adapters active)"}
                 </strong>
               </p>
-              <p className="mt-0.5 text-[11px] text-[#4b5548]">
+              <p className="mt-0.5 text-[11px] text-muted">
                 Playwright Chromium:{" "}
                 <strong>{providerStatus?.playwright?.available ? "Ready" : "Unavailable"}</strong>
               </p>
+              <p className="mt-0.5 text-[11px] text-muted">
+                TinyFish:{" "}
+                <strong>
+                  {providerStatus?.local_runtime?.tinyfish?.status === "connected"
+                    ? "Connected"
+                    : providerStatus?.local_runtime?.tinyfish?.status === "not_configured"
+                      ? "Not Configured"
+                      : "Disabled"}
+                </strong>
+                {providerStatus?.local_runtime?.tinyfish?.mode ? ` (${providerStatus.local_runtime.tinyfish.mode})` : ""}
+              </p>
+              {providerStatus?.local_runtime?.tinyfish?.message && (
+                <p className="mt-0.5 text-[10px] text-muted">
+                  {providerStatus.local_runtime.tinyfish.message}
+                </p>
+              )}
             </div>
-            <div className="rounded-lg border border-[#dedfd4] bg-[#f7f6f1] p-3">
-              <p className="font-semibold text-[#20291f]">Extension Feature Flags</p>
-              <p className="mt-1 text-[11px] text-[#4b5548]">
+            <div className="rounded-lg border border-line bg-canvas p-3">
+              <p className="font-semibold text-ink">Extension Feature Flags</p>
+              <p className="mt-1 text-[11px] text-muted">
                 Integrations: {String(Boolean(providerStatus?.flags?.ASK_OPTIONAL_INTEGRATIONS_ENABLED))}
               </p>
-              <p className="text-[11px] text-[#4b5548]">
+              <p className="text-[11px] text-muted">
                 MCP Client/Server: {String(Boolean(providerStatus?.flags?.ASK_MCP_CLIENT_ENABLED))} /{" "}
                 {String(Boolean(providerStatus?.flags?.ASK_MCP_SERVER_ENABLED))}
               </p>
@@ -380,17 +546,17 @@ export function AskDrawers({
           </div>
 
           <div>
-            <p className="mb-2 font-semibold text-[#20291f]">Recent ASK Jobs ({jobs.length})</p>
+            <p className="mb-2 font-semibold text-ink">Recent ASK Jobs ({jobs.length})</p>
             <div className="space-y-1.5">
               {jobs.slice(0, 6).map((j) => (
                 <div
                   key={j.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#dedfd4] bg-[#f7f6f1] px-3 py-2"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded border border-line bg-canvas px-3 py-2"
                 >
                   <span className="font-mono text-[11px]">
                     {j.mode} · {j.status} · provider: {j.provider_used || "local"}
                   </span>
-                  <span className="text-[11px] text-[#4b5548]">
+                  <span className="text-[11px] text-muted">
                     {j.created_at ? new Date(j.created_at).toLocaleString() : ""}
                   </span>
                 </div>
@@ -403,11 +569,11 @@ export function AskDrawers({
       {openDrawer === "settings" && (
         <div className="space-y-6 text-xs">
           {/* Routing Policy */}
-          <div className="rounded-lg border border-[#dedfd4] bg-[#f7f6f1] p-3">
-            <label htmlFor="ask-policy-mode" className="font-semibold text-[#20291f]">
+          <div className="rounded-lg border border-line bg-canvas p-3">
+            <label htmlFor="ask-policy-mode" className="font-semibold text-ink">
               Execution Provider Policy
             </label>
-            <p className="mt-0.5 text-[11px] text-[#4b5548]">
+            <p className="mt-0.5 text-[11px] text-muted">
               Local-first zero-key runtime is default. External connectors remain disabled unless explicitly installed, configured, and enabled.
             </p>
             <select
@@ -417,19 +583,33 @@ export function AskDrawers({
               className="input-dark mt-2 max-w-sm text-xs"
             >
               <option value="local_only">Local Only (Default — Zero External Keys)</option>
-              <option value="auto_scoped">Auto (Local Default + Enabled Scoped Connectors)</option>
+              <option value="auto_local_first">Auto (Local Default + Cloud Fallback)</option>
               <option value="plugin_mcp">Plugin / MCP Enabled Tools</option>
-              <option value="direct_optional">Direct / Optional Provider</option>
+              <option value="cloud_authorized">Cloud Authorized (Anthropic / NVIDIA NIM)</option>
             </select>
+            {onOpenGmailConnect && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5">
+                <span className="text-[11px] text-muted">
+                  Gmail Drafts OAuth (`gmail.googleapis.com`): manage encrypted client &amp; token Vault credentials.
+                </span>
+                <button
+                  type="button"
+                  onClick={onOpenGmailConnect}
+                  className="btn-secondary px-2.5 py-1 text-[11px]"
+                >
+                  Connect Gmail OAuth
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Vault & Browser Profiles */}
           <div className="grid gap-4 lg:grid-cols-2">
-            <div className="rounded-lg border border-[#dedfd4] bg-[#f7f6f1] p-3">
-              <h3 className="flex items-center gap-1.5 font-semibold text-[#20291f]">
-                <KeyRound className="h-3.5 w-3.5 text-[#254b35]" /> Private Vault (Encrypted Refs)
+            <div className="rounded-lg border border-line bg-canvas p-3">
+              <h3 className="flex items-center gap-1.5 font-semibold text-ink">
+                <KeyRound className="h-3.5 w-3.5 text-brand" /> Private Vault (Encrypted Refs)
               </h3>
-              <p className="mt-0.5 text-[11px] text-[#4b5548]">
+              <p className="mt-0.5 text-[11px] text-muted">
                 Secrets are encrypted server-side and never returned to the browser or model.
               </p>
               <form onSubmit={handleAddVault} className="mt-2.5 grid gap-2">
@@ -463,15 +643,23 @@ export function AskDrawers({
                   {vaultSecrets.map((vs) => (
                     <li
                       key={vs.id}
-                      className="flex items-center justify-between rounded border border-[#dedfd4] bg-[#fffefa] px-2.5 py-1.5"
+                      className="flex items-center justify-between rounded border border-line bg-paper px-2.5 py-1.5"
                     >
                       <span>
                         <strong>{vs.name}</strong> ({vs.domain_scope || "scoped"})
                       </span>
                       <button
                         type="button"
-                        onClick={() => void askApi.deleteVaultSecret(vs.id).then(onRefreshAll)}
-                        className="text-[#a52d35] hover:underline"
+                        onClick={() =>
+                          void askApi
+                            .deleteVaultSecret(vs.id)
+                            .then(() => {
+                              onNotice("Vault secret revoked.");
+                              onRefreshAll();
+                            })
+                            .catch(onError)
+                        }
+                        className="text-danger hover:underline"
                       >
                         Revoke
                       </button>
@@ -481,8 +669,8 @@ export function AskDrawers({
               )}
             </div>
 
-            <div className="rounded-lg border border-[#dedfd4] bg-[#f7f6f1] p-3">
-              <h3 className="font-semibold text-[#20291f]">Isolated Browser Profiles</h3>
+            <div className="rounded-lg border border-line bg-canvas p-3">
+              <h3 className="font-semibold text-ink">Isolated Browser Profiles</h3>
               <form onSubmit={handleAddProfile} className="mt-2.5 grid gap-2">
                 <input
                   required
@@ -498,7 +686,7 @@ export function AskDrawers({
                   onChange={(e) => setProfileDomain(e.target.value)}
                   className="input-dark text-xs"
                 />
-                <label className="flex items-center gap-2 text-[11px] text-[#4b5548]">
+                <label className="flex items-center gap-2 text-[11px] text-muted">
                   <input
                     type="checkbox"
                     checked={profileConsent}
@@ -515,15 +703,23 @@ export function AskDrawers({
                   {browserProfiles.map((bp) => (
                     <li
                       key={bp.id}
-                      className="flex items-center justify-between rounded border border-[#dedfd4] bg-[#fffefa] px-2.5 py-1.5"
+                      className="flex items-center justify-between rounded border border-line bg-paper px-2.5 py-1.5"
                     >
                       <span>
                         <strong>{bp.name}</strong> · {bp.domain_scope}
                       </span>
                       <button
                         type="button"
-                        onClick={() => void askApi.deleteBrowserProfile(bp.id).then(onRefreshAll)}
-                        className="text-[#a52d35] hover:underline"
+                        onClick={() =>
+                          void askApi
+                            .deleteBrowserProfile(bp.id)
+                            .then(() => {
+                              onNotice("Browser profile deleted.");
+                              onRefreshAll();
+                            })
+                            .catch(onError)
+                        }
+                        className="text-danger hover:underline"
                       >
                         Delete
                       </button>
@@ -535,10 +731,10 @@ export function AskDrawers({
           </div>
 
           {/* Section 7 Integrations & Plugins */}
-          <div className="rounded-lg border border-[#dedfd4] bg-[#f7f6f1] p-3">
+          <div className="rounded-lg border border-line bg-canvas p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[#20291f]">
-                <Plug className="h-4 w-4 text-[#254b35]" /> Integrations, Plugins & MCP Connectors
+              <h3 className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+                <Plug className="h-4 w-4 text-brand" /> Integrations, Plugins & MCP Connectors
               </h3>
               <input
                 type="search"
@@ -560,31 +756,38 @@ export function AskDrawers({
                 return (
                   <div
                     key={item.id}
-                    className="flex flex-col justify-between rounded-lg border border-[#dedfd4] bg-[#fffefa] p-3"
+                    className="flex flex-col justify-between rounded-lg border border-line bg-paper p-3"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <strong className="text-[#20291f]">{item.name}</strong>
-                        <span className="rounded bg-[#f1f0e8] px-2 py-0.5 text-[10px] font-semibold uppercase text-[#4b5548]">
+                        <strong className="text-ink">{item.name}</strong>
+                        <span className="rounded bg-elevated px-2 py-0.5 text-[10px] font-semibold uppercase text-muted">
                           {status.replaceAll("_", " ")}
                         </span>
                       </div>
-                      <p className="mt-1 text-[11px] text-[#4b5548]">
+                      <p className="mt-1 text-[11px] text-muted">
                         {item.integration_type} · v{item.semver} · {item.license_spdx}
                       </p>
                       {inst?.last_error && (
-                        <p className="mt-1 flex items-center gap-1 text-[11px] text-[#a52d35]">
+                        <p className="mt-1 flex items-center gap-1 text-[11px] text-danger">
                           <AlertCircle className="h-3 w-3 shrink-0" /> {inst.last_error}
                         </p>
                       )}
                       {inst?.status === "connected" && (
-                        <p className="mt-1 flex items-center gap-1 text-[11px] text-[#254b35]">
+                        <p className="mt-1 flex items-center gap-1 text-[11px] text-brand">
                           <CheckCircle2 className="h-3 w-3" /> Verified healthy
                         </p>
                       )}
+                      {inst?.last_health_at && <p className="mt-1 text-[11px] text-muted">Last checked {new Date(inst.last_health_at).toLocaleString()}</p>}
+                      <details className="mt-2 text-[11px] text-muted">
+                        <summary>Configuration and permissions</summary>
+                        <p>Required scopes · {(item.required_scopes_json || []).join(", ") || "None listed"}</p>
+                        <p>Configuration schema · {JSON.stringify(item.config_schema_json || {})}</p>
+                        <p>Allowed destinations · {(item.network_allowlist_json || []).join(", ") || "None listed"}</p>
+                      </details>
                     </div>
 
-                    <div className="mt-3 flex flex-wrap gap-1.5 border-t border-[#dedfd4] pt-2">
+                    <div className="mt-3 flex flex-wrap gap-1.5 border-t border-line pt-2">
                       {!inst ? (
                         <button
                           type="button"
@@ -619,7 +822,7 @@ export function AskDrawers({
                               void askApi
                                 .testIntegration(inst.id)
                                 .then((r) => {
-                                  onNotice(`Test result for ${item.name}: ${r.status}`);
+                                  onNotice(`Test result for ${item.name}: ${r.status}${r.message ? ` · ${r.message}` : ""}`);
                                   onRefreshAll();
                                 })
                                 .catch(onError)
@@ -656,6 +859,13 @@ export function AskDrawers({
                           >
                             Tools/Usage
                           </button>
+                          <button type="button" className="btn-secondary px-2 py-1 text-[11px]" onClick={() => {
+                            if (window.confirm(`Revoke credentials and tool grants for ${item.name}?`)) {
+                              void apiFetch(`/integrations/${inst.id}/revoke`, { method: "POST" }).then(() => {
+                                onNotice("Integration access revoked."); onRefreshAll();
+                              }).catch(onError);
+                            }
+                          }}>Revoke access</button>
                           {item.integration_type === "mcp_remote" && (
                             <button
                               type="button"
@@ -679,7 +889,7 @@ export function AskDrawers({
                             onClick={() =>
                               void askApi.uninstallIntegration(inst.id).then(onRefreshAll).catch(onError)
                             }
-                            className="btn-secondary px-2 py-1 text-[11px] text-[#a52d35]"
+                            className="btn-secondary px-2 py-1 text-[11px] text-danger"
                           >
                             Uninstall
                           </button>
@@ -688,7 +898,7 @@ export function AskDrawers({
                     </div>
 
                     {inst && configTargetId === inst.id && (
-                      <div className="mt-2 space-y-2 border-t border-[#dedfd4] pt-2">
+                      <div className="mt-2 space-y-2 border-t border-line pt-2">
                         <textarea
                           rows={2}
                           value={configJsonText}
@@ -737,7 +947,7 @@ export function AskDrawers({
                     )}
 
                     {inst && (toolsMap[inst.id] || usageMap[inst.id]) && (
-                      <div className="mt-2 border-t border-[#dedfd4] pt-2 text-[11px] text-[#4b5548]">
+                      <div className="mt-2 border-t border-line pt-2 text-[11px] text-muted">
                         <p>
                           Tools: {(toolsMap[inst.id] || []).map((t) => t.namespaced_tool_name).join(", ") || "None"}
                         </p>
@@ -746,8 +956,8 @@ export function AskDrawers({
                     )}
 
                     {inst && item.integration_type === "mcp_remote" && mcpToolsMap[inst.id] && (
-                      <div className="mt-2 space-y-2 border-t border-[#dedfd4] pt-2 text-[11px] text-[#4b5548]">
-                        <p className="font-semibold text-[#20291f]">Discovered MCP schemas</p>
+                      <div className="mt-2 space-y-2 border-t border-line pt-2 text-[11px] text-muted">
+                        <p className="font-semibold text-ink">Discovered MCP schemas</p>
                         <p>Remote read-only hints are untrusted. Every new tool starts blocked until an administrator assigns a locally reviewed capability. Each invocation requires separate administrator approval.</p>
                         {mcpToolsMap[inst.id].length === 0 ? (
                           <p>No tools were returned by this endpoint.</p>
@@ -756,7 +966,7 @@ export function AskDrawers({
                             {mcpToolsMap[inst.id].map((tool) => {
                               const selected = mcpSelectedMap[inst.id] || [];
                               return (
-                                <li key={tool.namespaced_tool_name} className="rounded border border-[#dedfd4] bg-[#fffefa] p-2">
+                                <li key={tool.namespaced_tool_name} className="rounded border border-line bg-paper p-2">
                                   <label className="flex items-start gap-2">
                                     <input
                                       type="checkbox"
@@ -812,7 +1022,7 @@ export function AskDrawers({
                                         Review and run with approval
                                       </button>
                                       {mcpResultMap[tool.namespaced_tool_name] && (
-                                        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-[#f1f0e8] p-2">{mcpResultMap[tool.namespaced_tool_name]}</pre>
+                                        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-elevated p-2">{mcpResultMap[tool.namespaced_tool_name]}</pre>
                                       )}
                                     </div>
                                   )}
@@ -837,8 +1047,8 @@ export function AskDrawers({
             </div>
 
             {/* Import Plugin Manifest */}
-            <form onSubmit={handleImportManifest} className="mt-4 space-y-2 border-t border-[#dedfd4] pt-3">
-              <label htmlFor="plugin-manifest-json" className="block font-semibold text-[#20291f]">
+            <form onSubmit={handleImportManifest} className="mt-4 space-y-2 border-t border-line pt-3">
+              <label htmlFor="plugin-manifest-json" className="block font-semibold text-ink">
                 Import Reviewed Plugin Manifest (`agroverse.plugin.v1`)
               </label>
               <textarea

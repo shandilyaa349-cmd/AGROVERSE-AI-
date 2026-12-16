@@ -95,23 +95,45 @@ class LocalOutboxTransport:
         return receipt_id
 
 
-class OutreachDraftService:
-    """Manages outreach draft lifecycle with mandatory manual approval before send."""
+class OutreachDraftStore(Protocol):
+    """Persistence interface so @backend can supply SQLAlchemy storage."""
 
-    def __init__(
-        self,
-        *,
-        ai_manager: AIAdapterManager | None = None,
-        transport: OutreachTransport | None = None,
-    ) -> None:
-        self.ai_manager = ai_manager or AIAdapterManager()
-        self.transport: OutreachTransport = transport or LocalOutboxTransport()
+    def save(self, draft: OutreachDraftRecord) -> OutreachDraftRecord: ...
+
+    def get(self, draft_id: str) -> OutreachDraftRecord | None: ...
+
+    def list_for_org(self, org_id: str) -> list[OutreachDraftRecord]: ...
+
+    def add_opt_out(self, contact_value: str) -> None: ...
+
+    def is_opted_out(self, contact_value: str) -> bool: ...
+
+
+class InMemoryOutreachDraftStore:
+    """Thread-safe in-memory outreach draft store used for isolated unit tests."""
+
+    def __init__(self) -> None:
         self._lock = threading.Lock()
         self._drafts: dict[str, OutreachDraftRecord] = {}
         self._opt_out_contacts: set[str] = set()
 
-    def register_opt_out(self, contact_value: str) -> None:
-        """Record an opt-out contact so future drafts and sends are blocked."""
+    def save(self, draft: OutreachDraftRecord) -> OutreachDraftRecord:
+        with self._lock:
+            self._drafts[draft.draft_id] = draft.model_copy(deep=True)
+            return draft.model_copy(deep=True)
+
+    def get(self, draft_id: str) -> OutreachDraftRecord | None:
+        with self._lock:
+            found = self._drafts.get(draft_id)
+            return found.model_copy(deep=True) if found else None
+
+    def list_for_org(self, org_id: str) -> list[OutreachDraftRecord]:
+        with self._lock:
+            items = [d.model_copy(deep=True) for d in self._drafts.values() if d.org_id == org_id]
+        items.sort(key=lambda d: d.created_at, reverse=True)
+        return items
+
+    def add_opt_out(self, contact_value: str) -> None:
         normalized = contact_value.strip().lower()
         if normalized:
             with self._lock:
@@ -120,6 +142,28 @@ class OutreachDraftService:
     def is_opted_out(self, contact_value: str) -> bool:
         with self._lock:
             return contact_value.strip().lower() in self._opt_out_contacts
+
+
+class OutreachDraftService:
+    """Manages outreach draft lifecycle with mandatory manual approval before send."""
+
+    def __init__(
+        self,
+        *,
+        ai_manager: AIAdapterManager | None = None,
+        transport: OutreachTransport | None = None,
+        store: OutreachDraftStore | None = None,
+    ) -> None:
+        self.ai_manager = ai_manager or AIAdapterManager()
+        self.transport: OutreachTransport = transport or LocalOutboxTransport()
+        self.store: OutreachDraftStore = store or InMemoryOutreachDraftStore()
+
+    def register_opt_out(self, contact_value: str) -> None:
+        """Record an opt-out contact so future drafts and sends are blocked."""
+        self.store.add_opt_out(contact_value)
+
+    def is_opted_out(self, contact_value: str) -> bool:
+        return self.store.is_opted_out(contact_value)
 
     def _validate_recipient_eligibility(self, *, contact: str, opt_in_verified: bool, is_bulk: bool) -> None:
         if is_bulk or "," in contact or ";" in contact:
@@ -200,13 +244,10 @@ class OutreachDraftService:
             manual_approval_required=True,
             approval_confirmed=False,
         )
-        with self._lock:
-            self._drafts[draft.draft_id] = draft
-        return draft.model_copy(deep=True)
+        return self.store.save(draft)
 
     def _get_owned_draft(self, draft_id: str, org_id: str) -> OutreachDraftRecord:
-        with self._lock:
-            draft = self._drafts.get(draft_id)
+        draft = self.store.get(draft_id)
         if draft is None:
             raise KeyError(f"Outreach draft '{draft_id}' not found")
         if draft.org_id != org_id:
@@ -217,10 +258,7 @@ class OutreachDraftService:
         return self._get_owned_draft(draft_id, org_id).model_copy(deep=True)
 
     def list_drafts(self, *, org_id: str) -> list[OutreachDraftRecord]:
-        with self._lock:
-            items = [d.model_copy(deep=True) for d in self._drafts.values() if d.org_id == org_id]
-        items.sort(key=lambda d: d.created_at, reverse=True)
-        return items
+        return self.store.list_for_org(org_id)
 
     def edit_draft(
         self,
@@ -242,9 +280,7 @@ class OutreachDraftService:
         draft.approved_by_user_id = None
         draft.approved_at = None
         draft.updated_at = utc_now()
-        with self._lock:
-            self._drafts[draft.draft_id] = draft
-        return draft.model_copy(deep=True)
+        return self.store.save(draft)
 
     def approve_draft(
         self,
@@ -270,9 +306,7 @@ class OutreachDraftService:
         draft.approved_at = utc_now()
         draft.approval_note = request.approval_note
         draft.updated_at = utc_now()
-        with self._lock:
-            self._drafts[draft.draft_id] = draft
-        return draft.model_copy(deep=True)
+        return self.store.save(draft)
 
     def reject_draft(
         self,
@@ -292,9 +326,7 @@ class OutreachDraftService:
         draft.rejected_by_user_id = user_id
         draft.rejection_reason = reason
         draft.updated_at = utc_now()
-        with self._lock:
-            self._drafts[draft.draft_id] = draft
-        return draft.model_copy(deep=True)
+        return self.store.save(draft)
 
     def send_approved_draft(
         self,
@@ -343,8 +375,7 @@ class OutreachDraftService:
         draft.sent_at = now
         draft.transport_receipt_id = receipt_id
         draft.updated_at = now
-        with self._lock:
-            self._drafts[draft.draft_id] = draft
+        self.store.save(draft)
 
         return OutreachSendResult(
             draft_id=draft.draft_id,

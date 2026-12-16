@@ -14,13 +14,13 @@ test.describe('V2.5 ASK Workspace (/ask) & Local-First Execution', () => {
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
 
-    const screenshotDir = path.resolve(__dirname, '..', 'screenshots');
+    const screenshotDir = process.env.E2E_ARTIFACT_DIR || path.resolve(__dirname, '..', 'screenshots');
     fs.mkdirSync(screenshotDir, { recursive: true });
 
     for (const vp of ASK_VIEWPORTS) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await page.goto(`${FRONTEND_URL}/ask`, { waitUntil: 'networkidle' });
-      await expect(page.locator('body')).toContainText(/ASK\s*—\s*by Aman Shandilya/i);
+      await expect(page.locator('body')).toContainText(/ASK\s*(?:—\s*)?by Aman Shandilya/i);
 
       const bodyText = await page.locator('body').innerText();
       expect(bodyText.toLowerCase()).not.toContain('tinyfish');

@@ -8,6 +8,7 @@ import signal
 import time
 
 from app.security.rate_limit import prune_rate_limit_windows
+from app.services.agri_data import run_data_tick
 from app.services.ask_dispatch import run_next_job
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -29,6 +30,7 @@ def main() -> None:
     while not STOP:
         try:
             did_work = run_next_job()
+            did_work = run_data_tick() or did_work
             if time.monotonic() - last_cleanup >= 3600:
                 prune_rate_limit_windows()
                 last_cleanup = time.monotonic()

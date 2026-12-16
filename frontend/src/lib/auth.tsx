@@ -32,6 +32,8 @@ interface AuthContextValue {
   membership: MembershipOut | null;
   quota: QuotaOut | null;
   role: UserRole;
+  canBuy: boolean;
+  canSupply: boolean;
   isAuthenticated: boolean;
   refreshSession: () => Promise<boolean>;
   hydrateMe: () => Promise<void>;
@@ -45,8 +47,10 @@ interface AuthContextValue {
     password: string;
     full_name: string;
     org_name: string;
-    org_type: "buyer" | "supplier";
+    org_type: "buyer" | "supplier" | "both";
     country_code: string;
+    state_region?: string;
+    city?: string;
     turnstile_token?: string;
   }) => Promise<AuthSessionResponse>;
   logout: () => Promise<void>;
@@ -101,6 +105,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [hydrateMe]);
 
+  useEffect(() => {
+    const expired = () => {
+      setUser(null); setOrg(null); setMembership(null); setQuota(null);
+    };
+    window.addEventListener("agroverse-session-expired", expired);
+    return () => window.removeEventListener("agroverse-session-expired", expired);
+  }, []);
+
+  useEffect(() => {
+    const syncSession = (event: StorageEvent) => {
+      if (event.key === null || event.key === "agroverse_access_token" || event.key === "agroverse_refresh_token") void hydrateMe();
+    };
+    const restoreSession = (event: PageTransitionEvent) => { if (event.persisted) void hydrateMe(); };
+    window.addEventListener("storage", syncSession);
+    window.addEventListener("pageshow", restoreSession);
+    return () => { window.removeEventListener("storage", syncSession); window.removeEventListener("pageshow", restoreSession); };
+  }, [hydrateMe]);
+
   const login = useCallback(
     async (payload: {
       email: string;
@@ -128,8 +150,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       password: string;
       full_name: string;
       org_name: string;
-      org_type: "buyer" | "supplier";
+      org_type: "buyer" | "supplier" | "both";
       country_code: string;
+      state_region?: string;
+      city?: string;
       turnstile_token?: string;
     }) => {
       const res = await apiFetch<AuthSessionResponse>("/auth/register", {
@@ -162,6 +186,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setOrg(null);
       setMembership(null);
       setQuota(null);
+      // Discard the current document and its in-memory private workspace state.
+      window.location.replace("/");
     }
   }, []);
 
@@ -185,6 +211,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     ? "anonymous"
     : (membership?.role as UserRole) || "buyer";
 
+  const canBuy = Boolean(
+    user && (role === "buyer" || role === "admin" || org?.org_type === "both")
+  );
+  const canSupply = Boolean(
+    user && (role === "supplier" || role === "admin" || org?.org_type === "both")
+  );
+
   return (
     <AuthContext.Provider
       value={{
@@ -194,6 +227,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         membership,
         quota,
         role,
+        canBuy,
+        canSupply,
         isAuthenticated: Boolean(user),
         refreshSession,
         hydrateMe,

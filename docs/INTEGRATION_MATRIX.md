@@ -1,5 +1,17 @@
 # Integration Matrix
 
+## 2026-12-16 verification scope
+
+The [final integration audit](FINAL_INTEGRATION_AUDIT_2026-12-16.md) separates local and mocked checks from live verification. No live provider or cloud resource was tested.
+
+## 2026-12-16 staging templates
+
+The [staging runbook](STAGING_DEPLOYMENT_RUNBOOK.md) describes the Cloudflare and Neon configuration. Worker bundles are checked locally. Neon, Hyperdrive, private R2, Turnstile and Cron remain unverified live. Paid providers and outbound email are disabled in the staging template.
+
+## 2026-12-15 audit scope
+
+The [current audit](RELEASE_READINESS_AUDIT_2026-12-15.md) distinguishes local, mock and live verification. No cloud resources or production services were accessed in this pass. The dated matrix below includes historical observations.
+
 Updated: 2026-12-12. Status labels reflect only evidence collected in the current implementation pass.
 
 | Integration | Status | Evidence / gap |

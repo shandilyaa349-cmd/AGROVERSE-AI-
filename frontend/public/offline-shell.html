@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f6f1">
+  <script>
+    try {
+      var preference = localStorage.getItem("agroverse:theme");
+      document.documentElement.dataset.theme = preference === "dark" ||
+        (preference !== "light" && matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
+    } catch (error) {}
+  </script>
+  <title>Offline · AGROVERSE AI</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f7f6f1; color: #20291f; }
+    main { max-width: 34rem; margin: 1rem; padding: clamp(1.5rem, 5vw, 3rem); border: 1px solid #dedfd4; border-radius: 16px; background: #fffefa; }
+    h1 { line-height: 1.15; letter-spacing: -.025em; }
+    p { line-height: 1.6; }
+    button, a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border: 0; border-radius: 8px; background: #254b35; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+    button:focus-visible, a:focus-visible { outline: 2px solid #356743; outline-offset: 3px; }
+    :root[data-theme="dark"] body { background: #151c17; color: #edf2e9; }
+    :root[data-theme="dark"] main { background: #1e2820; border-color: #394a3c; }
+    :root[data-theme="dark"] button, :root[data-theme="dark"] a { background: #add6ad; color: #142519; }
+  </style>
+</head>
+<body>
+  <main>
+    <strong>AGROVERSE AI</strong>
+    <h1>You’re offline</h1>
+    <p>Reconnect to access live listings, research, RFQs and your private workspace. Your private pages are not stored offline.</p>
+    <p id="connection" role="status">A connection is needed to open this page.</p>
+    <button type="button" id="retry">Retry this page</button>
+    <noscript><a href="/">Try home</a></noscript>
+  </main>
+  <script>
+    document.getElementById('retry').addEventListener('click', function () { location.reload(); });
+    window.addEventListener('online', function () { document.getElementById('connection').textContent = 'Connection restored. Retry to open this page.'; });
+  </script>
+</body>
+</html>

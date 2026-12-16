@@ -29,7 +29,20 @@ _MAGIC_HEADERS: dict[str, tuple[bytes, ...]] = {
     ".png": (b"\x89PNG\r\n\x1a\n",),
     ".jpg": (b"\xff\xd8\xff",),
     ".jpeg": (b"\xff\xd8\xff",),
+    ".docx": (b"PK\x03\x04",),
     ".xlsx": (b"PK\x03\x04",),
+}
+
+_EXTENSION_MIMES: dict[str, frozenset[str]] = {
+    ".pdf": frozenset({"application/pdf"}),
+    ".docx": frozenset({"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}),
+    ".xlsx": frozenset({"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}),
+    ".png": frozenset({"image/png"}),
+    ".jpg": frozenset({"image/jpeg"}),
+    ".jpeg": frozenset({"image/jpeg"}),
+    ".webp": frozenset({"image/webp"}),
+    ".csv": frozenset({"text/csv", "application/csv", "text/plain"}),
+    ".txt": frozenset({"text/plain"}),
 }
 
 
@@ -47,11 +60,12 @@ class AllowedUploadPolicy:
 
     max_bytes: int = 10 * 1024 * 1024
     allowed_extensions: frozenset[str] = frozenset(
-        {".pdf", ".png", ".jpg", ".jpeg", ".webp", ".csv", ".txt", ".xlsx"}
+        {".pdf", ".docx", ".png", ".jpg", ".jpeg", ".webp", ".csv", ".txt", ".xlsx"}
     )
     allowed_mime_types: frozenset[str] = frozenset(
         {
             "application/pdf",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             "image/png",
             "image/jpeg",
             "image/webp",
@@ -184,7 +198,7 @@ def validate_upload(
         )
 
     normalized_mime = (content_type or "").split(";")[0].strip().lower()
-    if normalized_mime not in active_policy.allowed_mime_types:
+    if normalized_mime not in active_policy.allowed_mime_types or normalized_mime not in _EXTENSION_MIMES.get(ext, ()):
         raise UploadValidationError(
             "disallowed_mime",
             f"MIME type '{normalized_mime}' is not permitted.",

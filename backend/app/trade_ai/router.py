@@ -82,6 +82,7 @@ class TradeAIDependencies:
     auth_dependency: Callable[..., TradeAIContext] = default_auth_dependency
     quota_check: Callable[[TradeAIContext, str], None] | None = None
     observation_persister: Callable[[list[AggregateTradeFlow]], int] | None = None
+    observation_reader: Callable[..., list[AggregateTradeFlow]] | None = None
 
     def __post_init__(self) -> None:
         if self.outreach_service is None:
@@ -179,12 +180,38 @@ def create_trade_ai_router(
         partner_country: str | None = Query(default=None, max_length=64),
         include_demo: bool = Query(default=True),
     ) -> list[AggregateTradeFlow]:
-        return container.registry.query_stored_flows(
+        in_memory = container.registry.query_stored_flows(
             hs_code=hs_code,
             reporter_country=reporter_country,
             partner_country=partner_country,
             include_demo=include_demo,
         )
+        if container.observation_reader is None:
+            return in_memory
+        persisted = container.observation_reader(
+            hs_code=hs_code,
+            reporter_country=reporter_country,
+            partner_country=partner_country,
+            include_demo=include_demo,
+        )
+        seen: set[tuple[str, str, str, str, str, int, int | None, str]] = set()
+        merged: list[AggregateTradeFlow] = []
+        for flow in [*persisted, *in_memory]:
+            key = (
+                flow.provenance.source_id.value,
+                flow.provenance.dataset_id,
+                flow.hs_code,
+                flow.reporter_country,
+                flow.partner_country,
+                flow.period_year,
+                flow.period_month,
+                flow.trade_flow,
+            )
+            if key in seen:
+                continue
+            seen.add(key)
+            merged.append(flow)
+        return merged
 
     @router.post("/match", response_model=list[MatchResult])
     def match_candidates(
@@ -232,7 +259,8 @@ def create_trade_ai_router(
         limit: int = Query(default=50, ge=1, le=100),
     ) -> list[ResearchJobRecord]:
         assert container.research_runner is not None
-        return container.research_runner.list_jobs(org_id=ctx.org_id, limit=limit)
+        return [job for job in container.research_runner.list_jobs(org_id=ctx.org_id, limit=limit)
+                if job.created_by_user_id == ctx.user_id]
 
     @router.get("/research-jobs/{job_id}", response_model=ResearchJobRecord)
     def get_research_job(
@@ -241,7 +269,7 @@ def create_trade_ai_router(
     ) -> ResearchJobRecord:
         assert container.research_runner is not None
         job = container.research_runner.get_job(job_id, org_id=ctx.org_id)
-        if job is None:
+        if job is None or job.created_by_user_id != ctx.user_id:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Research job not found")
         return job
 
@@ -251,6 +279,9 @@ def create_trade_ai_router(
         ctx: AuthCtx,
     ) -> ResearchJobRecord:
         assert container.research_runner is not None
+        job = container.research_runner.get_job(job_id, org_id=ctx.org_id)
+        if job is None or job.created_by_user_id != ctx.user_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Research job not found")
         try:
             return container.research_runner.cancel_job(job_id, org_id=ctx.org_id)
         except KeyError as exc:

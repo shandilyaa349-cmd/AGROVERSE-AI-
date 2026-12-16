@@ -46,6 +46,8 @@ class AskMessageCreate(BaseModel):
     output_schema: Optional[Any] = None
     vault_secret_refs: list[str] = Field(default_factory=list)
     browser_profile_id: Optional[uuid.UUID] = None
+    agent_template: Optional[str] = Field(default=None, max_length=64)
+    reasoning_effort: Optional[str] = Field(default=None, pattern="^(low|medium|high)$")
     extra_params: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -67,9 +69,13 @@ class AskDocumentOut(BaseModel):
 
     id: uuid.UUID
     original_filename: str
+    language_hint: str | None = None
+    localized_titles: dict[str, str] | None = None
     content_type: str
     size_bytes: int
     status: str
+    semantic_indexed: bool = False
+    can_manage: bool = False
     created_at: datetime
 
 
@@ -81,6 +87,8 @@ class AskJobCreate(BaseModel):
     )
     goal: str = Field(min_length=2, max_length=2000)
     depth: str = Field(default="standard", pattern="^(quick|standard|deep)$")
+    agent_template: Optional[str] = Field(default=None, max_length=64)
+    reasoning_effort: Optional[str] = Field(default=None, pattern="^(low|medium|high)$")
     input_params: dict[str, Any] = Field(default_factory=dict)
     budget: dict[str, Any] = Field(default_factory=dict)
 
@@ -171,6 +179,7 @@ class MonitorRunOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
+    job_id: Optional[uuid.UUID] = None
     rule_id: uuid.UUID
     status: str
     diff_summary: Optional[str] = None
@@ -180,9 +189,11 @@ class MonitorRunOut(BaseModel):
 
 
 class DatasetCreate(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
     name: str = Field(min_length=2, max_length=200)
     prompt: str = Field(min_length=2, max_length=2000)
-    schema_json: list[dict[str, Any]] = Field(default_factory=list)
+    fields_schema: list[dict[str, Any]] = Field(default_factory=list, alias="schema_json")
     filters_json: dict[str, Any] = Field(default_factory=dict)
     target_count: int = Field(default=10, ge=1, le=50)
     conversation_id: Optional[uuid.UUID] = None
@@ -201,12 +212,12 @@ class DatasetRowOut(BaseModel):
 
 
 class DatasetOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True, serialize_by_alias=True)
 
     id: uuid.UUID
     name: str
     prompt: str
-    schema_json: list[dict[str, Any]]
+    fields_schema: list[dict[str, Any]] = Field(alias="schema_json")
     filters_json: dict[str, Any]
     target_count: int
     status: str
@@ -231,3 +242,7 @@ class IntegrationConfigureBody(BaseModel):
     ]] = None
     credential_domain_scope: Optional[str] = Field(default=None, max_length=200)
     consent_scopes_json: list[str] = Field(default_factory=list)
+
+
+class SupportEscalationStatusPatch(BaseModel):
+    review_status: Literal["pending_review", "handed_off", "resolved"]

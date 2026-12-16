@@ -7,13 +7,16 @@ caller supplies explicit isolated-staging URLs and tenant identifiers.
 from __future__ import annotations
 
 import os
+import ssl
 import uuid
+from pathlib import Path
 
 import pytest
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
-EXPECTED_ALEMBIC_HEAD = "f4b5c6d7e8f9"
+EXPECTED_ALEMBIC_HEAD = ScriptDirectory(str(Path(__file__).resolve().parents[1] / "alembic")).get_current_head()
 
 
 def _required(name: str) -> str:
@@ -28,7 +31,26 @@ def _isolated_engine(name: str):
     parsed = make_url(value)
     if (parsed.host or "").lower() in {"localhost", "127.0.0.1", "::1"}:
         pytest.fail(f"{name} must point to an isolated managed staging branch, not loopback")
+    if parsed.drivername == "postgresql+pg8000":
+        # Neon supplies libpq flags. pg8000 takes an SSLContext instead.
+        url = parsed.difference_update_query(["sslmode", "channel_binding"])
+        return create_engine(url, connect_args={"ssl_context": ssl.create_default_context()}, pool_pre_ping=True)
     return create_engine(value, pool_pre_ping=True)
+
+
+def _assert_tls(conn):
+    # pg_stat_ssl reports the database side of a proxy. Verify the actual
+    # application connection to Neon, including its certificate and hostname.
+    host = conn.engine.url.host or ""
+    if host.endswith(".neon.tech") and conn.dialect.driver == "pg8000":
+        sock = conn.connection.driver_connection._usock
+        assert isinstance(sock, ssl.SSLSocket)
+        assert sock.context.verify_mode == ssl.CERT_REQUIRED
+        assert sock.context.check_hostname and sock.server_hostname == host
+        assert sock.version() in {"TLSv1.2", "TLSv1.3"}
+        assert sock.getpeercert()
+    else:
+        assert conn.scalar(text("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")) is True
 
 
 @pytest.mark.integration
@@ -41,10 +63,7 @@ def test_isolated_neon_schema_roles_tls_and_rls_contract():
                 conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
                 == EXPECTED_ALEMBIC_HEAD
             )
-            assert (
-                conn.execute(text("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")).scalar_one()
-                is True
-            )
+            _assert_tls(conn)
             role = conn.execute(
                 text("SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user")
             ).one()
@@ -58,15 +77,14 @@ def test_isolated_neon_schema_roles_tls_and_rls_contract():
             )
 
             for table in ("ask_documents", "ask_document_chunks", "agent_memories"):
-                assert (
-                    conn.execute(
-                        text(
-                            "SELECT has_table_privilege(current_user, :table_name, 'SELECT,INSERT,UPDATE,DELETE')"
-                        ),
-                        {"table_name": f"public.{table}"},
-                    ).scalar_one()
-                    is True
-                ), f"Runtime role lacks CRUD grants on {table}"
+                # PostgreSQL treats a comma-separated privilege list as ANY.
+                assert conn.execute(
+                    text(
+                        "SELECT bool_and(has_table_privilege(current_user, :table_name, permission)) "
+                        "FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) AS perms(permission)"
+                    ),
+                    {"table_name": f"public.{table}"},
+                ).scalar_one() is True, f"Runtime role lacks CRUD grants on {table}"
             assert (
                 conn.execute(
                     text("SELECT has_type_privilege(current_user, 'public.vector', 'USAGE')")
@@ -89,10 +107,7 @@ def test_isolated_neon_schema_roles_tls_and_rls_contract():
                 assert protected is True, f"RLS is not enabled for {table}"
 
         with admin_engine.connect() as conn:
-            assert (
-                conn.execute(text("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")).scalar_one()
-                is True
-            )
+            _assert_tls(conn)
             assert (
                 conn.execute(
                     text("SELECT has_table_privilege(current_user, 'public.organizations', 'SELECT')")
@@ -124,6 +139,11 @@ def test_isolated_neon_two_tenant_read_isolation():
                     text("SELECT set_config('app.current_org_id', :org, false)"), {"org": current_org}
                 )
                 conn.execute(text("SELECT set_config('app.bypass_rls', 'false', false)"))
+                own_rows = conn.execute(
+                    text("SELECT count(*) FROM products WHERE organization_id = :org AND moderation_status = 'pending'"),
+                    {"org": current_org},
+                ).scalar_one()
+                assert own_rows > 0, "Each staging tenant needs a private pending product to verify isolation"
                 cross_tenant_rows = conn.execute(
                     text("SELECT count(*) FROM products WHERE organization_id = :other_org"),
                     {"other_org": other_org},

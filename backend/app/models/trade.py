@@ -20,7 +20,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -59,6 +59,7 @@ class RFQ(Base):
     destination_country: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     incoterm: Mapped[str] = mapped_column(String(20), nullable=False, default="FOB")
     delivery_timeline: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    delivery_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="open", index=True)
     is_public_to_suppliers: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     is_demo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
@@ -70,10 +71,29 @@ class RFQ(Base):
     quotes = relationship("Quote", back_populates="rfq", cascade="all, delete-orphan")
 
 
+class RFQDraft(Base):
+    __tablename__ = "rfq_drafts"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    data: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    published_rfq_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("rfqs.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
 class Quote(Base):
     __tablename__ = "quotes"
     __table_args__ = (
-        CheckConstraint("unit_price_usd > 0", name="ck_quote_price_positive"),
+        CheckConstraint("unit_price_usd IS NULL OR unit_price_usd > 0", name="ck_quote_price_positive"),
         CheckConstraint("quantity_offered > 0", name="ck_quote_quantity_positive"),
         CheckConstraint(
             "status IN ('submitted', 'under_review', 'accepted', 'rejected', 'withdrawn')",
@@ -98,7 +118,13 @@ class Quote(Base):
     product_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("products.id", ondelete="SET NULL"), nullable=True
     )
-    unit_price_usd: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    unit_price_usd: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2), nullable=True)
+    unit_price: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), nullable=False, default=lambda ctx: ctx.get_current_parameters().get("unit_price_usd")
+    )
+    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="USD")
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    specifications: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     quantity_offered: Mapped[Decimal] = mapped_column(Numeric(14, 3), nullable=False)
     unit: Mapped[str] = mapped_column(String(30), nullable=False, default="MT")
     moq_offered: Mapped[Decimal] = mapped_column(Numeric(14, 3), nullable=False, default=Decimal("1.000"))
@@ -134,11 +160,16 @@ class InquiryThread(Base):
     rfq_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("rfqs.id", ondelete="SET NULL"), nullable=True
     )
+    order_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("order_records.id", ondelete="SET NULL"), nullable=True
+    )
     product_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("products.id", ondelete="SET NULL"), nullable=True
     )
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="open")
     is_demo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    buyer_last_read_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    supplier_last_read_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
@@ -202,8 +233,15 @@ class OrderRecord(Base):
     category_slug: Mapped[str] = mapped_column(String(80), nullable=False)
     quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3), nullable=False)
     unit: Mapped[str] = mapped_column(String(30), nullable=False, default="MT")
-    agreed_unit_price_usd: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
-    agreed_total_usd: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    agreed_unit_price_usd: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2), nullable=True)
+    agreed_total_usd: Mapped[Optional[Decimal]] = mapped_column(Numeric(14, 2), nullable=True)
+    agreed_unit_price: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), nullable=False, default=lambda ctx: ctx.get_current_parameters().get("agreed_unit_price_usd")
+    )
+    agreed_total: Mapped[Decimal] = mapped_column(
+        Numeric(14, 2), nullable=False, default=lambda ctx: ctx.get_current_parameters().get("agreed_total_usd")
+    )
+    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="USD")
     incoterm: Mapped[str] = mapped_column(String(20), nullable=False, default="FOB")
     payment_terms_note: Mapped[str] = mapped_column(
         Text,

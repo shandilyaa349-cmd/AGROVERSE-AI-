@@ -45,6 +45,15 @@ class RecoveryConfirmBody(BaseModel):
     new_password: str = Field(min_length=8, max_length=128)
 
 
+class VerifyEmailRequestBody(BaseModel):
+    email: Optional[EmailStr] = None
+    turnstile_token: Optional[str] = None
+
+
+class VerifyEmailConfirmBody(BaseModel):
+    token: str = Field(min_length=16, max_length=1024)
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -68,6 +77,7 @@ class OrganizationOut(BaseModel):
     state: Optional[str] = None
     city: Optional[str] = None
     is_demo: bool
+    onboarding_focus: Optional[str] = None
     created_at: datetime
 
 
@@ -81,10 +91,24 @@ class MembershipOut(BaseModel):
     is_primary: bool
 
 
+class CompanySessionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    display_name: str
+    company_type: str
+    moderation_status: str
+    verification_status: str
+
+
 class AuthTokenResponse(BaseModel):
     user: UserOut
     org: OrganizationOut
     membership: MembershipOut
+    company: Optional[CompanySessionOut] = None
+    org_type: Optional[str] = None
+    company_type: Optional[str] = None
+    moderation_status: Optional[str] = None
     access_token: str
     refresh_token: str
     token_type: str = "bearer"
@@ -110,4 +134,8 @@ class MeResponse(BaseModel):
     user: UserOut
     org: OrganizationOut
     membership: MembershipOut
+    company: Optional[CompanySessionOut] = None
+    org_type: Optional[str] = None
+    company_type: Optional[str] = None
+    moderation_status: Optional[str] = None
     quota: Optional[QuotaSummaryOut] = None

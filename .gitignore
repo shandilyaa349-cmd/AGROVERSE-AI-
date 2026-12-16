@@ -223,5 +223,33 @@ marimo/_static/
 marimo/_lsp/
 __marimo__/
 
+# Local integration-audit build copies and screenshots
+/tmp/final-audit-*/
+
+# Local tools, private data and generated build/test output
+/.agents/
+/.codex/
+/.wrangler/
+/artifacts/
+/capture/
+/inbox/
+/investigation.cany/
+/output/
+/storage_data/
+/tmp/
+/feed.json
+/transcript.json
+/usage.json
+/craft.json
+/build-activity.log
+/backend/.worker-build*/
+/backend/python_modules/
+/backend/python_modules_slim/
+/backend/.wrangler/
+/backend/.cloudflare/
+/frontend/.vinext*/
+/frontend/.cloudflare/
+/frontend/.wrangler/
+
 # Streamlit
 .streamlit/secrets.toml

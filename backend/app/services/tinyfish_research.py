@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.state_machine import apply_state_transition
 from app.models import AgentEvent, AskConversation, AskMessage, ResearchJob, ResearchTask
 from app.trade_ai.ask.tinyfish_client import TinyFishClient, TinyFishProviderError
@@ -77,13 +78,16 @@ def start_tinyfish_research_job(
     """Start a configured primary TinyFish research run; return False for local ASK fallback."""
     if (job.mode or "").lower() != "research":
         return False
+    params = dict(job.query_params or {})
+    policy = (params.get("extra_params") or {}).get("policy_mode", "local_only")
+    if policy == "local_only" or not get_settings().ASK_ALLOW_PAID_PROVIDERS:
+        return False
     client = TinyFishClient()
     # TinyFish fallback mode preserves the existing local ASK orchestration.
     # Async Research is selected only when operators explicitly choose primary.
     if not client.configured or client.mode != "primary":
         return False
 
-    params = dict(job.query_params or {})
     existing = params.get("tinyfish_research")
     if isinstance(existing, dict) and existing.get("state") in {"starting", "running"}:
         return True

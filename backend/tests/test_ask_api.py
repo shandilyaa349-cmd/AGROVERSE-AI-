@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import secrets
 import time
+import uuid
+from ipaddress import IPv6Address
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,12 +13,15 @@ from fastapi.testclient import TestClient
 from app.main import app
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def client() -> TestClient:
     sec = getattr(app.state, "security_runtime", None)
     if sec is not None:
         sec.rate_limiter.reset()
-    with TestClient(app) as c:
+    # Each test gets its own documentation-range address so persisted rate
+    # windows from earlier tests cannot affect registration or job assertions.
+    address = str(IPv6Address(int(IPv6Address("2001:db8::")) | secrets.randbits(64)))
+    with TestClient(app, client=(address, 50000)) as c:
         yield c
 
 
@@ -37,7 +42,7 @@ def _register(client: TestClient, *, org_type: str = "buyer", country: str = "AE
     return resp.json()
 
 
-def test_ask_conversation_job_sse_and_tenant_isolation(client: TestClient) -> None:
+def test_ask_conversation_job_sse_and_tenant_isolation(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     u1 = _register(client, org_type="buyer", country="AE")
     u2 = _register(client, org_type="buyer", country="US")
     h1 = {"Authorization": f"Bearer {u1['access_token']}"}
@@ -77,7 +82,34 @@ def test_ask_conversation_job_sse_and_tenant_isolation(client: TestClient) -> No
     assert replay.status_code == 201
     assert replay.json()["job"]["id"] == job_id
     assert replay.json()["message"]["id"] == msg_resp.json()["message"]["id"]
+    from app.core.database import SessionLocal, set_rls_context
+    from app.models import AgentEvent, ResearchJob
     from app.services.ask_dispatch import run_next_job
+    from app.trade_ai.ask import ASKOrchestrator
+
+    # Intermediate events must be visible from another transaction while the
+    # leased job is still running, before its final answer is committed.
+    original_run = ASKOrchestrator.run
+    observed_live_events: list[int] = []
+    observed_requests = []
+
+    def observe_run(self, request, **kwargs):
+        observed_requests.append(request)
+        sink = kwargs["event_sink"]
+
+        def observe_event(event):
+            sink(event)
+            if event.event_type == "plan":
+                with SessionLocal() as progress_db:
+                    set_rls_context(progress_db, user_id=u1["user"]["id"], org_id=u1["org"]["id"], role="buyer")
+                    job = progress_db.get(ResearchJob, job_id)
+                    count = progress_db.query(AgentEvent).filter(AgentEvent.job_id == job_id).count()
+                    if job and job.status == "running":
+                        observed_live_events.append(count)
+
+        return original_run(self, request, **{**kwargs, "event_sink": observe_event})
+
+    monkeypatch.setattr(ASKOrchestrator, "run", observe_run)
 
     for _ in range(100):
         current = client.get(f"/api/ask/jobs/{job_id}", headers=h1)
@@ -95,6 +127,7 @@ def test_ask_conversation_job_sse_and_tenant_isolation(client: TestClient) -> No
         pytest.fail("ASK job was not completed by the background worker")
     completed = client.get(f"/api/ask/jobs/{job_id}", headers=h1)
     assert completed.json()["status"] in {"completed", "partial"}
+    assert any(count > 0 for count in observed_live_events)
 
     # Conversation now has user + assistant messages
     msgs = client.get(f"/api/ask/conversations/{conv_id}/messages", headers=h1)
@@ -126,6 +159,32 @@ def test_ask_conversation_job_sse_and_tenant_isolation(client: TestClient) -> No
     assert client.get(f"/api/ask/jobs/{job_id}", headers=h2).status_code == 404
     assert client.get(f"/api/ask/jobs/{job_id}/events", headers=h2).status_code == 404
     assert client.get(f"/api/ask/jobs/{job_id}/report.pdf", headers=h2).status_code == 404
+    by_content = client.get("/api/ask/conversations", params={"q": "genuine basmati"}, headers=h1)
+    assert [item["id"] for item in by_content.json()] == [conv_id]
+    assert client.get("/api/ask/conversations", params={"q": "genuine basmati"}, headers=h2).json() == []
+    assert client.get("/api/ask/conversations", params={"q": "%"}, headers=h1).json() == []
+
+    followup = client.post(
+        f"/api/ask/conversations/{conv_id}/messages",
+        json={"content": "What are their prices?", "mode": "auto", "depth": "quick"},
+        headers=h1,
+    )
+    assert followup.status_code == 201, followup.text
+    followup_id = followup.json()["job"]["id"]
+    for _ in range(100):
+        followup_job = client.get(f"/api/ask/jobs/{followup_id}", headers=h1).json()
+        if followup_job["status"] in {"completed", "partial"}:
+            break
+        if followup_job["status"] == "queued":
+            run_next_job()
+        else:
+            time.sleep(0.05)
+    else:
+        pytest.fail("Follow-up job was not completed")
+    followup_request = next(r for r in observed_requests if r.goal == "What are their prices?")
+    assert followup_request.previous_question == message_payload["content"]
+    assert "genuine basmati rice buyers" in followup_request.conversation_context
+    assert client.get(f"/api/ask/jobs/{followup_id}", headers=h2).status_code == 404
 
 
 def test_ask_datasets_monitors_vault_and_browser_ssrf(client: TestClient) -> None:
@@ -214,6 +273,11 @@ def test_ask_datasets_monitors_vault_and_browser_ssrf(client: TestClient) -> Non
     assert "text/csv" in csv_exp.headers["content-type"]
 
     xlsx_exp = client.get(f"/api/ask/datasets/{ds_id}/export?format=xlsx", headers=h1)
+    assert xlsx_exp.status_code == 402
+    upgrade = client.post("/api/v1/billing/subscription/plan", headers={**h1, "Idempotency-Key": "xlsx-test-upgrade"},
+                          json={"plan": "pro_buyer"})
+    assert upgrade.status_code == 200, upgrade.text
+    xlsx_exp = client.get(f"/api/ask/datasets/{ds_id}/export?format=xlsx", headers=h1)
     assert xlsx_exp.status_code == 200
     assert xlsx_exp.content[:2] == b"PK"  # XLSX zip header
 
@@ -227,10 +291,12 @@ def test_rfq_watch_runs_research_and_creates_customer_dataset(
     user = _register(client, org_type="buyer", country="AE")
     headers = {"Authorization": f"Bearer {user['access_token']}"}
 
-    def fake_execute_ask_job(db, *, job, org_id, user_id, role, dataset_id=None):
+    def fake_execute_ask_job(db, *, job, org_id, user_id, role, dataset_id=None, lease_token=None):
+        from app.services.monitor_scheduler import finish_research_monitor
         job.status = "completed"
         job.provider_used = "deterministic"
         job.result_summary = {"answer_markdown": "Scheduled research completed."}
+        finish_research_monitor(db, job)
         db.commit()
         return job
 
@@ -251,8 +317,25 @@ def test_rfq_watch_runs_research_and_creates_customer_dataset(
 
     run = client.post(f"/api/ask/monitors/{monitor.json()['id']}/run", headers=headers)
     assert run.status_code == 200, run.text
-    assert run.json()["status"] == "unchanged"
-    assert "customer dataset baseline" in run.json()["diff_summary"].lower()
+    assert run.json()["status"] == "queued"
+    job_id = uuid.UUID(run.json()["job_id"])
+    duplicate = client.post(f"/api/ask/monitors/{monitor.json()['id']}/run", headers=headers)
+    assert duplicate.status_code == 409
+
+    from app.core.database import db_session_with_rls
+    from app.core.security import decode_jwt_token
+    from app.models import ResearchJob
+    from app.services import ask_dispatch
+    auth = decode_jwt_token(user["access_token"], expected_type="access")
+    token = uuid.uuid4()
+    with db_session_with_rls(user_id=auth["sub"], org_id=auth["org_id"], role=auth["role"]) as db:
+        job = db.get(ResearchJob, job_id)
+        job.status, job.lease_token = "running", token
+        db.commit()
+    monkeypatch.setattr(ask_dispatch, "claim_next_job", lambda: (
+        job_id, uuid.UUID(auth["org_id"]), uuid.UUID(auth["sub"]), auth["role"], token))
+    monkeypatch.setattr("app.services.tinyfish_research.start_tinyfish_research_job", lambda *a, **k: False)
+    assert ask_dispatch.run_next_job()
 
     datasets = client.get("/api/ask/datasets", headers=headers)
     assert datasets.status_code == 200
@@ -360,3 +443,159 @@ def test_upload_provider_failure_leaves_no_document(client: TestClient, monkeypa
     assert response.status_code == 503
     with db_session_with_rls(user_id=auth["sub"], org_id=auth["org_id"], role=auth["role"]) as db:
         assert db.query(AskDocument).filter_by(organization_id=auth["org_id"]).count() == 0
+
+
+def test_docx_chunk_inspection_contract_tracker_and_support_escalation_endpoints(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+    import uuid
+    import zipfile
+
+    from app.core.database import db_session_with_rls
+    from app.core.security import decode_jwt_token
+    from app.models import ResearchJob
+    from app.services.ask_store import execute_ask_job
+
+    monkeypatch.setenv("AGROVERSE_DISABLE_OLLAMA", "1")
+    monkeypatch.setattr("app.api.ask.embed_texts", lambda texts: None)
+
+    doc_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<w:body>"
+        '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Agreement Overview</w:t></w:r></w:p>'
+        "<w:p><w:r><w:t>This Agreement is between Delta Traders and Horizon Spice Ltd effective 2026-01-10 for USD 120,000.</w:t></w:r></w:p>"
+        '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Payment and Renewal</w:t></w:r></w:p>'
+        "<w:p><w:r><w:t>Agreement expires on 2026-12-30. Vendor shall deliver goods within 10 calendar days of PO.</w:t></w:r></w:p>"
+        "</w:body></w:document>"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("word/document.xml", doc_xml)
+
+    u1 = _register(client, org_type="buyer", country="AE")
+    u2 = _register(client, org_type="supplier", country="IN")
+    h1 = {"Authorization": f"Bearer {u1['access_token']}"}
+    h2 = {"Authorization": f"Bearer {u2['access_token']}"}
+    auth1 = decode_jwt_token(u1["access_token"], expected_type="access")
+
+    up = client.post(
+        "/api/ask/documents",
+        headers=h1,
+        files={
+            "file": (
+                "supply_contract.docx",
+                buf.getvalue(),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+    assert up.status_code == 201, up.text
+    doc_id = up.json()["id"]
+
+    # Tenant-scoped chunk inspection + download; cross-tenant denied with 404
+    chunks = client.get(f"/api/ask/documents/{doc_id}/chunks", headers=h1)
+    assert chunks.status_code == 200, chunks.text
+    assert chunks.json()["document"]["original_filename"] == "supply_contract.docx"
+    assert len(chunks.json()["chunks"]) >= 1
+    assert "Horizon Spice Ltd" in chunks.json()["chunks"][0]["content"]
+
+    cross = client.get(f"/api/ask/documents/{doc_id}/chunks", headers=h2)
+    assert cross.status_code == 404
+
+    dl = client.get(f"/api/ask/documents/{doc_id}/download", headers=h1)
+    assert dl.status_code == 200
+    assert dl.content.startswith(b"PK\x03\x04")
+
+    # Conversation message with contract-clause-extraction + reasoning_effort
+    conv = client.post("/api/ask/conversations", headers=h1, json={"title": "Contract Review"}).json()
+    msg_res = client.post(
+        f"/api/ask/conversations/{conv['id']}/messages",
+        headers=h1,
+        json={
+            "content": "Extract contract dates and obligations",
+            "mode": "auto",
+            "depth": "standard",
+            "agent_template": "contract-clause-extraction",
+            "reasoning_effort": "high",
+            "attachments": [{"document_id": doc_id, "name": "supply_contract.docx", "kind": "document"}],
+        },
+    )
+    assert msg_res.status_code == 201, msg_res.text
+    contract_job_id = msg_res.json()["job"]["id"]
+    followup = client.post(
+        f"/api/ask/conversations/{conv['id']}/messages", headers=h1,
+        json={"content": "What is the delivery term?", "mode": "auto"},
+    )
+    assert followup.status_code == 201, followup.text
+    assert any(item.get("document_id") == doc_id for item in followup.json()["message"]["attachments_json"])
+
+    with db_session_with_rls(user_id=auth1["sub"], org_id=auth1["org_id"], role=auth1["role"]) as db:
+        job = db.get(ResearchJob, uuid.UUID(contract_job_id))
+        execute_ask_job(
+            db,
+            job=job,
+            org_id=uuid.UUID(auth1["org_id"]),
+            user_id=uuid.UUID(auth1["sub"]),
+            role=auth1["role"],
+        )
+
+    res_out = client.get(f"/api/ask/jobs/{contract_job_id}/results", headers=h1)
+    assert res_out.status_code == 200
+    body = res_out.json()
+    assert body["agent_template"] == "contract-clause-extraction"
+    assert body["reasoning_effort"] == "high"
+    assert body["contract_tracker"] is not None
+    assert body["contract_tracker"]["metadata"]["contract_value"] == "USD 120,000"
+    assert "Horizon Spice Ltd" in body["contract_tracker"]["metadata"]["counterparty"]
+    assert len(body["document_citations"]) >= 2
+
+    contracts = client.get("/api/ask/contracts", headers=h1)
+    assert contracts.status_code == 200
+    assert any(c["job_id"] == contract_job_id for c in contracts.json())
+    assert client.get("/api/ask/contracts", headers=h2).json() == []
+
+    confirm_asana = client.post(f"/api/ask/contracts/{contract_job_id}/confirm-asana", headers=h1)
+    assert confirm_asana.status_code == 200
+    assert confirm_asana.json()["contract_tracker"]["asana_draft"]["status"] in {"confirmed_local", "sent"}
+
+    # Support agent escalation round-trip
+    sup_msg = client.post(
+        f"/api/ask/conversations/{conv['id']}/messages",
+        headers=h1,
+        json={
+            "content": "Can I reset my private API token without admin approval?",
+            "mode": "auto",
+            "depth": "quick",
+            "agent_template": "support-agent",
+            "reasoning_effort": "low",
+        },
+    )
+    assert sup_msg.status_code == 201
+    sup_job_id = sup_msg.json()["job"]["id"]
+    with db_session_with_rls(user_id=auth1["sub"], org_id=auth1["org_id"], role=auth1["role"]) as db:
+        sjob = db.get(ResearchJob, uuid.UUID(sup_job_id))
+        execute_ask_job(
+            db,
+            job=sjob,
+            org_id=uuid.UUID(auth1["org_id"]),
+            user_id=uuid.UUID(auth1["sub"]),
+            role=auth1["role"],
+        )
+
+    escalations = client.get("/api/ask/support-escalations", headers=h1)
+    assert escalations.status_code == 200
+    assert any(e["job_id"] == sup_job_id and e["support_escalation"]["escalated"] for e in escalations.json())
+
+    confirm_slack = client.post(f"/api/ask/support-escalations/{sup_job_id}/confirm-slack", headers=h1)
+    assert confirm_slack.status_code == 200
+    assert confirm_slack.json()["support_escalation"]["review_status"] == "handed_off"
+
+    patch_esc = client.patch(
+        f"/api/ask/support-escalations/{sup_job_id}",
+        headers=h1,
+        json={"review_status": "resolved"},
+    )
+    assert patch_esc.status_code == 200
+    assert patch_esc.json()["support_escalation"]["review_status"] == "resolved"
