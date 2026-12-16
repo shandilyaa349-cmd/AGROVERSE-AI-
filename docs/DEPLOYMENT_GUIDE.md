@@ -21,3 +21,7 @@
 ## Isolated Cloudflare staging
 
 Follow the [Cloudflare and Neon staging runbook](STAGING_DEPLOYMENT_RUNBOOK.md) for the current templates, required secrets, database roles, dry runs, approval, rollback and acceptance checks. Staging is NO-GO until the external gates are verified and deployment is explicitly authorized.
+
+### Isolated tenant check fixtures
+
+Before running the read-only staging schema contract, provide distinct runtime and admin connections to the authorized isolated database. Seed one private synthetic ASK document per tenant and set `AGROVERSE_ISOLATED_ASK_DOCUMENT_A` and `AGROVERSE_ISOLATED_ASK_DOCUMENT_B` to their UUIDs. Missing configuration skips verification and remains a release blocker.

@@ -55,8 +55,8 @@ function Trend({ rows }: { rows: MarketRow[] }) {
     const max = Math.max(...points.map((p) => p.value_usd || 0), 1);
     const first = points[0];
     return <figure key={key} className="market-chart">
-      <figcaption><strong>{country(first.reporter)} → {country(first.partner)} · {first.flow}</strong>
-        <span>{first.source} · HS {first.hs_code} · USD</span></figcaption>
+      <figcaption><strong>{country(first.reporter)} â†’ {country(first.partner)} Â· {first.flow}</strong>
+        <span>{first.source} Â· HS {first.hs_code} Â· USD</span></figcaption>
       <ul>{points.map((p) => <li key={p.year}>
         <span>{p.year}</span><span className="market-bar-track" aria-hidden="true">
           <span className="market-bar" style={{ width: (100 * (p.value_usd || 0) / max) + "%" }} />
@@ -91,6 +91,15 @@ export default function TradeIntelligencePage() {
   const [researchError, setResearchError] = useState<unknown>(null);
   const [reviewed, setReviewed] = useState<Record<string, boolean>>({});
   const orgId = org?.id;
+
+  useEffect(() => {
+    const openOutreach = () => {
+      if (window.location.hash === "#outreach-drafts") setAdvanced(true);
+    };
+    openOutreach();
+    window.addEventListener("hashchange", openOutreach);
+    return () => window.removeEventListener("hashchange", openOutreach);
+  }, []);
 
   const refreshEntries = useCallback(async () => {
     setEntries(await apiFetch<MarketEntry[]>("/market-workspace/entries"));
@@ -169,7 +178,7 @@ export default function TradeIntelligencePage() {
   const selectedView = selected?.kind === "report" ? selected.data : null;
   const displayed = selectedView || view;
   const displayedScope = displayed?.filters || scope;
-  const lane = country(displayedScope.origin) + " → " + country(displayedScope.destination);
+  const lane = country(displayedScope.origin) + " â†’ " + country(displayedScope.destination);
   const commodityLabel = commodities[displayedScope.commodity] || displayedScope.commodity || "Agriculture";
   const rfqHref = "/rfqs?" + new URLSearchParams({
     compose: "1", title: commodityLabel + " sourcing requirement",
@@ -196,7 +205,7 @@ export default function TradeIntelligencePage() {
       const current = displayedScope;
       const saved = await apiFetch<{ id: string }>("/market-workspace/entries", {
         method: "POST", body: JSON.stringify({
-          kind, title: (kind === "lane" ? "Trade lane · " : "Market report · ") + commodityLabel + " · " + lane,
+          kind, title: (kind === "lane" ? "Trade lane Â· " : "Market report Â· ") + commodityLabel + " Â· " + lane,
           scope: current, job_id: kind === "report" && matchingResearch &&
             ["completed", "partial"].includes(matchingResearch.status) ? matchingResearch.id : null,
         }),
@@ -225,7 +234,7 @@ export default function TradeIntelligencePage() {
     await action(async () => {
       const current = isFollowup && researchScope ? researchScope : scope;
       const conv = isFollowup && conversation ? conversation : (await askApi.createConversation({
-        title: "Market research · " + (commodities[current.commodity] || current.commodity || "Agriculture"),
+        title: "Market research Â· " + (commodities[current.commodity] || current.commodity || "Agriculture"),
         default_mode: "research",
       })).id;
       const prompt = text.trim() + " Scope: " + (commodities[current.commodity] || current.commodity || "agriculture")
@@ -305,24 +314,24 @@ export default function TradeIntelligencePage() {
       {error ? <ErrorBanner error={error} onRetry={() => setReload((n) => n + 1)} /> : null}
       {notice && <p className="market-notice" role="status">{notice}</p>}
       {selected && <div className="market-notice">
-        Viewing saved {selected.kind} · {selected.title}{" "}
+        Viewing saved {selected.kind} Â· {selected.title}{" "}
         <button className="market-link" type="button" onClick={() => setSelected(null)}>Return to current market</button>
       </div>}
       <div className="market-grid">
         <section className="market-panel market-wide">
           <div className="market-section-title"><BarChart3 size={19} aria-hidden="true" /><h2>{t("Trade statistics")}</h2></div>
-          <p className="market-muted">{commodityLabel} · {lane} · Published observations</p>
+          <p className="market-muted">{commodityLabel} Â· {lane} Â· Published observations</p>
           {loading && !selectedView ? <LoadingSkeleton rows={2} label="Loading market statistics" /> : displayed ? <>
             <Trend rows={displayed.rows} />
             {displayed.rows.length ? <div className="market-table-wrap"><table>
               <caption>Reported values and quantities by source. Import and export reports may differ.</caption>
               <thead><tr><th>Reporting period</th><th>Flow</th><th>Value (USD)</th><th>Quantity</th><th>Source</th></tr></thead>
               <tbody>{displayed.rows.map((row, i) => <tr key={row.id + "-" + i}>
-                <td>{row.year}{row.month ? "-" + String(row.month).padStart(2, "0") : " · annual"}</td>
-                <td>{country(row.reporter)} → {country(row.partner)}<br /><small>{row.flow} · HS {row.hs_code}</small></td>
+                <td>{row.year}{row.month ? "-" + String(row.month).padStart(2, "0") : " Â· annual"}</td>
+                <td>{country(row.reporter)} â†’ {country(row.partner)}<br /><small>{row.flow} Â· HS {row.hs_code}</small></td>
                 <td>{money(row.value_usd)}</td><td>{row.quantity == null ? "Not available" : row.quantity.toLocaleString() + " " + (row.unit || "(unit unknown)")}</td>
                 <td><SourceLink url={row.source_url}>{row.source}</SourceLink>
-                  <small>Retrieved {date(row.retrieved_at)} · {row.dataset_id}</small>
+                  <small>Retrieved {date(row.retrieved_at)} Â· {row.dataset_id}</small>
                   {row.published_at && <small>Published {date(row.published_at)}</small>}
                   {row.is_demo && <strong className="market-demo">Demo data</strong>}</td>
               </tr>)}</tbody>
@@ -341,9 +350,9 @@ export default function TradeIntelligencePage() {
           <div className="market-section-title"><ShieldCheck size={19} aria-hidden="true" /><h2>{t("Official requirements")}</h2></div>
           <p className="market-muted">Jurisdiction-specific references for manual review.</p>
           {displayed?.compliance.length ? <ul className="market-reference-list">{displayed.compliance.map((ref) =>
-            <li key={ref.title}><strong>{ref.title}</strong><span className="market-tag">{ref.jurisdiction} · Manual review</span>
+            <li key={ref.title}><strong>{ref.title}</strong><span className="market-tag">{ref.jurisdiction} Â· Manual review</span>
               <p>{ref.note}</p><SourceLink url={ref.url}>Official source</SourceLink>
-              <small>Reference checked {date(ref.checked_at)}{ref.published_at ? " · Published " + date(ref.published_at) : ""}</small>
+              <small>Reference checked {date(ref.checked_at)}{ref.published_at ? " Â· Published " + date(ref.published_at) : ""}</small>
               {ref.documents?.length ? <fieldset className="market-checklist">
                 <legend>Documents to review</legend>
                 {ref.documents.map((document) => {
@@ -359,7 +368,7 @@ export default function TradeIntelligencePage() {
 
         <section className="market-panel">
           <div className="market-section-title"><Globe2 size={19} aria-hidden="true" /><h2>Trade lane</h2></div>
-          <h3>{lane}</h3><p className="market-muted">{commodityLabel} · HS {displayedScope.hs || "not specified"}</p>
+          <h3>{lane}</h3><p className="market-muted">{commodityLabel} Â· HS {displayedScope.hs || "not specified"}</p>
           <dl className="market-lane-details">
             <div><dt>Origin jurisdiction</dt><dd>{country(displayedScope.origin)}</dd></div>
             <div><dt>Destination jurisdiction</dt><dd>{country(displayedScope.destination)}</dd></div>
@@ -401,7 +410,7 @@ export default function TradeIntelligencePage() {
               <h3>Evidence</h3>
               {citations.length ? <ul className="market-reference-list">{citations.map((c, i) => <li key={i}>
                 <SourceLink url={c.url}>{c.title || c.url || "Source"}</SourceLink>
-                <small>{c.source_type === "search_result" ? "Search result only" : c.source_type === "fetched" ? "Fetched page" : "Recorded citation"} · Retrieved {date(c.retrieved_at)}</small>
+                <small>{c.source_type === "search_result" ? "Search result only" : c.source_type === "fetched" ? "Fetched page" : "Recorded citation"} Â· Retrieved {date(c.retrieved_at)}</small>
               </li>)}</ul> : <p className="market-muted">No linked citations were returned. Treat the interpretation as unverified.</p>}
               <h3>Limitations</h3>
               {visibleResults.limitations?.length ? <ul className="market-list">{visibleResults.limitations.map((l, i) => <li key={i}>{l}</li>)}</ul>
@@ -419,11 +428,11 @@ export default function TradeIntelligencePage() {
           </>}
           {selectedView?.research && <div className="market-research">
             <h3>Saved research interpretation</h3>
-            <p className="market-muted">{selectedView.research.goal} · {selectedView.research.provider || "Provider unavailable"}</p>
+            <p className="market-muted">{selectedView.research.goal} Â· {selectedView.research.provider || "Provider unavailable"}</p>
             <p className="whitespace-pre-wrap">{selectedView.research.answer || "No narrative was returned."}</p>
             <h3>Saved evidence</h3>
             <ul className="market-reference-list">{selectedView.research.citations.map((c, i) => <li key={i}>
-              <SourceLink url={c.url}>{c.title}</SourceLink><small>{c.source_type} · Retrieved {date(c.retrieved_at)}</small>
+              <SourceLink url={c.url}>{c.title}</SourceLink><small>{c.source_type} Â· Retrieved {date(c.retrieved_at)}</small>
             </li>)}</ul>
             <h3>Limitations</h3>
             {selectedView.research.limitations.length ? <ul className="market-list">{selectedView.research.limitations.map((l, i) => <li key={i}>{l}</li>)}</ul>
@@ -434,7 +443,7 @@ export default function TradeIntelligencePage() {
         <section className="market-panel market-wide">
           <div className="market-section-title"><FileText size={19} aria-hidden="true" /><h2>Organization library</h2></div>
           {entries.length ? <ul className="market-reference-list">{entries.map((entry) => <li key={entry.id}>
-            <strong>{entry.title}</strong><small>{entry.kind} · {date(entry.created_at)}</small>
+            <strong>{entry.title}</strong><small>{entry.kind} Â· {date(entry.created_at)}</small>
             <div className="market-actions">
               <button type="button" className="btn-secondary" onClick={() => {
                 setSelected(entry.kind === "report" ? entry : null);
@@ -455,7 +464,7 @@ export default function TradeIntelligencePage() {
           </li>)}</ul> : <p className="market-muted">Saved lanes and reports will appear here for your organization.</p>}
         </section>
       </div>
-      <details className="market-panel" onToggle={(e) => setAdvanced(e.currentTarget.open)}>
+      <details className="market-panel" open={advanced} onToggle={(e) => setAdvanced(e.currentTarget.open)}>
         <summary>Existing trade tools and matching</summary>
         {advanced && <TradeIntelTools />}
       </details>

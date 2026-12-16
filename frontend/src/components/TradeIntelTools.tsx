@@ -54,10 +54,10 @@ export default function TradeIntelligencePage() {
 
   const [recCompany, setRecCompany] = useState("");
   const [recContact, setRecContact] = useState("");
-  const [consentBasis, setConsentBasis] = useState("Marketplace opt-in inquiry");
-  const [optInVerified, setOptInVerified] = useState(true);
-  const [draftProduct, setDraftProduct] = useState("1121 Basmati Rice");
-  const [draftHs, setDraftHs] = useState("100630");
+  const [consentBasis, setConsentBasis] = useState("");
+  const [optInVerified, setOptInVerified] = useState(false);
+  const [draftProduct, setDraftProduct] = useState("");
+  const [draftHs, setDraftHs] = useState("");
 
   const [observationError, setObservationError] = useState<unknown>(null);
   const [observationsLoading, setObservationsLoading] = useState(true);
@@ -179,6 +179,7 @@ export default function TradeIntelligencePage() {
 
   const handleCreateDraft = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!optInVerified || ![recCompany, recContact, draftProduct, draftHs, consentBasis].every(value => value.trim())) return;
     setError(null);
     setNotice(null);
     try {
@@ -197,6 +198,10 @@ export default function TradeIntelligencePage() {
       });
       setRecCompany("");
       setRecContact("");
+      setConsentBasis("");
+      setOptInVerified(false);
+      setDraftProduct("");
+      setDraftHs("");
       setNotice("Outreach draft generated. Explicit manual approval is required before sending.");
       void loadAuthenticatedIntel();
     } catch (err) {
@@ -263,7 +268,7 @@ export default function TradeIntelligencePage() {
       .slice(0, 25)
       .map(
         (o) =>
-          `- **${o.commodity_name || o.category || "Commodity"}** (HS ${o.hs_code}) · ${o.reporter_country} → ${o.partner_country} (${o.period_year}): ${o.value_usd != null ? `$${o.value_usd.toLocaleString()}` : "—"} [${o.provenance?.source_name || "Authorized Source"}]`
+          `- **${o.commodity_name || o.category || "Commodity"}** (HS ${o.hs_code}) Â· ${o.reporter_country} â†’ ${o.partner_country} (${o.period_year}): ${o.value_usd != null ? `$${o.value_usd.toLocaleString()}` : "â€”"} [${o.provenance?.source_name || "Authorized Source"}]`
       )
       .join("\n");
     const jobRows = jobs
@@ -272,12 +277,12 @@ export default function TradeIntelligencePage() {
       .join("\n");
     const matchRows = matches
       .slice(0, 15)
-      .map((m) => `- **${m.company_name || "Candidate"}** — ${m.product_name || m.product_title || "Commodity"} (HS ${m.hs_code || "N/A"}, ${m.verification_tier || "unverified"})`)
+      .map((m) => `- **${m.company_name || "Candidate"}** â€” ${m.product_name || m.product_title || "Commodity"} (HS ${m.hs_code || "N/A"}, ${m.verification_tier || "unverified"})`)
       .join("\n");
     const md = [
       `# AGROVERSE AI Trade Intelligence Report`,
       ``,
-      `Filter HS: ${obsHs || "All"} · Sample Fixtures: ${includeDemo ? "Included" : "Excluded"}`,
+      `Filter HS: ${obsHs || "All"} Â· Sample Fixtures: ${includeDemo ? "Included" : "Excluded"}`,
       ``,
       `## Trade Flow Observations (${observations.length})`,
       obsRows || "- No matching observations.",
@@ -416,11 +421,11 @@ export default function TradeIntelligencePage() {
                       <span className="font-mono text-brand">({o.hs_code})</span>
                     </td>
                     <td className="py-2 pr-3">
-                      {o.reporter_country} → {o.partner_country} ({o.trade_flow || "export"})
+                      {o.reporter_country} â†’ {o.partner_country} ({o.trade_flow || "export"})
                     </td>
                     <td className="py-2 pr-3">{o.period_year}</td>
                     <td className="py-2 pr-3 text-warning">
-                      {o.value_usd != null ? `$${o.value_usd.toLocaleString()}` : "—"}
+                      {o.value_usd != null ? `$${o.value_usd.toLocaleString()}` : "â€”"}
                     </td>
                     <td className="py-2 text-muted">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -469,7 +474,7 @@ export default function TradeIntelligencePage() {
                       />
                     </div>
                     <p className="mt-1 text-muted">
-                      Mode: <strong className="text-ink">{src.active_mode}</strong> · License: {src.license_name}
+                      Mode: <strong className="text-ink">{src.active_mode}</strong> Â· License: {src.license_name}
                     </p>
                   </div>
                 ))}
@@ -539,7 +544,7 @@ export default function TradeIntelligencePage() {
                 {jobOrigin.trim().toUpperCase() === "IN" && jobDest.trim().toUpperCase() === "AE" &&
                   jobHs.trim() === "100630" && jobCategory.trim().toLowerCase() === "rice" && (
                     <details className="rounded-lg border border-emerald-600/50 p-3 text-sm">
-                      <summary className="cursor-pointer font-semibold">India to UAE · Basmati rice shipment checks</summary>
+                      <summary className="cursor-pointer font-semibold">India to UAE Â· Basmati rice shipment checks</summary>
                       <p className="mt-2">HS 100630 covers milled rice beyond basmati. Confirm the tariff line and processing method before filing.</p>
                       <ol className="mt-2 list-decimal space-y-2 pl-5">
                         <li>Review <a className="underline" href="https://apeda.gov.in/FAQs_Related_RCAC" target="_blank" rel="noopener noreferrer">APEDA contract registration</a> and obtain the applicable RCAC for the export contract.</li>
@@ -572,7 +577,7 @@ export default function TradeIntelligencePage() {
                         <DemoBadge isDemo={m.is_demo} />
                       </div>
                       <p className="text-muted">
-                        {m.product_name || m.product_title} · HS {m.hs_code} ·{" "}
+                        {m.product_name || m.product_title} Â· HS {m.hs_code} Â·{" "}
                         <VerificationBadge status={m.verification_tier} scope="Supplier" />
                       </p>
                     </div>
@@ -605,12 +610,12 @@ export default function TradeIntelligencePage() {
               </div>
             </section>
 
-            <section className="panel p-5">
+            <section id="outreach-drafts" className="panel scroll-mt-24 p-5">
               <h2 className="text-base font-semibold text-ink">
                 Outreach drafts
               </h2>
               <p className="mt-1 text-xs text-muted">
-                Each draft is saved for one opted-in recipient. Review the complete message before approving or sending.
+                A public email is not proof of opt-in. Enter the actual product and HS code, and confirm consent before creating a draft.
               </p>
               <div className="mt-2 flex items-start gap-2 rounded-lg border border-[#f59e0b]/40 bg-[#f59e0b]/12 p-3 text-[11px] text-warning">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
@@ -669,7 +674,7 @@ export default function TradeIntelligencePage() {
                   />
                   Recipient opt-in verified & opt-out checked
                 </label>
-                <button type="submit" className="btn-primary px-4 py-2 text-xs">
+                <button type="submit" disabled={!optInVerified} className="btn-primary px-4 py-2 text-xs">
                   Generate Outreach Draft
                 </button>
               </form>
@@ -685,7 +690,7 @@ export default function TradeIntelligencePage() {
                       <div key={id} className="rounded-lg border border-line bg-canvas p-3 text-xs">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-semibold text-ink">
-                            {d.recipient_company} — {d.subject}
+                            {d.recipient_company} â€” {d.subject}
                           </span>
                           <StatusPill
                             label={st}

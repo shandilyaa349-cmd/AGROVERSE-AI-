@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { ApiClientError, apiFetch, getStoredTokens } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import Link from "next/link";
 import { safeExternalUrl } from "@/components/CompanyCard";
 import { API_ORIGIN, ASK_API_BASE, askApi } from "@/lib/ask-api";
 import {
@@ -41,7 +42,6 @@ import type {
   BrowserSession,
   ContractTrackerRunSummary,
   DatasetDefinition,
-  DiscoveredCompany,
   MonitorRule,
   MonitorRun,
   SupportEscalationRunSummary,
@@ -358,32 +358,6 @@ export function AskResultsPane({
     anchor.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 5000);
     onNotice("Downloaded ASK research JSON report.");
-  };
-
-  const handleGenerateOutreach = async (company: DiscoveredCompany) => {
-    const emailContact = company.contacts?.find((c) => c.contact_type === "email")?.normalized_value;
-    if (!emailContact) {
-      onNotice(`No published business email found for ${company.legal_name}; cannot draft email without contact evidence.`);
-      return;
-    }
-    try {
-      await apiFetch("/trade-ai/outreach-drafts", {
-        method: "POST",
-        body: JSON.stringify({
-          recipient_company: company.legal_name,
-          recipient_contact: emailContact,
-          channel: "email",
-          consent_basis: "Published official business inquiry contact from ASK evidence",
-          opt_in_verified: true,
-          product_name: (company.categories_json && company.categories_json[0]) || "Agricultural Commodities",
-          hs_code: (company.hs_codes_json && company.hs_codes_json[0]) || "100630",
-          is_bulk: false,
-        }),
-      });
-      onNotice(`Approval-gated outreach draft created for ${company.legal_name}. Review in Trade Intel before sending.`);
-    } catch (err) {
-      onError(err);
-    }
   };
 
   const handleImportToOutreach = async (companyIds?: string[]) => {
@@ -1156,14 +1130,9 @@ export function AskResultsPane({
                         category: comp.categories_json?.[0] || "", hs_code: comp.hs_codes_json?.[0] || "",
                         description: `Please provide availability, specifications, pricing and delivery terms for ${comp.legal_name}. Review quantities and destination before publishing.` })}`}>
                       Prepare RFQ</a>}
-                    <button
-                      type="button"
-                      onClick={() => void handleGenerateOutreach(comp)}
-                      disabled={!currentResearchJob || activeJob?.status === "running" || activeJob?.status === "queued"}
-                      className="btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[11px]"
-                    >
-                      <Mail className="h-3 w-3" /> Draft Outreach
-                    </button>
+                    <Link href="/trade-intelligence#outreach-drafts" className="btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[11px]">
+                      <Mail className="h-3 w-3" /> Review Outreach
+                    </Link>
                   </div>
                 </div>
 

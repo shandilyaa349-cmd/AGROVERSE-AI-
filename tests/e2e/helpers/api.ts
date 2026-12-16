@@ -44,10 +44,11 @@ export async function registerUser(
 
 const sessionCache = new Map<string, AuthSession>();
 
-export const DEMO_PASSWORD = process.env.E2E_DEMO_PASSWORD;
-if (!DEMO_PASSWORD) {
+const configuredDemoPassword = process.env.E2E_DEMO_PASSWORD;
+if (!configuredDemoPassword) {
   throw new Error('E2E_DEMO_PASSWORD must be set to the development seed password before running Playwright.');
 }
+export const DEMO_PASSWORD = configuredDemoPassword;
 
 export async function loginUser(
   request: APIRequestContext,

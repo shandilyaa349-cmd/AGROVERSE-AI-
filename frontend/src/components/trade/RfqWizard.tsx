@@ -20,7 +20,7 @@ type Draft = { id: string; data: Partial<Fields>; updated_at: string };
 const blank: Fields = {
   title: "", category_slug: "", hs_code: "", description: "", quantity: "", unit: "mt",
   origin_country_preference: "", destination_country: "", incoterm: "FOB",
-  delivery_date: "", delivery_timeline: "", target_price_usd: "", is_public_to_suppliers: true,
+  delivery_date: "", delivery_timeline: "", target_price_usd: "", is_public_to_suppliers: false,
 };
 
 export function RfqWizard({ initial, onCancel, onPublished }: {
@@ -35,6 +35,7 @@ export function RfqWizard({ initial, onCancel, onPublished }: {
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState("");
   const [approved, setApproved] = useState(false);
+  const [audience, setAudience] = useState<"" | "private" | "suppliers">("");
   const [token, setToken] = useState("");
   const drafts = useSessionData<Draft[]>("/rfq-drafts");
   function change<K extends keyof Fields>(key: K, value: Fields[K]) {
@@ -71,6 +72,7 @@ export function RfqWizard({ initial, onCancel, onPublished }: {
   }
   async function requestReview() {
     if (busy || !validate(0) || !validate(1)) return;
+    if (!audience) { setError("Choose who can see this RFQ."); return; }
     setBusy(true); setError(null); setNotice("");
     try {
       const id = await persist();
@@ -79,7 +81,7 @@ export function RfqWizard({ initial, onCancel, onPublished }: {
     } catch (e) { setError(e); } finally { setBusy(false); }
   }
   async function publish() {
-    if (busy || !approved || !validate(0) || !validate(1) || (TURNSTILE_ENABLED && !token)) return;
+    if (busy || !approved || !audience || !validate(0) || !validate(1) || (TURNSTILE_ENABLED && !token)) return;
     setBusy(true); setError(null); setNotice("");
     try {
       const id = await persist();
@@ -92,6 +94,7 @@ export function RfqWizard({ initial, onCancel, onPublished }: {
   function load(draft: Draft) {
     setFields({ ...blank, ...Object.fromEntries(Object.entries(draft.data).map(([k, v]) =>
       [k, k === "is_public_to_suppliers" ? Boolean(v) : String(v ?? "")])) });
+    setAudience(typeof draft.data.is_public_to_suppliers === "boolean" ? (draft.data.is_public_to_suppliers ? "suppliers" : "private") : "");
     setDraftId(draft.id); setStep(0); setApproved(false); setNotice("Draft loaded."); setError(null);
   }
   async function remove(id: string) {
@@ -99,7 +102,7 @@ export function RfqWizard({ initial, onCancel, onPublished }: {
     setBusy(true); setError(null);
     try {
       await apiFetch("/rfq-drafts/" + id, { method: "DELETE" });
-      if (draftId === id) { setDraftId(null); setFields(blank); setStep(0); }
+      if (draftId === id) { setDraftId(null); setFields(blank); setAudience(""); setStep(0); }
       drafts.retry(); setNotice("Draft deleted.");
     } catch (e) { setError(e); } finally { setBusy(false); }
   }
@@ -166,7 +169,16 @@ export function RfqWizard({ initial, onCancel, onPublished }: {
           <dt>Delivery</dt><dd>{fields.destination_country} · {fields.delivery_date} · {fields.incoterm} · {fields.delivery_timeline || "No port notes"}</dd>
           <dt>Origin</dt><dd>{fields.origin_country_preference || "Any"}</dd>
           <dt>Target price</dt><dd>{fields.target_price_usd ? "USD " + fields.target_price_usd + "/" + fields.unit : "Not specified"}</dd></dl>
-        <label className="flex gap-2"><input type="checkbox" checked={fields.is_public_to_suppliers} onChange={e => change("is_public_to_suppliers", e.target.checked)} /> Visible to suppliers</label>
+        <label className="block">Who can see this request?
+          <select className="input-dark" required value={audience} onChange={e => {
+            const value = e.target.value as "" | "private" | "suppliers";
+            setAudience(value); change("is_public_to_suppliers", value === "suppliers");
+          }}>
+            <option value="">Choose visibility</option>
+            <option value="private">Private to my organization</option>
+            <option value="suppliers">Share with signed-in suppliers</option>
+          </select>
+        </label>
         {!fields.is_public_to_suppliers && <p className="text-sm text-muted">Private RFQs stay within your organization. Supplier invitations are currently unavailable.</p>}
         <label className="flex gap-2"><input type="checkbox" required checked={approved} onChange={e => setApproved(e.target.checked)} /> I have reviewed these terms and approve publishing.</label>
         <TurnstileField value={token} onChange={setToken} action="rfq" />
@@ -175,7 +187,7 @@ export function RfqWizard({ initial, onCancel, onPublished }: {
         {step === 2 && <button type="button" className="btn-secondary" disabled={busy} onClick={() => void requestReview()}>Request workspace review</button>}
         <button type="button" className="btn-secondary" disabled={busy} onClick={() => void save()}>{t("Save draft")}</button>
         {step > 0 && <button type="button" className="btn-secondary" onClick={() => setStep(step - 1)}>{t("Back")}</button>}
-        <button type="submit" className="btn-primary" disabled={busy || (step === 2 && (!approved || (TURNSTILE_ENABLED && !token)))}>
+        <button type="submit" className="btn-primary" disabled={busy || (step === 2 && (!approved || !audience || (TURNSTILE_ENABLED && !token)))}>
           {step < 2 ? t("Continue") : busy ? "Publishing…" : t("Publish RFQ")}</button>
         <button type="button" className="btn-secondary" onClick={onCancel}>{t("Close")}</button>
       </div>
