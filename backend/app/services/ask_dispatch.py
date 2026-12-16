@@ -120,7 +120,7 @@ def claim_next_job(job_id: uuid.UUID | None = None) -> tuple[uuid.UUID, uuid.UUI
 
 def run_next_job(job_id: uuid.UUID | None = None) -> bool:
     """Run at most one claimed job; cron repeats and recovers interrupted claims."""
-    claim = claim_next_job(job_id)
+    claim = claim_next_job() if job_id is None else claim_next_job(job_id)
     if claim is None:
         return False
     job_id, org_id, user_id, role, token = claim
