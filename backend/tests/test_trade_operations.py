@@ -236,7 +236,7 @@ def test_trade_operations_acceptance():
             },
         )
         assert question.status_code == 201, question.text
-        assert run_next_job()
+        assert run_next_job(UUID(question.json()["job"]["id"]))
         messages = client.get(f"/api/ask/conversations/{cid}/messages", headers=buyer).json()
         answer = next(m for m in messages if m["role"] == "assistant")
         assert "Recorded shipment operations" in answer["content"]

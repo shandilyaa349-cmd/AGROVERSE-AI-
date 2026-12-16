@@ -23,11 +23,11 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def claim_next_job() -> tuple[uuid.UUID, uuid.UUID, uuid.UUID, str, uuid.UUID] | None:
+def claim_next_job(job_id: uuid.UUID | None = None) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID, str, uuid.UUID] | None:
     """Atomically claim one due job; an expired claim is eligible for recovery."""
     with get_admin_session() as db:
         now = _now()
-        jobs = (
+        query = (
             db.query(ResearchJob)
             .filter(
                 ResearchJob.job_type.like("ask_%"),
@@ -38,7 +38,11 @@ def claim_next_job() -> tuple[uuid.UUID, uuid.UUID, uuid.UUID, str, uuid.UUID] |
                     (ResearchJob.status == "running") & (ResearchJob.lease_expires_at < now),
                 ),
             )
-            .order_by(ResearchJob.created_at)
+        )
+        if job_id is not None:
+            query = query.filter(ResearchJob.id == job_id)
+        jobs = (
+            query.order_by(ResearchJob.created_at)
             .with_for_update(skip_locked=True)
             .limit(10)
             .all()
@@ -114,9 +118,9 @@ def claim_next_job() -> tuple[uuid.UUID, uuid.UUID, uuid.UUID, str, uuid.UUID] |
     return None
 
 
-def run_next_job() -> bool:
+def run_next_job(job_id: uuid.UUID | None = None) -> bool:
     """Run at most one claimed job; cron repeats and recovers interrupted claims."""
-    claim = claim_next_job()
+    claim = claim_next_job(job_id)
     if claim is None:
         return False
     job_id, org_id, user_id, role, token = claim

@@ -48,21 +48,23 @@ def test_market_workspace_lifecycle(monkeypatch):
         outsider, _, _ = register()
         base = "/api/v1/market-workspace"
         assert client.get(base).status_code == 401
+        fixture_source = "Synthetic test " + uuid.uuid4().hex
         flow = AggregateTradeFlow(
             commodity_name="Synthetic milled rice", hs_code="100630", category="rice",
             reporter_country="IN", partner_country="AE", trade_flow="export", period_year=2023,
             quantity=10, quantity_unit="MT", value_usd=100,
-            provenance=ProvenanceMetadata(source_id=DataSourceId.UN_COMTRADE, source_name="Synthetic test",
+            provenance=ProvenanceMetadata(source_id=DataSourceId.UN_COMTRADE, source_name=fixture_source,
                 source_url="https://example.org/test", dataset_id="test", license_name="Test only",
                 terms_summary="Synthetic fixture", mode=AdapterMode.MANUAL_IMPORT,
                 data_category=DataCategory.AGGREGATE_TRADE_FLOW, is_demo=True),
         )
         with get_admin_session() as db:
             persist_aggregate_flows(db, [flow])
-        assert client.get(base, params=SCOPE, headers=owner).json()["rows"] == []
+        # Public observations from other tests may exist; identify this fixture explicitly.
+        assert all(row["source"] != fixture_source for row in client.get(base, params=SCOPE, headers=owner).json()["rows"])
         data = client.get(base, params={**SCOPE, "include_demo": True}, headers=owner).json()
-        synthetic = next(row for row in data["rows"] if row["source"] == "Synthetic test")
-        assert all(row["is_demo"] for row in data["rows"])
+        synthetic = next(row for row in data["rows"] if row["source"] == fixture_source)
+        assert synthetic["is_demo"]
         assert len(data["compliance"]) >= 4
         assert all(c["url"].startswith("https://") and c["checked_at"] for c in data["compliance"])
         assert client.get(base, params={**SCOPE, "origin": "US", "include_demo": True}, headers=owner).json()["rows"] == []
@@ -71,15 +73,19 @@ def test_market_workspace_lifecycle(monkeypatch):
         assert client.get(base, params={**SCOPE, "hs": "1001"}, headers=owner).status_code == 422
         assert client.get(base, params={**SCOPE, "commodity": "category_grains"}, headers=owner).status_code == 422
 
+        preview_id = str(uuid.uuid4())
+
         def preview(**kwargs):
-            return [{**synthetic, "is_demo": False, "year": kwargs["year"]}]
+            return [{**synthetic, "id": preview_id, "is_demo": False, "year": kwargs["year"]}]
 
         monkeypatch.setattr("app.api.v1.market_workspace.fetch_public_preview", preview)
         p = client.post(base + "/preview", headers=owner, json={"scope": SCOPE, "year": 2024})
         assert p.status_code == 200 and p.json()["count"] == 1, p.text
         assert client.post(base + "/preview", headers=owner, json={"scope": SCOPE, "year": 2024}).json()["status"] == "cached"
-        assert len(client.get(base, params=SCOPE, headers=owner).json()["rows"]) == 1
-        assert client.get(base, params=SCOPE, headers=outsider).json()["rows"] == []
+        owner_rows = client.get(base, params=SCOPE, headers=owner).json()["rows"]
+        assert preview_id in {row["id"] for row in owner_rows}
+        outsider_rows = client.get(base, params=SCOPE, headers=outsider).json()["rows"]
+        assert preview_id not in {row["id"] for row in outsider_rows}
 
         def failed_preview(**kwargs):
             raise httpx.ConnectError("offline")
@@ -130,9 +136,10 @@ def test_market_workspace_lifecycle(monkeypatch):
         pdf = client.get(base + "/entries/" + eid + "/export?format=pdf", headers=owner)
         assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
         csv = client.get(base + "/entries/" + eid + "/export?format=csv", headers=owner)
-        assert csv.status_code == 200 and b"Synthetic test" in csv.content
+        # Demo and non-redistributable preview rows must not be exported.
+        assert csv.status_code == 200 and fixture_source.encode() not in csv.content
         assert b"https://apeda.gov.in/Requirement_Export_Rice" in csv.content
-        assert b"2024" in csv.content and b"Limitation" in csv.content
+        assert b"year" in csv.content and b"Limitation" in csv.content
         lane = client.post(base + "/entries", headers=owner, json={**payload, "kind": "lane", "job_id": None})
         assert lane.status_code == 201
         assert client.get(base + "/entries/" + lane.json()["id"] + "/export", headers=owner).status_code == 409
