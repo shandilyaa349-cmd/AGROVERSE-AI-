@@ -1,7 +1,9 @@
 from functools import lru_cache
+from ipaddress import ip_address
 from typing import List
 from urllib.parse import urlparse
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.resend_webhook import is_resend_signing_secret_valid
@@ -16,6 +18,11 @@ class Settings(BaseSettings):
 
     APP_NAME: str = "AGROVERSE AI"
     APP_ENV: str = "development"
+    BILLING_SIMULATION_ENABLED: bool = True
+    BILLING_SIMULATION_WEBHOOK_SECRET: str = ""
+    BILLING_MONTHLY_DIRECT_COST_USD: float | None = Field(default=None, ge=0)
+    # Explicit opt-in for isolated staging without paid AI or outbound email.
+    STAGING_OFFLINE_PROVIDERS: bool = False
     DEBUG: bool = False
     API_V1_PREFIX: str = "/api/v1"
     # Local verification defaults. Docker overrides these through compose env vars.
@@ -29,6 +36,12 @@ class Settings(BaseSettings):
     DATABASE_ADMIN_URL: str = (
         "postgresql+pg8000://agro_admin:agroverse_admin_pass@127.0.0.1:5439/agroverse_db"
     )
+    DB_POOL_SIZE: int = Field(default=10, ge=1, le=100)
+    DB_MAX_OVERFLOW: int = Field(default=20, ge=0, le=100)
+    DB_ADMIN_POOL_SIZE: int = Field(default=2, ge=1, le=20)
+    DB_ADMIN_MAX_OVERFLOW: int = Field(default=2, ge=0, le=20)
+    DB_POOL_TIMEOUT_SECONDS: int = Field(default=10, ge=1, le=120)
+    DB_POOL_RECYCLE_SECONDS: int = Field(default=1800, ge=60, le=86400)
 
     JWT_SECRET_KEY: str = "change-me-local-dev-only-jwt-secret-key-minimum-32-bytes"
     JWT_ALGORITHM: str = "HS256"
@@ -49,6 +62,7 @@ class Settings(BaseSettings):
     MAX_UPLOAD_BYTES: int = 10 * 1024 * 1024  # 10 MB
 
     EMAIL_BACKEND: str = "local_inbox"
+    OUTREACH_DELIVERY_ENABLED: bool = False
     LOCAL_EMAIL_INBOX_PATH: str = "./storage_data/email_inbox"
     RESEND_API_KEY: str = ""
     EMAIL_FROM: str = "no-reply@agroverse.example"
@@ -69,10 +83,23 @@ class Settings(BaseSettings):
     ASK_EMBEDDING_MODEL: str = "nomic-embed-text"
     ASK_EMBEDDING_BASE_URL: str = "http://127.0.0.1:11434"
     ASK_EMBEDDING_API_KEY: str = ""
+    ASK_ALLOW_PAID_PROVIDERS: bool = False
+    # Disable public web search and retrieval for isolated/offline environments.
+    ASK_PUBLIC_WEB_ENABLED: bool = True
+    ASK_MAX_ESTIMATED_COST_USD: float = Field(default=0.50, ge=0, le=1000)
+    # Operator-supplied upper bound covering both input and output token pricing.
+    ASK_CLOUD_MAX_USD_PER_1K_TOKENS: float = Field(default=0, ge=0, le=1000)
+    ASK_EMBEDDING_TIMEOUT_SECONDS: float = Field(default=20, ge=1, le=120)
     SEARXNG_BASE_URL: str = ""
     OPENAI_COMPAT_BASE_URL: str = ""
     OPENAI_COMPAT_API_KEY: str = ""
     OPENAI_COMPAT_MODEL: str = ""
+    ANTHROPIC_API_KEY: str = ""
+    ANTHROPIC_BASE_URL: str = "https://api.anthropic.com"
+    ANTHROPIC_MODEL: str = "claude-opus-4-6"
+    NVIDIA_NIM_API_KEY: str = ""
+    NVIDIA_NIM_BASE_URL: str = "https://integrate.api.nvidia.com/v1"
+    NVIDIA_NIM_MODEL: str = "meta/llama-3.3-70b-instruct"
     # Development/test may use the deterministic taxonomy helper. Secure
     # environments must opt in explicitly; provider outages must be visible.
     AI_ALLOW_DETERMINISTIC_FALLBACK: bool = True
@@ -124,6 +151,9 @@ class Settings(BaseSettings):
     DGFT_REGISTRY_API_BASE_URL: str = ""
     DGFT_REGISTRY_API_KEY: str = ""
     DGFT_REGISTRY_API_PATH: str = ""
+    GSTIN_REGISTRY_API_BASE_URL: str = ""
+    GSTIN_REGISTRY_API_KEY: str = ""
+    GSTIN_REGISTRY_API_PATH: str = ""
     # Optional generic authority/partner adapter for registry types that do
     # not have a dedicated country-specific integration yet.
     REGISTRY_API_BASE_URL: str = ""
@@ -138,6 +168,23 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
 
 
+def _secure_origin(value: str) -> bool:
+    try:
+        parsed = urlparse(value)
+        host = (parsed.hostname or "").lower()
+        _ = parsed.port  # Reject malformed ports.
+        if (parsed.scheme != "https" or not host or parsed.username or parsed.password
+                or parsed.path or parsed.query or parsed.fragment
+                or host == "localhost" or host.endswith((".localhost", ".invalid"))):
+            return False
+        try:
+            return ip_address(host).is_global
+        except ValueError:
+            return "." in host
+    except ValueError:
+        return False
+
+
 def validate_production_configuration(settings: Settings) -> None:
     """Refuse startup when a secure deployment still contains local-only defaults.
 
@@ -150,6 +197,18 @@ def validate_production_configuration(settings: Settings) -> None:
         return
 
     errors: list[str] = []
+    offline_staging = environment == "staging" and settings.STAGING_OFFLINE_PROVIDERS
+    if settings.STAGING_OFFLINE_PROVIDERS and environment != "staging":
+        errors.append("STAGING_OFFLINE_PROVIDERS is restricted to staging")
+    if offline_staging and (
+        settings.EMAIL_BACKEND.strip().lower() != "disabled"
+        or settings.AI_PROVIDER.strip().lower() != "deterministic"
+        or settings.ASK_ALLOW_PAID_PROVIDERS
+        or settings.OUTREACH_DELIVERY_ENABLED
+        or settings.ASK_OPTIONAL_INTEGRATIONS_ENABLED
+        or settings.TINYFISH_ENABLED
+    ):
+        errors.append("Offline staging requires disabled email, deterministic AI, and disabled paid integrations and outreach")
     if settings.DEMO_SEED_PASSWORD.strip():
         errors.append("DEMO_SEED_PASSWORD must be empty in secure environments")
     if settings.DEBUG:
@@ -159,17 +218,23 @@ def validate_production_configuration(settings: Settings) -> None:
     vault_key = settings.VAULT_MASTER_KEY.strip()
     if not vault_key:
         errors.append("VAULT_MASTER_KEY must be configured as a dedicated secure-environment secret")
+    elif environment == "staging" and len(vault_key) < 32:
+        errors.append("VAULT_MASTER_KEY must contain at least 32 characters")
     elif vault_key == settings.JWT_SECRET_KEY:
         errors.append("VAULT_MASTER_KEY must be different from JWT_SECRET_KEY")
 
     frontend = urlparse(settings.FRONTEND_URL)
-    if frontend.scheme != "https" or not frontend.netloc:
+    if (frontend.scheme != "https" or not frontend.netloc
+            or (environment == "staging" and not _secure_origin(settings.FRONTEND_URL))):
         errors.append("FRONTEND_URL must be an HTTPS public origin in secure environments")
     origins = settings.cors_origin_list
     if not origins or "*" in origins:
         errors.append("CORS_ORIGINS must list explicit HTTPS frontend origins")
-    elif any(urlparse(origin).scheme != "https" or not urlparse(origin).netloc for origin in origins):
+    elif any(urlparse(origin).scheme != "https" or not urlparse(origin).netloc
+             or (environment == "staging" and not _secure_origin(origin)) for origin in origins):
         errors.append("CORS_ORIGINS may not contain localhost, HTTP, or malformed origins in production")
+    elif environment == "staging" and settings.FRONTEND_URL not in origins:
+        errors.append("CORS_ORIGINS must include FRONTEND_URL")
 
     for name, database_url in (
         ("DATABASE_URL", settings.DATABASE_URL),
@@ -194,17 +259,17 @@ def validate_production_configuration(settings: Settings) -> None:
         except ImportError:
             errors.append("boto3 is required when S3-compatible storage is enabled")
 
-    if settings.EMAIL_BACKEND.strip().lower() == "local_inbox":
+    if not offline_staging and settings.EMAIL_BACKEND.strip().lower() == "local_inbox":
         errors.append("EMAIL_BACKEND=local_inbox is development-only")
     email_from = settings.EMAIL_FROM.strip().lower()
     email_domain = email_from.rsplit("@", 1)[-1] if "@" in email_from else ""
-    if not settings.RESEND_API_KEY.strip() or not settings.EMAIL_DOMAIN_VERIFIED:
+    if not offline_staging and (not settings.RESEND_API_KEY.strip() or not settings.EMAIL_DOMAIN_VERIFIED):
         errors.append("Transactional email provider and verified sender domain are required")
-    if not email_domain or email_domain.endswith(".example") or "." not in email_domain:
+    if not offline_staging and (not email_domain or email_domain.endswith(".example") or "." not in email_domain):
         errors.append("EMAIL_FROM must use a real production sending domain")
-    if not is_resend_signing_secret_valid(settings.EMAIL_WEBHOOK_SECRET.strip()):
+    if not offline_staging and not is_resend_signing_secret_valid(settings.EMAIL_WEBHOOK_SECRET.strip()):
         errors.append("EMAIL_WEBHOOK_SECRET must be a valid Resend signing secret (whsec_...)")
-    if not settings.EMAIL_UNSUBSCRIBE_URL.strip():
+    if not offline_staging and not settings.EMAIL_UNSUBSCRIBE_URL.strip():
         errors.append("Email unsubscribe configuration is required")
 
     if not settings.TURNSTILE_SITE_KEY.strip() or not settings.TURNSTILE_SECRET_KEY.strip():
@@ -215,7 +280,7 @@ def validate_production_configuration(settings: Settings) -> None:
     if settings.AI_ALLOW_DETERMINISTIC_FALLBACK:
         errors.append("AI_ALLOW_DETERMINISTIC_FALLBACK must be false in secure environments")
     provider = settings.AI_PROVIDER.strip().lower()
-    if provider in {"fallback", "deterministic"}:
+    if not offline_staging and provider in {"fallback", "deterministic"}:
         errors.append("AI_PROVIDER must select a live provider in secure environments")
     if provider in {"auto", "openai_compatible"} and (
         not settings.OPENAI_COMPAT_BASE_URL.strip()

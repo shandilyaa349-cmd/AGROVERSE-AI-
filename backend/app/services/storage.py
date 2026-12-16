@@ -22,12 +22,7 @@ except ImportError:  # pragma: no cover - production dependencies install boto3
     BotoConfig = None
     ClientError = None
 
-try:
-    from app.security.sanitization import AllowedUploadPolicy, UploadValidationError, validate_upload
-except ImportError:  # pragma: no cover
-    AllowedUploadPolicy = None
-    UploadValidationError = ValueError
-    validate_upload = None
+from app.security.sanitization import AllowedUploadPolicy, UploadValidationError, validate_upload
 
 
 @dataclass(frozen=True)
@@ -47,33 +42,20 @@ def _validate_upload_data(
     data: bytes,
     limit: int,
 ) -> tuple[str, str, int, str]:
-    if validate_upload is not None and AllowedUploadPolicy is not None:
-        policy = AllowedUploadPolicy(
-            max_bytes=limit,
-            allowed_extensions=frozenset({".pdf", ".png", ".jpg", ".jpeg", ".webp", ".csv", ".txt", ".xlsx"}),
+    policy = AllowedUploadPolicy(
+        max_bytes=limit,
+        allowed_extensions=frozenset({".pdf", ".docx", ".png", ".jpg", ".jpeg", ".webp", ".csv", ".txt", ".xlsx"}),
+    )
+    try:
+        validated = validate_upload(filename=filename, content_type=content_type, data=data, policy=policy)
+    except UploadValidationError as exc:
+        http_code = (
+            status.HTTP_413_CONTENT_TOO_LARGE
+            if exc.code in {"file_too_large", "oversize_upload"}
+            else status.HTTP_422_UNPROCESSABLE_CONTENT
         )
-        try:
-            validated = validate_upload(
-                filename=filename,
-                content_type=content_type,
-                data=data,
-                policy=policy,
-            )
-        except UploadValidationError as exc:
-            http_code = (
-                status.HTTP_413_CONTENT_TOO_LARGE
-                if exc.code in {"file_too_large", "oversize_upload"}
-                else status.HTTP_422_UNPROCESSABLE_ENTITY
-            )
-            raise HTTPException(status_code=http_code, detail=str(exc)) from exc
-        return validated.safe_filename, validated.content_type, validated.size_bytes, validated.sha256
-
-    if not data or len(data) > limit:
-        raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="Invalid upload size.")
-    safe_filename = Path(filename).name
-    import hashlib
-
-    return safe_filename, content_type, len(data), hashlib.sha256(data).hexdigest()
+        raise HTTPException(status_code=http_code, detail=str(exc)) from exc
+    return validated.safe_filename, validated.content_type, validated.size_bytes, validated.sha256
 
 
 def _private_storage_key(storage_key: str) -> str:
@@ -186,7 +168,7 @@ class S3PrivateStorage:
         except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=f"S3 storage client could not be initialized: {exc}",
+                detail="Private storage is unavailable.",
             ) from exc
 
     def save_private_upload(
@@ -218,7 +200,7 @@ class S3PrivateStorage:
         except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=f"Private object upload failed: {exc}",
+                detail="Private object upload failed.",
             ) from exc
         return StoredObjectResult(
             storage_key=storage_key,
@@ -254,7 +236,7 @@ class S3PrivateStorage:
         except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=f"Private object deletion failed: {exc}",
+                detail="Private object deletion failed.",
             ) from exc
 
     def create_presigned_download_url(self, *, storage_key: str, expires_seconds: int) -> str:
@@ -271,7 +253,7 @@ class S3PrivateStorage:
         except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=f"Private download URL could not be issued: {exc}",
+                detail="Private download URL could not be issued.",
             ) from exc
 
 

@@ -239,8 +239,11 @@ WORKFLOW_REGISTRY: Mapping[str, WorkflowDefinition] = {
         "inquiry",
         {"open", "closed"},
         "open",
-        {"closed"},
-        (("open", "closed", USER_ACTORS | OPERATORS),),
+        set(),
+        (
+            ("open", "closed", USER_ACTORS | OPERATORS),
+            ("closed", "open", USER_ACTORS | OPERATORS),
+        ),
     ),
     "order": _workflow(
         "order",

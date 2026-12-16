@@ -1,0 +1,23 @@
+.locale-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  min-height: 38px;
+  padding: .25rem .5rem;
+  border: 1px solid var(--line, #798675);
+  border-radius: .5rem;
+  color: inherit;
+  flex-shrink: 0;
+}
+.locale-picker select { background: transparent; color: inherit; max-width: 8rem; cursor: pointer; }
+.locale-picker option { color: #20291f; background: #fffaef; }
+.locale-picker:focus-within { outline: 2px solid var(--focus, #356743); outline-offset: 2px; }
+.locale-picker select:focus-visible { outline: none; }
+html[dir="rtl"] :is(input[type="number"], input[type="date"], .font-mono) { direction: ltr; unicode-bidi: isolate; }
+html[dir="rtl"] :is(h1, h2, h3, p, label, dt, dd) { text-align: start; }
+html[dir="rtl"] .home-discovery-content { direction: rtl; }
+@media (max-width: 600px) {
+  .header-main > .locale-picker { position: relative; width: 40px; height: 40px; justify-content: center; padding: 0; }
+  .header-main > .locale-picker select { position: absolute; inset: 0; width: 100%; opacity: 0; }
+  .mobile-more-content .locale-picker { margin-block: .75rem; }
+}

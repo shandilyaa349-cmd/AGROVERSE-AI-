@@ -1,23 +1,27 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { takeHomeAskDraft } from "@/lib/ask-draft";
 import {
-  Play,
+  ArrowUp,
   Square,
   RotateCcw,
-  Sparkles,
   Paperclip,
   SlidersHorizontal,
 } from "lucide-react";
 import { AG_CATEGORIES, COMMON_COUNTRIES } from "@/lib/constants";
 import type {
+  AskAgentTemplate,
   AskDepth,
   AskDocument,
   AskJob,
   AskMode,
+  AskReasoningEffort,
   BrowserProfileMeta,
+  GoogleDriveFileItem,
   VaultSecretMeta,
 } from "@/lib/ask-types";
+import { askApi } from "@/lib/ask-api";
 
 const MODES: Array<{ id: AskMode; label: string }> = [
   { id: "auto", label: "Auto" },
@@ -30,17 +34,38 @@ const MODES: Array<{ id: AskMode; label: string }> = [
   { id: "datasets", label: "Datasets" },
 ];
 
-const SUGGESTED_PROMPTS = [
-  "Find genuine basmati rice buyers worldwide, check published contacts and import context, shortlist 10",
-  "भारत से हल्दी और जीरा निर्यातकों की सूची बनाएं (HS 0910/0909) और APEDA/DGFT स्थिति जांचें",
-  "India se sesame seeds (HS 120740) ke verified suppliers aur MOQ compare karo",
-  "Check FAOSTAT and UN Comtrade export flows for Indian pulses (HS 0713)",
+export const SUGGESTED_PROMPTS = [
+  "Find UAE buyers for Indian basmati rice.",
+  "Compare turmeric suppliers in India.",
+  "Research agricultural export requirements.",
+  "Analyze this supplier document.",
+];
+
+const AGENT_TEMPLATE_OPTIONS: Array<{ id: AskAgentTemplate; label: string; hint: string }> = [
+  { id: "", label: "Template: Standard ASK", hint: "Default multi-role agricultural trade intelligence" },
+  {
+    id: "deep-research",
+    label: "Template: Deep Researcher",
+    hint: "3-5 sub-questions, primary-first fetch & citation audit + Confidence & Gaps",
+  },
+  {
+    id: "support-agent",
+    label: "Template: Support Agent",
+    hint: "Notion KB & uploaded docs only; flags <80% confidence for Slack handoff",
+  },
+  {
+    id: "contract-clause-extraction",
+    label: "Template: Contract Tracker",
+    hint: "Box/PDF/DOCX verbatim clauses, [CONTRACT DATE] priorities & Asana tasks",
+  },
 ];
 
 export interface ComposerSubmitPayload {
   goal: string;
   mode: AskMode;
   depth: AskDepth;
+  agentTemplate: AskAgentTemplate;
+  reasoningEffort: AskReasoningEffort;
   filters: Record<string, unknown>;
   maxRecords: number;
   budget: { max_seconds: number; max_cost_usd: number; max_urls: number };
@@ -61,6 +86,8 @@ export function AskComposer({
   vaultSecrets,
   browserProfiles,
   installedModels = [],
+  goal,
+  setGoal,
   onSubmit,
   onUploadAttachment,
   onCancel,
@@ -76,13 +103,27 @@ export function AskComposer({
   vaultSecrets: VaultSecretMeta[];
   browserProfiles: BrowserProfileMeta[];
   installedModels?: string[];
-  onSubmit: (payload: ComposerSubmitPayload) => void;
+  goal: string;
+  setGoal: (value: string) => void;
+  onSubmit: (payload: ComposerSubmitPayload) => Promise<boolean>;
   onUploadAttachment: (file: File) => Promise<AskDocument>;
   onCancel: (jobId: string) => void;
   onRetry: (jobId: string) => void;
   onQuickAction?: (kind: "start_browser" | "create_monitor" | "create_dataset", params: Record<string, unknown>) => void;
 }) {
-  const [goal, setGoal] = useState("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const goalRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      const draft = takeHomeAskDraft();
+      if (draft) setGoal(draft);
+    });
+    return () => { active = false; };
+  }, [setGoal]);
+  const [agentTemplate, setAgentTemplate] = useState<AskAgentTemplate>("");
+  const [reasoningEffort, setReasoningEffort] = useState<AskReasoningEffort>("low");
   const [selectedModel, setSelectedModel] = useState("");
   // Neutral defaults are important: a request such as “find 12 buyers worldwide”
   // must not silently become an UAE/rice query.
@@ -128,6 +169,12 @@ export function AskComposer({
   >([]);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [attachmentError, setAttachmentError] = useState("");
+  const [validationError, setValidationError] = useState("");
+  const [driveOpen, setDriveOpen] = useState(false);
+  const [driveQuery, setDriveQuery] = useState("");
+  const [driveFiles, setDriveFiles] = useState<GoogleDriveFileItem[]>([]);
+  const [driveLoading, setDriveLoading] = useState(false);
+  const [driveError, setDriveError] = useState("");
 
   const isRunning =
     activeJob && (activeJob.status === "queued" || activeJob.status === "running");
@@ -145,6 +192,10 @@ export function AskComposer({
   const handleFileAttachment = async (file: File | null) => {
     if (!file) return;
     setAttachmentError("");
+    if (!/\.(pdf|docx|csv|xlsx|txt)$/i.test(file.name) || file.size === 0) {
+      setAttachmentError("Choose a non-empty PDF, DOCX, CSV, XLSX or TXT document.");
+      return;
+    }
     if (attachments.length >= 5) {
       setAttachmentError("Attach up to five documents per research request.");
       return;
@@ -168,10 +219,50 @@ export function AskComposer({
     }
   };
 
-  const handleFormSubmit = (e: React.FormEvent) => {
+  const handleLoadDriveFiles = async (q = driveQuery) => {
+    setDriveError("");
+    setDriveLoading(true);
+    try {
+      const res = await askApi.listDriveFiles(q);
+      setDriveFiles(res.files);
+    } catch (err) {
+      setDriveError(err instanceof Error ? err.message : "Could not load Google Drive files.");
+    } finally {
+      setDriveLoading(false);
+    }
+  };
+
+  const handleImportDriveFile = async (file: GoogleDriveFileItem) => {
+    if (attachments.length >= 5) {
+      setAttachmentError("Attach up to five documents per research request.");
+      return;
+    }
+    setUploadingAttachment(true);
+    setDriveError("");
+    try {
+      const doc = await askApi.importDriveFile(file.id);
+      setAttachments((prev) => [
+        ...prev,
+        { name: doc.original_filename, kind: "document", document_id: doc.id },
+      ]);
+      setDriveOpen(false);
+    } catch (err) {
+      setDriveError(err instanceof Error ? err.message : "Google Drive import failed.");
+    } finally {
+      setUploadingAttachment(false);
+    }
+  };
+
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isRunning || submitting || uploadingAttachment) return;
+    setValidationError("");
 
     if (mode === "browser" && onQuickAction && !goal.trim()) {
+      if (!browserUrl.trim()) {
+        setValidationError("Enter a public URL to start an isolated browser session.");
+        return;
+      }
       onQuickAction("start_browser", {
         start_url: browserUrl.trim(),
         timeout_minutes: browserTimeout,
@@ -266,19 +357,32 @@ export function AskComposer({
     }
 
     const resolvedGoal =
-      goal.trim() ||
-      (mode === "fetch"
+      goal.trim() || (attachments.length ? "Analyze the attached document." : "") ||
+      (mode === "fetch" && fetchUrls.trim()
         ? `Fetch ${fetchUrls.split(/\r?\n|,/)[0] || "selected URLs"}`
-        : mode === "browser"
+        : mode === "browser" && browserUrl.trim()
         ? `Browse ${browserUrl}`
         : "");
 
-    if (!resolvedGoal) return;
+    if (resolvedGoal.trim().length < 2 || resolvedGoal.length > 4000) {
+      setValidationError(
+        resolvedGoal ? "Enter a question between 2 and 4,000 characters." : mode === "fetch"
+          ? "Enter a research goal or at least one public URL to fetch."
+          : mode === "monitor"
+          ? "Enter a monitor target (goal, topic, or URL) or a research goal."
+          : mode === "datasets"
+          ? "Enter a dataset name or a research goal."
+          : "Enter a research goal or pick a suggested prompt above."
+      );
+      return;
+    }
 
-    onSubmit({
+    const sent = await onSubmit({
       goal: resolvedGoal,
       mode,
       depth,
+      agentTemplate,
+      reasoningEffort,
       filters: {
         ...(countries.length === 1 ? { country: countries[0] } : {}),
         ...(countries.length > 1 ? { countries } : {}),
@@ -297,71 +401,67 @@ export function AskComposer({
       attachments,
       extraParams,
     });
+    if (sent) { setGoal(""); setAttachments([]); setAttachmentError(""); }
   };
 
   return (
-    <form onSubmit={handleFormSubmit} className="panel space-y-4 p-4 sm:p-5">
-      {/* Mode Switcher */}
-      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="ASK tool modes">
-        {MODES.map((m) => {
-          const active = mode === m.id;
-          return (
-            <button
-              key={m.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setMode(m.id)}
-              className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                active
-                  ? "border-[#254b35] bg-[#254b35] text-white"
-                  : "border-[#dedfd4] bg-[#fffefa] text-[#4b5548] hover:bg-[#f1f0e8]"
-              }`}
-            >
-              {m.label}
-            </button>
-          );
-        })}
-      </div>
-      {mode === "research" && (
-        <p className="-mt-2 rounded-md border border-[#b7cbb3] bg-[#edf5e9] px-3 py-2 text-[11px] text-[#254b35]">
-          Research automatically browser-enriches the highest-value public company pages, then uses standard fetch as a safe fallback. Browser sessions are short-lived, tenant-isolated, and recorded in the execution timeline.
-        </p>
-      )}
-
-      {/* Goal / Prompt Composer */}
-      <div>
-        <label htmlFor="ask-goal" className="mb-1 block text-xs font-semibold text-[#20291f]">
-          Research Goal (English, Hindi, or Hinglish)
+    <form onSubmit={handleFormSubmit} className="ask-composer">
+      <label htmlFor="ask-goal" className="sr-only">Research question</label>
+      <textarea id="ask-goal" ref={goalRef} rows={3} maxLength={4000} value={goal}
+        disabled={submitting}
+        onChange={(event) => setGoal(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault(); event.currentTarget.form?.requestSubmit();
+          }
+        }}
+        placeholder="Ask about agricultural buyers, suppliers or trade requirements..."
+      />
+      <div className="ask-composer-toolbar">
+        <label className="ask-mode-select">
+          <span className="sr-only">Research mode</span>
+          <select value={mode} onChange={(event) => setMode(event.target.value as AskMode)}>
+            <option value="auto">Auto</option>
+            <option value="search">Search</option>
+            <option value="research">Research</option>
+            {!["auto", "search", "research"].includes(mode) && <option value={mode}>{mode}</option>}
+          </select>
         </label>
-        <textarea
-          id="ask-goal"
-          rows={3}
-          value={goal}
-          onChange={(e) => setGoal(e.target.value)}
-          placeholder="Ask anything about agricultural buyers, India-first suppliers, HS codes, registries, or bulk trade flows..."
-          className="input-dark text-sm"
-        />
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {SUGGESTED_PROMPTS.map((p, idx) => (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => setGoal(p)}
-              className="rounded-full border border-[#dedfd4] bg-[#f7f6f1] px-2.5 py-1 text-left text-[11px] text-[#4b5548] hover:border-[#254b35] hover:text-[#254b35]"
-            >
-              <Sparkles className="mr-1 inline h-3 w-3 text-[#254b35]" aria-hidden="true" />
-              {p.length > 64 ? `${p.slice(0, 64)}…` : p}
-            </button>
-          ))}
-        </div>
+        <label className="ask-attach-button">
+          <Paperclip size={16} aria-hidden="true" /> Analyze file
+          <input ref={fileInputRef} type="file" accept=".pdf,.docx,.csv,.xlsx,.txt"
+            disabled={uploadingAttachment || submitting} className="sr-only"
+            onChange={(event) => {
+              const file = event.target.files?.[0] || null;
+              event.currentTarget.value = "";
+              if (file) { setMode("auto"); void handleFileAttachment(file); }
+            }} />
+        </label>
+        <span className="ask-enter-hint">Enter to send · Shift+Enter for a new line</span>
       </div>
-
+      {uploadingAttachment && <p role="status" className="ask-upload-status">Uploading and indexing document…</p>}
+      {attachmentError && <p role="alert" className="ask-upload-error">{attachmentError}</p>}
+      {attachments.length > 0 && <div className="ask-attachment-list">
+        {attachments.map((attachment, index) => <span key={index}>
+          {attachment.name} · {attachment.kind === "document" ? "Ready" : "Attached"}
+          <button type="button" aria-label={`Remove ${attachment.name}`}
+            onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== index))}>×</button>
+        </span>)}
+      </div>}
+      <details className="ask-advanced-controls">
+        <summary>Advanced research controls</summary>
+        <div className="ask-advanced-body">
+          <label className="ask-advanced-mode">Tool mode
+            <select value={mode} onChange={(event) => setMode(event.target.value as AskMode)}>
+              {MODES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+            </select>
+          </label>
+          {mode === "research" && <p className="text-sm text-muted">Research uses permitted source fetching and browser enrichment when available.</p>}
       {/* Mode-Specific Controls */}
       {mode === "search" && (
-        <div className="grid gap-2.5 rounded-lg border border-[#dedfd4] bg-[#f7f6f1] p-3 text-xs sm:grid-cols-2">
+        <div className="grid gap-2.5 rounded-lg border border-line bg-canvas p-3 text-xs sm:grid-cols-2">
           <div>
-            <label htmlFor="ask-allow-dom" className="mb-1 block text-[#4b5548]">
+            <label htmlFor="ask-allow-dom" className="mb-1 block text-muted">
               Allowed Domains (comma-separated)
             </label>
             <input
@@ -373,7 +473,7 @@ export function AskComposer({
             />
           </div>
           <div>
-            <label htmlFor="ask-block-dom" className="mb-1 block text-[#4b5548]">
+            <label htmlFor="ask-block-dom" className="mb-1 block text-muted">
               Blocked Domains
             </label>
             <input
@@ -388,9 +488,9 @@ export function AskComposer({
       )}
 
       {mode === "fetch" && (
-        <div className="space-y-2.5 rounded-lg border border-[#dedfd4] bg-[#f7f6f1] p-3 text-xs">
+        <div className="space-y-2.5 rounded-lg border border-line bg-canvas p-3 text-xs">
           <div>
-            <label htmlFor="ask-fetch-urls" className="mb-1 block font-medium text-[#20291f]">
+            <label htmlFor="ask-fetch-urls" className="mb-1 block font-medium text-ink">
               Public HTTP(S) URLs (one per line, max 10)
             </label>
             <textarea
@@ -402,7 +502,7 @@ export function AskComposer({
               className="input-dark font-mono text-xs"
             />
           </div>
-          <div className="grid gap-2 sm:grid-cols-4">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             <select
               aria-label="Fetch output format"
               value={fetchFormat}
@@ -437,7 +537,7 @@ export function AskComposer({
               className="input-dark text-xs"
             />
           </div>
-          <div className="flex flex-wrap gap-4 text-[11px] text-[#4b5548]">
+          <div className="flex flex-wrap gap-4 text-[11px] text-muted">
             <label className="flex items-center gap-1.5">
               <input type="checkbox" checked={extractLinks} onChange={(e) => setExtractLinks(e.target.checked)} />
               Extract Links
@@ -455,9 +555,9 @@ export function AskComposer({
       )}
 
       {mode === "browser" && (
-        <div className="grid gap-2.5 rounded-lg border border-[#dedfd4] bg-[#f7f6f1] p-3 text-xs sm:grid-cols-3">
+        <div className="grid gap-2.5 rounded-lg border border-line bg-canvas p-3 text-xs sm:grid-cols-3">
           <div className="sm:col-span-2">
-            <label htmlFor="ask-browser-url" className="mb-1 block text-[#4b5548]">
+            <label htmlFor="ask-browser-url" className="mb-1 block text-muted">
               Start URL (SSRF-checked public HTTPS/HTTP)
             </label>
             <input
@@ -469,7 +569,7 @@ export function AskComposer({
             />
           </div>
           <div>
-            <label htmlFor="ask-browser-timeout" className="mb-1 block text-[#4b5548]">
+            <label htmlFor="ask-browser-timeout" className="mb-1 block text-muted">
               Session Timeout
             </label>
             <select
@@ -488,7 +588,7 @@ export function AskComposer({
       )}
 
       {mode === "monitor" && (
-        <div className="grid gap-2.5 rounded-lg border border-[#dedfd4] bg-[#f7f6f1] p-3 text-xs sm:grid-cols-4">
+        <div className="grid gap-2.5 rounded-lg border border-line bg-canvas p-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
           <input
             type="text"
             placeholder="Monitor Rule Name"
@@ -525,7 +625,7 @@ export function AskComposer({
             <option value={1440}>Daily</option>
           </select>
           {monitorKind === "research" && (
-            <p className="sm:col-span-4 rounded-md border border-[#b7cbb3] bg-[#edf5e9] px-2.5 py-2 text-[11px] text-[#254b35]">
+            <p className="sm:col-span-2 lg:col-span-4 rounded-md border border-line bg-leaf px-2.5 py-2 text-[11px] text-brand">
               Each scheduled run performs bounded ASK Research, refreshes this monitor&apos;s customer dataset, and records changed leads in Monitor History.
             </p>
           )}
@@ -533,7 +633,7 @@ export function AskComposer({
       )}
 
       {mode === "datasets" && (
-        <div className="grid gap-2.5 rounded-lg border border-[#dedfd4] bg-[#f7f6f1] p-3 text-xs sm:grid-cols-2">
+        <div className="grid gap-2.5 rounded-lg border border-line bg-canvas p-3 text-xs sm:grid-cols-2">
           <input
             type="text"
             placeholder="Dataset Name (e.g. UAE Basmati Buyers)"
@@ -551,15 +651,111 @@ export function AskComposer({
         </div>
       )}
 
+      {/* Agent Template & Reasoning Effort Selector */}
+      <div className="grid gap-2.5 rounded-lg border border-line bg-canvas p-2.5 sm:grid-cols-2">
+        <div>
+          <label htmlFor="ask-agent-template" className="mb-1 block text-[11px] font-semibold text-ink">
+            Agent Template
+          </label>
+          <select
+            id="ask-agent-template"
+            aria-label="Agent template"
+            value={agentTemplate}
+            onChange={(e) => setAgentTemplate(e.target.value as AskAgentTemplate)}
+            className="input-dark text-xs"
+          >
+            {AGENT_TEMPLATE_OPTIONS.map((tpl) => (
+              <option key={tpl.id || "standard"} value={tpl.id}>
+                {tpl.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="ask-reasoning-effort" className="mb-1 block text-[11px] font-semibold text-ink">
+            Reasoning Effort
+          </label>
+          <select
+            id="ask-reasoning-effort"
+            aria-label="Reasoning effort"
+            value={reasoningEffort}
+            onChange={(e) => setReasoningEffort(e.target.value as AskReasoningEffort)}
+            className="input-dark text-xs"
+          >
+            <option value="low">Effort: Low (fast / concise)</option>
+            <option value="medium">Effort: Medium (balanced)</option>
+            <option value="high">Effort: High (deep synthesis)</option>
+          </select>
+        </div>
+        <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
+          <span>
+            {AGENT_TEMPLATE_OPTIONS.find((t) => t.id === agentTemplate)?.hint}
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            <label className="btn-secondary inline-flex cursor-pointer items-center gap-1 px-2.5 py-1 text-[11px]">
+              <Paperclip className="h-3 w-3" />
+              Attach PDF/DOCX
+              <input
+                type="file"
+                accept=".pdf,.docx,.csv,.xlsx,.txt"
+                disabled={uploadingAttachment}
+                className="sr-only"
+                onChange={(e) => {
+                  void handleFileAttachment(e.target.files?.[0] || null);
+                  e.currentTarget.value = "";
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !driveOpen;
+                setDriveOpen(next);
+                if (next) void handleLoadDriveFiles();
+              }}
+              className="btn-secondary px-2.5 py-1 text-[11px]"
+            >
+              Import from Drive
+            </button>
+          </div>
+        </div>
+        {!showAdvanced && (uploadingAttachment || attachmentError || attachments.length > 0) && (
+          <div className="sm:col-span-2 space-y-1">
+            {uploadingAttachment && <p role="status" className="text-[11px] text-muted">Uploading and indexing document…</p>}
+            {attachmentError && <p role="alert" className="text-[11px] text-danger">{attachmentError}</p>}
+            {attachments.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {attachments.map((att, idx) => (
+                  <span
+                    key={idx}
+                    className="inline-flex items-center gap-1 rounded border border-line bg-paper px-2 py-0.5 text-[11px] text-ink"
+                  >
+                    {att.name}
+                    <button
+                      type="button"
+                      aria-label={`Remove ${att.name}`}
+                      onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                      className="font-bold text-muted"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* Common Filters, Brain & Depth */}
-      <div className="grid gap-2.5 sm:grid-cols-5">
+      <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-5">
         <select
           aria-label="Local AI brain"
           value={selectedModel}
           onChange={(e) => setSelectedModel(e.target.value)}
           className="input-dark text-xs"
         >
-          <option value="">Brain: Auto (Llama 3.2)</option>
+          <option value="">Brain: Auto</option>
           {installedModels
             .filter((m) => !m.startsWith("nomic-embed"))
             .map((m) => (
@@ -626,17 +822,17 @@ export function AskComposer({
         <button
           type="button"
           onClick={() => setShowAdvanced((v) => !v)}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#254b35] hover:underline"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-brand hover:underline"
         >
           <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
           {showAdvanced ? "Hide Schema, Budgets, Vault & Attachments" : "Schema, Budgets, Vault & Attachments"}
         </button>
 
         {showAdvanced && (
-          <div className="mt-3 space-y-3 rounded-lg border border-[#dedfd4] bg-[#f7f6f1] p-3 text-xs">
+          <div className="mt-3 space-y-3 rounded-lg border border-line bg-canvas p-3 text-xs">
             <div className="grid gap-2.5 sm:grid-cols-3">
               <div>
-                <label htmlFor="ask-max-rec" className="mb-1 block text-[#4b5548]">
+                <label htmlFor="ask-max-rec" className="mb-1 block text-muted">
                   Max Records
                 </label>
                 <input
@@ -650,7 +846,7 @@ export function AskComposer({
                 />
               </div>
               <div>
-                <label htmlFor="ask-max-sec" className="mb-1 block text-[#4b5548]">
+                <label htmlFor="ask-max-sec" className="mb-1 block text-muted">
                   Time Cap (sec)
                 </label>
                 <input
@@ -664,7 +860,7 @@ export function AskComposer({
                 />
               </div>
               <div>
-                <label htmlFor="ask-max-usd" className="mb-1 block text-[#4b5548]">
+                <label htmlFor="ask-max-usd" className="mb-1 block text-muted">
                   External Spend Cap ($0 = Local Free)
                 </label>
                 <input
@@ -681,7 +877,7 @@ export function AskComposer({
 
             <div className="grid gap-2.5 sm:grid-cols-2">
               <div>
-                <label htmlFor="ask-profile-sel" className="mb-1 block text-[#4b5548]">
+                <label htmlFor="ask-profile-sel" className="mb-1 block text-muted">
                   Browser Profile (Optional)
                 </label>
                 <select
@@ -699,9 +895,9 @@ export function AskComposer({
                 </select>
               </div>
               <div>
-                <span className="mb-1 block text-[#4b5548]">Vault Credential Refs</span>
+                <span className="mb-1 block text-muted">Vault Credential Refs</span>
                 {vaultSecrets.length === 0 ? (
-                  <p className="text-[11px] text-[#737c6d]">No Vault secret refs configured</p>
+                  <p className="text-[11px] text-muted">No Vault secret refs configured</p>
                 ) : (
                   <div className="flex flex-wrap gap-2">
                     {vaultSecrets.map((vs) => (
@@ -726,7 +922,7 @@ export function AskComposer({
             </div>
 
             <div>
-              <label htmlFor="ask-schema-json" className="mb-1 block text-[#4b5548]">
+              <label htmlFor="ask-schema-json" className="mb-1 block text-muted">
                 Structured Output Schema (optional JSON)
               </label>
               <textarea
@@ -756,10 +952,10 @@ export function AskComposer({
               </button>
               <label className="btn-secondary inline-flex cursor-pointer items-center gap-1 px-3 py-1.5 text-xs">
                 <Paperclip className="h-3.5 w-3.5" />
-                Attach PDF/CSV/XLSX
+                Attach PDF/DOCX/CSV/XLSX
                 <input
                   type="file"
-                  accept=".pdf,.csv,.xlsx,.txt"
+                  accept=".pdf,.docx,.csv,.xlsx,.txt"
                   disabled={uploadingAttachment}
                   className="sr-only"
                   onChange={(e) => {
@@ -768,18 +964,71 @@ export function AskComposer({
                   }}
                 />
               </label>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !driveOpen;
+                  setDriveOpen(next);
+                  if (next) void handleLoadDriveFiles();
+                }}
+                className="btn-secondary px-3 py-1.5 text-xs"
+              >
+                Import from Drive
+              </button>
             </div>
-            {uploadingAttachment && <p role="status" className="text-[11px] text-[#4b5548]">Uploading and indexing document…</p>}
-            {attachmentError && <p role="alert" className="text-[11px] text-[#a52d35]">{attachmentError}</p>}
+            {driveOpen && (
+              <div className="rounded-lg border border-line bg-paper p-2.5 space-y-2 text-[11px]">
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    placeholder="Search Google Drive files (PDF, Docs, Sheets)..."
+                    value={driveQuery}
+                    onChange={(e) => setDriveQuery(e.target.value)}
+                    className="input-dark flex-1 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleLoadDriveFiles()}
+                    disabled={driveLoading}
+                    className="btn-secondary px-2.5 py-1 text-xs"
+                  >
+                    {driveLoading ? "Loading…" : "Search Drive"}
+                  </button>
+                </div>
+                {driveError && <p role="alert" className="text-danger">{driveError}</p>}
+                {!driveLoading && !driveError && driveFiles.length === 0 && (
+                  <p className="text-muted">No readable Drive files found (or enable `google-workspace-optional` in Settings).</p>
+                )}
+                {driveFiles.length > 0 && (
+                  <ul className="max-h-40 space-y-1 overflow-y-auto">
+                    {driveFiles.map((f) => (
+                      <li key={f.id} className="flex items-center justify-between gap-2 rounded border border-line bg-canvas px-2 py-1">
+                        <span className="truncate font-medium text-ink">{f.name}</span>
+                        <button
+                          type="button"
+                          onClick={() => void handleImportDriveFile(f)}
+                          disabled={uploadingAttachment}
+                          className="btn-primary px-2 py-0.5 text-[10px]"
+                        >
+                          Import
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            {uploadingAttachment && <p role="status" className="text-[11px] text-muted">Uploading and indexing document…</p>}
+            {attachmentError && <p role="alert" className="text-[11px] text-danger">{attachmentError}</p>}
             {attachments.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {attachments.map((att, idx) => (
                   <span
                     key={idx}
-                    className="inline-flex items-center gap-1 rounded border border-[#dedfd4] bg-[#fffefa] px-2 py-0.5 text-[11px] text-[#20291f]"
+                    className="inline-flex items-center gap-1 rounded border border-line bg-paper px-2 py-0.5 text-[11px] text-ink"
                   >
                     {att.name}
-                    <button type="button" aria-label={`Remove ${att.name}`} onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))} className="font-bold text-[#737c6d]">×</button>
+                    <button type="button" aria-label={`Remove ${att.name}`} onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))} className="font-bold text-muted">×</button>
                   </span>
                 ))}
               </div>
@@ -788,17 +1037,26 @@ export function AskComposer({
         )}
       </div>
 
+        </div>
+      </details>
+
+      {validationError && (
+        <p role="alert" className="rounded-md border border-danger-line bg-danger-surface px-3 py-2 text-xs text-danger">
+          {validationError}
+        </p>
+      )}
+
       {/* Action Buttons */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#dedfd4] pt-3">
-        <span className="text-[11px] text-[#4b5548]">
-          Read-only research default · Zero fake leads · External sends require manual approval
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+        <span className="text-[11px] text-muted">
+          Research is read-only. External actions require approval.
         </span>
         <div className="flex flex-wrap items-center gap-2">
           {isRunning && activeJob && (
             <button
               type="button"
               onClick={() => onCancel(activeJob.id)}
-              className="btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs text-[#a52d35]"
+              className="btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs text-danger"
             >
               <Square className="h-3.5 w-3.5" /> Cancel Job
             </button>
@@ -814,11 +1072,11 @@ export function AskComposer({
           )}
           <button
             type="submit"
-            disabled={submitting || uploadingAttachment}
+            disabled={Boolean(isRunning) || submitting || uploadingAttachment}
             className="btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs"
           >
-            <Play className="h-3.5 w-3.5" />
-            {uploadingAttachment ? "Indexing…" : submitting ? "Running..." : `Run ${mode.toUpperCase()}`}
+            <ArrowUp className="h-4 w-4" aria-hidden="true" />
+            {uploadingAttachment ? "Indexing…" : submitting ? "Starting…" : isRunning ? "Job in progress" : "Send question"}
           </button>
         </div>
       </div>

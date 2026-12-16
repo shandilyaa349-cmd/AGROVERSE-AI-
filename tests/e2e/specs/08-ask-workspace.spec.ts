@@ -14,13 +14,13 @@ test.describe('V2.5 ASK Workspace (/ask) & Local-First Execution', () => {
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
 
-    const screenshotDir = path.resolve(__dirname, '..', 'screenshots');
+    const screenshotDir = process.env.E2E_ARTIFACT_DIR || path.resolve(__dirname, '..', 'screenshots');
     fs.mkdirSync(screenshotDir, { recursive: true });
 
     for (const vp of ASK_VIEWPORTS) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await page.goto(`${FRONTEND_URL}/ask`, { waitUntil: 'networkidle' });
-      await expect(page.locator('body')).toContainText(/ASK\s*—\s*by Aman Shandilya/i);
+      await expect(page.locator('body')).toContainText(/ASK\s*(?:—\s*)?by Aman Shandilya/i);
 
       const bodyText = await page.locator('body').innerText();
       expect(bodyText.toLowerCase()).not.toContain('tinyfish');
@@ -120,10 +120,12 @@ test.describe('V2.5 ASK Workspace (/ask) & Local-First Execution', () => {
     expect([200, 201]).toContain(dsRes.status());
     const ds = await dsRes.json();
 
-    for (const fmt of ['csv', 'xlsx', 'json']) {
+    for (const fmt of ['csv', 'json']) {
       const exp = await request.get(`${BACKEND_URL}/api/ask/datasets/${ds.id}/export?format=${fmt}`, { headers });
       expect(exp.status(), `Dataset export ${fmt} failed`).toBe(200);
     }
+    const xlsx = await request.get(`${BACKEND_URL}/api/ask/datasets/${ds.id}/export?format=xlsx`, { headers });
+    expect(xlsx.status(), 'Free accounts cannot export XLSX').toBe(402);
 
     // 6. Monitor CRUD
     const monRes = await request.post(`${BACKEND_URL}/api/ask/monitors`, {
@@ -180,6 +182,11 @@ test('ASK public lead leaves consent and commodity unknown until the operator su
       mutationPaths.push(pathname);
       if (pathname === '/api/v1/trade-ai/outreach-drafts') draftPosts.push(req.postDataJSON());
       json = { draft_id: 'synthetic-draft' };
+    } else if (pathname === '/api/v1/market-workspace') {
+      json = {
+        filters: { commodity: 'basmati', hs: '100630', origin: 'IN', destination: 'AE', include_demo: false },
+        rows: [], compliance: [], disclaimer: 'Synthetic test fixture',
+      };
     } else if (pathname === '/api/v1/auth/me') {
       json = {
         user: { id: 'ui-user', email: 'operator@tenant.example', full_name: 'Fixture User' },
@@ -197,6 +204,7 @@ test('ASK public lead leaves consent and commodity unknown until the operator su
       json = { id: 'fixture-job', status: 'completed', mode: 'research', depth: 'quick', created_at: timestamp };
     } else if (pathname === '/api/ask/jobs/fixture-job/results') {
       json = {
+        job: { id: 'fixture-job', status: 'completed', mode: 'research', depth: 'quick', created_at: timestamp },
         discovered_companies: [{
           id: 'fixture-lead', legal_name: company, country_code: 'AE',
           company_type: 'buyer', buyer_activity_status: 'unknown', verification_state: 'discovered',
@@ -226,6 +234,7 @@ test('ASK public lead leaves consent and commodity unknown until the operator su
       }, { once: true });
     });
   }
+  await activate(page.getByText('Research tools and detailed results', { exact: true }));
   await activate(page.getByRole('button', { name: 'Review leads', exact: true }));
   if (touch) await expect(page.locator('html')).toHaveAttribute('data-qa-touch-seen', 'true');
   const lead = page.locator('article').filter({ hasText: company });

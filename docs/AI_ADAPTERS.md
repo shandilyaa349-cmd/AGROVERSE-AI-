@@ -101,3 +101,12 @@ python -m scripts.sync_trade_data --source all --hs-code 100630 --reporter IN --
 ```
 
 Use Windows Task Scheduler or cron to invoke that command on the desired cadence. It exits `2` when every requested source is unconfigured, `1` on provider errors, and `0` when at least one source completes successfully. Use `--dry-run` to verify provider responses without writing rows.
+
+## 7. Document knowledge and memory
+
+- ASK accepts PDF, DOCX, CSV, XLSX and TXT uploads. Indexing completes before the upload returns ready. Extraction failures return an error and do not create a ready document.
+- Retrieval is restricted to attached documents in the caller's organization. PostgreSQL ranks bounded keyword candidates and exact pgvector cosine candidates. Vectors are used only when their saved provider/model fingerprint matches the current configuration. Legacy documents can be reindexed from the library.
+- Configure a 768-dimensional local Ollama embedding model with `ASK_EMBEDDING_PROVIDER=ollama`, `ASK_EMBEDDING_BASE_URL` and `ASK_EMBEDDING_MODEL`. The default is keyword-only. A configured embedding failure during upload returns an error. Query-time failures fall back to keyword search with a visible limitation.
+- OpenAI-compatible embeddings and cloud generation require `ASK_ALLOW_PAID_PROVIDERS=true`. Cloud ASK also requires the existing integration flag and an explicit non-local policy. Leave these disabled without authorization. Credentials remain server-side.
+- Memory contains only entries explicitly saved by the user. The preference switch controls use of saved entries for that user and organization. Disabling memory preserves entries for review or deletion. ASK conversations and job results are private to their creator. Existing conversation messages and explicitly saved reports can retain previously generated text after a document or memory is deleted.
+- The uploading user or an organization admin can delete a document. Deletion removes its searchable chunks and private file. Existing citations to it no longer open.

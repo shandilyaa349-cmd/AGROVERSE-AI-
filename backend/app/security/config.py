@@ -40,7 +40,7 @@ class SecuritySettings:
     # Rate limits & concurrency caps
     rate_limit_enabled: bool = field(default_factory=lambda: _env_bool("RATE_LIMIT_ENABLED", True))
     max_concurrent_requests_per_client: int = field(
-        default_factory=lambda: _env_int("MAX_CONCURRENT_REQUESTS_PER_CLIENT", 12)
+        default_factory=lambda: _env_int("MAX_CONCURRENT_REQUESTS_PER_CLIENT", 32)
     )
     max_concurrent_ai_jobs_per_tenant: int = field(
         default_factory=lambda: _env_int("MAX_CONCURRENT_AI_JOBS_PER_TENANT", 3)

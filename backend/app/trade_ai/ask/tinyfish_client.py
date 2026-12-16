@@ -130,7 +130,7 @@ class TinyFishClient:
                 "mode": self.mode,
                 "message": "TINYFISH_API_KEY is not configured on the server.",
             }
-        return {"status": "configured", "configured": True, "mode": self.mode}
+        return {"status": "connected", "configured": True, "mode": self.mode}
 
     def _request(self, method: str, url: str, **kwargs: Any) -> dict[str, Any]:
         if not self.configured:

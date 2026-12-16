@@ -15,6 +15,8 @@ from pathlib import Path
 
 import httpx
 
+from app.core.config import get_settings
+
 from .schemas import AIProviderType, AIStatusResponse
 from .taxonomy import resolve_hs_suggestions
 
@@ -168,7 +170,7 @@ class OpenAICompatibleAIAdapter(BaseAIAdapter):
         self.provider_name = f"openai_compatible:{self.model}"
 
     def is_available(self) -> bool:
-        return bool(self.base_url and self._api_key.strip())
+        return bool(get_settings().ASK_ALLOW_PAID_PROVIDERS and self.base_url and self._api_key.strip())
 
     def complete(
         self,
@@ -270,14 +272,16 @@ class AIAdapterManager:
         return self.deterministic if self.allow_deterministic_fallback else self.deterministic
 
     def get_status(self) -> AIStatusResponse:
-        ollama_ok = self.ollama.is_available()
-        openai_ok = self.openai_compat.is_available()
+        deterministic = self.mode == AIProviderType.DETERMINISTIC
+        ollama_ok = False if deterministic else self.ollama.is_available()
+        openai_ok = False if deterministic else self.openai_compat.is_available()
         active = self.resolve_adapter()
         active_provider = active.provider_name
         live_provider_available = (
             (self.mode == AIProviderType.OLLAMA and ollama_ok)
             or (self.mode == AIProviderType.OPENAI_COMPATIBLE and openai_ok)
             or (self.mode == AIProviderType.AUTO and (openai_ok or ollama_ok))
+            or deterministic
         )
         if not self.allow_deterministic_fallback and not live_provider_available:
             active_provider = f"unavailable:{self._unavailable_provider()}"
@@ -288,7 +292,7 @@ class AIAdapterManager:
             ollama_model=self.ollama.model if ollama_ok else None,
             openai_compatible_configured=openai_ok,
             deterministic_fallback_ready=self.allow_deterministic_fallback,
-            requires_api_key_for_core_flows=not self.allow_deterministic_fallback,
+            requires_api_key_for_core_flows=not (self.allow_deterministic_fallback or deterministic),
         )
 
     def generate_safe(

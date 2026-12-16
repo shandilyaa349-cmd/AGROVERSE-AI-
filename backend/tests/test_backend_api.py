@@ -90,6 +90,12 @@ def test_agriculture_category_unit_validation() -> None:
     with pytest.raises(NonAgriculturalCategoryError):
         validate_agricultural_category("grains", title="1121 Rice", hs_code="100630")
 
+    with pytest.raises(NonAgriculturalCategoryError, match="title mentions 'rice'"):
+        validate_agricultural_category("spices", title="rice", hs_code="091030")
+
+    with pytest.raises(NonAgriculturalCategoryError, match="title mentions 'turmeric'"):
+        validate_agricultural_category("spices", title="Turmeric Fingers", hs_code="090931")
+
 
 def test_auth_refresh_rotation_logout_and_recovery(client: TestClient) -> None:
     reg = _register_user(client, org_type="buyer", country="AE")
@@ -214,6 +220,11 @@ def test_catalog_search_non_ag_enforcement_and_safe_csv(client: TestClient) -> N
     assert search.status_code == 200
     assert search.json()["total"] >= 1
 
+    by_company = client.get("/api/v1/products", params={"company_id": own_comp["id"]})
+    assert by_company.status_code == 200
+    assert {row["company_id"] for row in by_company.json()["items"]} == {own_comp["id"]}
+    assert client.get("/api/v1/products", params={"company_id": str(uuid.uuid4())}).json()["total"] == 0
+
     # Safe CSV export neutralizes leading '='
     csv_resp = client.get("/api/v1/products/export", params={"category": "spices"})
     assert csv_resp.status_code == 200
@@ -240,6 +251,7 @@ def test_full_trade_workflow_and_cross_tenant_isolation(client: TestClient) -> N
     bad_rfq = client.post(
         "/api/v1/rfqs",
         json={
+            "confirmed": True,
             "title": "Need 500 Smartphones",
             "category_slug": "electronics",
             "quantity": "500",
@@ -253,6 +265,7 @@ def test_full_trade_workflow_and_cross_tenant_isolation(client: TestClient) -> N
     rfq_resp = client.post(
         "/api/v1/rfqs",
         json={
+            "confirmed": True,
             "title": "Need 40 MT 1121 Basmati Rice CIF Felixstowe",
             "category_slug": "rice",
             "hs_code": "100630",
@@ -299,7 +312,7 @@ def test_full_trade_workflow_and_cross_tenant_isolation(client: TestClient) -> N
     # Buyer accepts quote -> creates agreed order -> adds shipment milestone
     acc = client.patch(
         f"/api/v1/quotes/{quote_id}",
-        json={"status": "accepted"},
+        json={"status": "accepted", "confirmed": True},
         headers=buyer_h,
     )
     assert acc.status_code == 200
@@ -343,7 +356,7 @@ def test_full_trade_workflow_and_cross_tenant_isolation(client: TestClient) -> N
     inq_resp = client.post(
         "/api/v1/inquiries",
         json={
-            "subject": "Bagging & Fumigation Specs",
+            "subject": "A" * 220,
             "supplier_org_id": supplier["org"]["id"],
             "rfq_id": rfq_id,
             "initial_message": "Please share fumigation schedule.",
@@ -352,6 +365,17 @@ def test_full_trade_workflow_and_cross_tenant_isolation(client: TestClient) -> N
     )
     assert inq_resp.status_code == 201
     thread_id = inq_resp.json()["id"]
+    assert inq_resp.json()["subject"] == "A" * 220
+    reply = client.post(
+        f"/api/v1/inquiries/{thread_id}/messages",
+        json={"body": "We can supply the requested quantity."},
+        headers=sup_h,
+    )
+    assert reply.is_success
+    for headers in (sup_h, buyer_h):
+        notices = client.get("/api/v1/notifications", headers=headers).json()
+        notice = next(n for n in notices if n["link_url"] == f"/inquiries?thread={thread_id}")
+        assert len(notice["title"]) == 200
     assert client.get(f"/api/v1/inquiries/{thread_id}/messages", headers=out_h).status_code in {403, 404}
 
 
@@ -493,7 +517,7 @@ def test_analytics_consent_and_privacy_deletion(client: TestClient) -> None:
 
     del_req = client.post(
         "/api/v1/privacy/requests",
-        json={"request_type": "deletion", "reason": "Test account closure"},
+        json={"request_type": "deletion", "reason": "Test account closure", "password": "StrongPassword#2026"},
         headers=uh,
     )
     assert del_req.status_code == 201

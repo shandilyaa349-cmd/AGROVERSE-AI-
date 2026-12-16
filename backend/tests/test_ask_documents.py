@@ -10,10 +10,12 @@ from reportlab.pdfgen import canvas
 from app.models.ask import AskDocumentChunk
 from app.services.ask_documents import (
     DocumentExtractionError,
+    RankedDocumentChunk,
     extract_document,
     rank_document_chunks,
     rank_document_chunks_hybrid,
     retrieve_document_chunks,
+    serialize_document_citations,
 )
 
 
@@ -38,6 +40,18 @@ def test_csv_extraction_keeps_line_ranges_for_citations() -> None:
     assert len(pages) == 1
     assert pages[0].location == "Lines 1-2"
     assert "Rice House" in pages[0].text
+
+
+def test_document_citation_numbers_match_rendered_chunk_labels() -> None:
+    document_id = uuid.uuid4()
+    chunks = [
+        RankedDocumentChunk(document_id, "supplier.pdf", 1, "Page 1", "First", 1.0, 0),
+        RankedDocumentChunk(document_id, "supplier.pdf", 1, "Page 1", "Second", 0.9, 1),
+        RankedDocumentChunk(document_id, "supplier.pdf", 2, "Page 2", "Third", 0.8, 2),
+    ]
+    citations = serialize_document_citations(chunks)
+    assert [item["citation_numbers"] for item in citations] == [[1], [2], [3]]
+    assert [item["page_number"] for item in citations] == [1, 1, 2]
 
 
 def test_pdf_chunks_keep_exact_page_citation_mapping() -> None:
@@ -174,3 +188,46 @@ def test_hybrid_retrieval_uses_semantic_scores_to_rank_without_lexical_overlap()
     assert results[0].filename == "trade.pdf"
     assert results[0].page_number == 4
     assert len(results) == 1
+
+
+def _docx_bytes() -> bytes:
+    import zipfile
+
+    doc_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<w:body>"
+        '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Agreement Overview</w:t></w:r></w:p>'
+        "<w:p><w:r><w:t>Contract between Alpha Foods and Beta Logistics dated 2026-01-15.</w:t></w:r></w:p>"
+        '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Payment Terms</w:t></w:r></w:p>'
+        "<w:p><w:r><w:t>Buyer shall remit USD 50,000 within 14 calendar days of invoice.</w:t></w:r></w:p>"
+        "</w:body></w:document>"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("word/document.xml", doc_xml)
+    return buf.getvalue()
+
+
+def test_docx_extraction_preserves_sections_and_rejects_missing_xml() -> None:
+    import zipfile
+
+    pages = extract_document(
+        "msa.docx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        _docx_bytes(),
+    )
+    assert len(pages) == 2
+    assert "Agreement Overview" in pages[0].location or "Section 1" in pages[0].location
+    assert "Payment Terms" in pages[1].location
+    assert "USD 50,000" in pages[1].text
+
+    bad_buf = io.BytesIO()
+    with zipfile.ZipFile(bad_buf, "w") as zf:
+        zf.writestr("other.xml", "<root/>")
+    with pytest.raises(DocumentExtractionError, match="word/document.xml"):
+        extract_document(
+            "bad.docx",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            bad_buf.getvalue(),
+        )

@@ -1,17 +1,29 @@
 "use client";
 
 import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Download, Filter, Search, SlidersHorizontal } from "lucide-react";
+import { Bookmark, Download, Filter, Search, SlidersHorizontal } from "lucide-react";
 import { apiFetch, buildQueryString } from "@/lib/api";
-import { API_BASE_URL, AG_CATEGORIES, COMMON_COUNTRIES, COMMON_UNITS } from "@/lib/constants";
+import {
+  AGRI_CERTIFICATIONS,
+  AG_CATEGORIES,
+  COMMON_COUNTRIES,
+  COMMON_UNITS,
+} from "@/lib/constants";
 import { trackEvent } from "@/lib/analytics";
+import { usePublicData } from "@/lib/use-public-data";
 import { useAuth } from "@/lib/auth";
-import type { PaginatedResponse, ProductOut } from "@/lib/types";
+import { useI18n } from "@/components/LocaleProvider";
+import type { PaginatedResponse, ProductOut, SavedLeadOut } from "@/lib/types";
 import { ProductCard } from "@/components/ProductCard";
 import { EmptyState, ErrorBanner, LoadingSkeleton } from "@/components/StateFeedback";
+import { HsSuggestInput } from "@/components/HsSuggestInput";
+import { PremiumServicesBanner } from "@/components/PremiumServicesBanner";
+import { downloadMarkdownReport } from "@/lib/export-utils";
 
 function ProductsContent() {
+  const { t } = useI18n();
   const router = useRouter();
   const searchParams = useSearchParams();
   const searchParamsString = searchParams.toString();
@@ -20,26 +32,31 @@ function ProductsContent() {
   const [q, setQ] = useState(searchParams.get("q") || "");
   const [category, setCategory] = useState(searchParams.get("category") || "");
   const [originCountry, setOriginCountry] = useState(searchParams.get("origin_country") || "");
-  const [destinationCountry, setDestinationCountry] = useState(searchParams.get("destination_country") || "");
+  const [destinationCountry, setDestinationCountry] = useState(
+    searchParams.get("destination_country") || ""
+  );
   const [hsCode, setHsCode] = useState(searchParams.get("hs_code") || "");
-  const [minMoq, setMinMoq] = useState("");
-  const [maxMoq, setMaxMoq] = useState("");
-  const [unit, setUnit] = useState("");
-  const [availability, setAvailability] = useState("");
-  const [verificationStatus, setVerificationStatus] = useState("");
-  const [includeDemo, setIncludeDemo] = useState(true);
-  const [sort, setSort] = useState("newest");
-  const [page, setPage] = useState(1);
+  const [minMoq, setMinMoq] = useState(searchParams.get("min_moq") || "");
+  const [maxMoq, setMaxMoq] = useState(searchParams.get("max_moq") || "");
+  const [minPriceUsd, setMinPriceUsd] = useState(searchParams.get("min_price_usd") || "");
+  const [maxPriceUsd, setMaxPriceUsd] = useState(searchParams.get("max_price_usd") || "");
+  const [certification, setCertification] = useState(searchParams.get("certification") || "");
+  const [unit, setUnit] = useState(searchParams.get("unit") || "");
+  const [availability, setAvailability] = useState(searchParams.get("availability") || "");
+  const [verificationStatus, setVerificationStatus] = useState(
+    searchParams.get("verification_status") || ""
+  );
+  const [includeDemo, setIncludeDemo] = useState(searchParams.get("include_demo") === "true");
+  const [sort, setSort] = useState(searchParams.get("sort") || "newest");
+  const [page, setPage] = useState(() => {
+    const p = Number(searchParams.get("page") || "1");
+    return Number.isFinite(p) && p > 0 ? Math.floor(p) : 1;
+  });
 
-  const [items, setItems] = useState<ProductOut[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<unknown>(null);
   const [showFilters, setShowFilters] = useState(false);
-  const selectedProducts = useRef(new Map<string, ProductOut>());
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [savedProductLeadMap, setSavedProductLeadMap] = useState<Record<string, string>>({});
+  const [exporting, setExporting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const requestSequence = useRef(0);
   const syncingFromUrl = useRef(false);
 
   useEffect(() => {
@@ -55,10 +72,13 @@ function ProductsContent() {
       setHsCode(params.get("hs_code") || "");
       setMinMoq(params.get("min_moq") || "");
       setMaxMoq(params.get("max_moq") || "");
+      setMinPriceUsd(params.get("min_price_usd") || "");
+      setMaxPriceUsd(params.get("max_price_usd") || "");
+      setCertification(params.get("certification") || "");
       setUnit(params.get("unit") || "");
       setAvailability(params.get("availability") || "");
       setVerificationStatus(params.get("verification_status") || "");
-      setIncludeDemo(params.get("include_demo") !== "false");
+      setIncludeDemo(params.get("include_demo") === "true");
       setSort(params.get("sort") || "newest");
       const nextPage = Number(params.get("page") || "1");
       setPage(Number.isFinite(nextPage) && nextPage > 0 ? Math.floor(nextPage) : 1);
@@ -86,25 +106,34 @@ function ProductsContent() {
     setOrDelete("hs_code", hsCode.trim() || undefined);
     setOrDelete("min_moq", minMoq || undefined);
     setOrDelete("max_moq", maxMoq || undefined);
+    setOrDelete("min_price_usd", minPriceUsd || undefined);
+    setOrDelete("max_price_usd", maxPriceUsd || undefined);
+    setOrDelete("certification", certification || undefined);
     setOrDelete("unit", unit || undefined);
     setOrDelete("availability", availability || undefined);
     setOrDelete("verification_status", verificationStatus || undefined);
-    setOrDelete("include_demo", includeDemo ? undefined : "false");
+    setOrDelete("include_demo", includeDemo ? "true" : undefined);
     setOrDelete("sort", sort === "newest" ? undefined : sort);
     setOrDelete("page", page > 1 ? String(page) : undefined);
 
     const nextQuery = params.toString();
     if (nextQuery !== searchParamsString) {
-      router.replace(`/products${nextQuery ? `?${nextQuery}` : ""}`, { scroll: false });
+      const timer = window.setTimeout(() => {
+        router.replace(`/products${nextQuery ? `?${nextQuery}` : ""}`, { scroll: false });
+      }, 250);
+      return () => window.clearTimeout(timer);
     }
   }, [
     availability,
     category,
+    certification,
     destinationCountry,
     hsCode,
     includeDemo,
     maxMoq,
+    maxPriceUsd,
     minMoq,
+    minPriceUsd,
     originCountry,
     page,
     q,
@@ -115,6 +144,26 @@ function ProductsContent() {
     verificationStatus,
   ]);
 
+  // Load persisted product shortlist from PostgreSQL
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let active = true;
+    apiFetch<SavedLeadOut[] | PaginatedResponse<SavedLeadOut>>("/leads?target_type=product")
+      .then((res) => {
+        if (!active) return;
+        const list = Array.isArray(res) ? res : res.items || [];
+        const map: Record<string, string> = {};
+        for (const lead of list) {
+          map[lead.target_id] = lead.id;
+        }
+        setSavedProductLeadMap(map);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated]);
+
   const queryParams = useCallback(
     () => ({
       q: q.trim() || undefined,
@@ -124,6 +173,9 @@ function ProductsContent() {
       hs_code: hsCode.trim() || undefined,
       min_moq: minMoq || undefined,
       max_moq: maxMoq || undefined,
+      min_price_usd: minPriceUsd || undefined,
+      max_price_usd: maxPriceUsd || undefined,
+      certification: certification || undefined,
       unit: unit || undefined,
       availability: availability || undefined,
       verification_status: verificationStatus || undefined,
@@ -140,6 +192,9 @@ function ProductsContent() {
       hsCode,
       minMoq,
       maxMoq,
+      minPriceUsd,
+      maxPriceUsd,
+      certification,
       unit,
       availability,
       verificationStatus,
@@ -149,76 +204,26 @@ function ProductsContent() {
     ]
   );
 
-  const fetchProducts = useCallback(async (signal?: AbortSignal) => {
-    const requestId = ++requestSequence.current;
-    setLoading(true);
-    try {
-      const qs = buildQueryString(queryParams());
-      const res = await apiFetch<PaginatedResponse<ProductOut>>(`/products${qs}`, {
-        auth: false,
-        signal,
-      });
-      if (signal?.aborted || requestId !== requestSequence.current) return;
-      setItems(res.items || []);
-      setTotal(res.total || 0);
-      setError(null);
-      void trackEvent({
-        event_name: "search_executed",
-        category_slug: category || undefined,
-        country_code: originCountry || undefined,
-        metadata: { scope: "products", result_count: res.total || 0 },
-      });
-    } catch (err) {
-      if (signal?.aborted || requestId !== requestSequence.current) return;
-      setError(err);
-    } finally {
-      if (!signal?.aborted && requestId === requestSequence.current) {
-        setLoading(false);
-      }
-    }
-  }, [queryParams, category, originCountry]);
+  const { data, loading, error, retry } = usePublicData<PaginatedResponse<ProductOut>>(
+    `/products${buildQueryString(queryParams())}`,
+    250
+  );
+  const items = data?.items ?? [];
+  const total = data?.total ?? 0;
 
   useEffect(() => {
-    const controller = new AbortController();
-    let active = true;
-    Promise.resolve().then(() => {
-      if (active) void fetchProducts(controller.signal);
+    if (!data) return;
+    void trackEvent({
+      event_name: "search_executed",
+      category_slug: category || undefined,
+      country_code: originCountry || undefined,
+      metadata: { scope: "products", result_count: data.total },
     });
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [fetchProducts]);
+  }, [data, category, originCountry]);
 
-  const toggleSelect = (id: string) => {
-    const product = items.find((item) => item.id === id);
-    if (product) selectedProducts.current.set(id, product);
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
-  };
-
-  const handleExportCsv = () => {
-    if (selectedIds.length) {
-      const rows = selectedIds.map((id) => selectedProducts.current.get(id)).filter((p): p is ProductOut => Boolean(p));
-      const cell = (value: unknown) => {
-        const raw = String(value ?? "");
-        const safe = /^[\s]*[=+@-]/.test(raw) ? "'" + raw : raw;
-        return '"' + safe.replaceAll('"', '""') + '"';
-      };
-      const csv = [
-        ["Product", "HS code", "Origin", "MOQ", "Unit", "Minimum price USD", "Maximum price USD", "Supplier", "Verification", "Demo"],
-        ...rows.map((p) => [p.title, p.hs_code, p.origin_country, p.moq, p.unit, p.price_min_usd, p.price_max_usd, p.supplier_name, p.supplier_verification_status, p.is_demo ? "Yes" : "No"]),
-      ].map((row) => row.map(cell).join(",")).join("\r\n");
-      const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "agroverse-shortlist.csv";
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setFeedback(`Exported ${rows.length} selected products.`);
-      return;
-    }
+  const handleExportCsv = async () => {
+    setExporting(true);
+    setFeedback(null);
     const qs = buildQueryString({
       ...queryParams(),
       page: undefined,
@@ -227,29 +232,81 @@ function ProductsContent() {
     void trackEvent({
       event_name: "shortlist_exported",
       category_slug: category || undefined,
-      metadata: { selected_count: selectedIds.length },
+      metadata: { result_count: total },
     });
-    window.open(`${API_BASE_URL}/products/export${qs}`, "_blank", "noopener");
+    try {
+      const blob = await apiFetch<Blob>(`/products/export${qs}`, {
+        auth: isAuthenticated,
+        responseType: "blob",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "agroverse-products.csv";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      setFeedback("Exported filtered agricultural listings to CSV.");
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : "Failed to export CSV.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleExportMarkdown = () => {
+    const lines = items
+      .map((p) => {
+        const price =
+          p.price_min_usd != null
+            ? `$${p.price_min_usd}${p.price_max_usd ? `–$${p.price_max_usd}` : ""} / ${p.unit}`
+            : "Price on request";
+        return `- **${p.title}** (HS ${p.hs_code}) · Origin: ${p.origin_country} · MOQ: ${p.moq} ${p.unit} · ${price} · Supplier Verification: ${p.supplier_verification_status || p.company_verification_status || "unverified"}`;
+      })
+      .join("\n");
+    const md = [
+      `# AGROVERSE Agricultural Product Search Report`,
+      ``,
+      `Page ${page} · Total Matching Listings: ${total} · Category: ${category || "All"} · HS: ${hsCode || "All"}`,
+      ``,
+      lines || "- No matching listings on this page.",
+    ].join("\n");
+    downloadMarkdownReport("agroverse-products-report.md", md);
+    setFeedback(`Downloaded Markdown report for ${items.length} listed agricultural products.`);
   };
 
   const handleSaveLead = async (product: ProductOut) => {
     if (!isAuthenticated) {
-      setFeedback("Sign in to save products to Saved Leads.");
+      setFeedback("Sign in to save products to your PostgreSQL shortlist.");
       return;
     }
+    const existingLeadId = savedProductLeadMap[product.id];
     try {
-      await apiFetch("/leads", {
-        method: "POST",
-        body: JSON.stringify({
-          target_type: "product",
-          target_id: product.id,
-          notes: `Shortlisted product: ${product.title} (HS ${product.hs_code})`,
-          tags: [product.category_slug, product.origin_country],
-        }),
-      });
-      setFeedback(`Saved "${product.title}" to Saved Leads.`);
+      if (existingLeadId) {
+        await apiFetch(`/leads/${existingLeadId}`, { method: "DELETE" });
+        setSavedProductLeadMap((prev) => {
+          const next = { ...prev };
+          delete next[product.id];
+          return next;
+        });
+        setFeedback(`Removed "${product.title}" from Shortlist.`);
+      } else {
+        const created = await apiFetch<SavedLeadOut>("/leads", {
+          method: "POST",
+          body: JSON.stringify({
+            target_type: "product",
+            target_id: product.id,
+            notes: `Shortlisted product: ${product.title} (HS ${product.hs_code})`,
+            tags: [product.category_slug, product.origin_country],
+          }),
+        });
+        setSavedProductLeadMap((prev) => ({ ...prev, [product.id]: created.id }));
+        void trackEvent({ event_name: "shortlist_saved" }).catch(() => undefined);
+        setFeedback(`Saved "${product.title}" to Shortlist.`);
+      }
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "Could not save lead.");
+      setFeedback(err instanceof Error ? err.message : "Could not update shortlist.");
     }
   };
 
@@ -261,10 +318,13 @@ function ProductsContent() {
     setHsCode("");
     setMinMoq("");
     setMaxMoq("");
+    setMinPriceUsd("");
+    setMaxPriceUsd("");
+    setCertification("");
     setUnit("");
     setAvailability("");
     setVerificationStatus("");
-    setIncludeDemo(true);
+    setIncludeDemo(false);
     setSort("newest");
     setPage(1);
   };
@@ -272,12 +332,12 @@ function ProductsContent() {
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-white sm:text-3xl">
-            Find the right product
+        <div className="directory-heading">
+          <h1 className="text-2xl font-bold text-ink sm:text-3xl">
+            {t("Agricultural products")}
           </h1>
-          <p className="mt-1 text-xs text-slate-400">
-            Compare specifications, minimum orders and supplier details. Photography illustrates the commodity; request actual batch photos from the supplier.
+          <p className="mt-1 text-xs text-muted">
+            Compare product specifications, minimum orders, indicative prices and supplier profiles.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -286,59 +346,80 @@ function ProductsContent() {
             onClick={() => setShowFilters((v) => !v)}
             aria-expanded={showFilters}
             aria-controls="product-filters"
-            className="btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs lg:hidden"
+            className="btn-secondary inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 px-3 py-2 text-xs lg:hidden"
           >
             <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
             Filters
           </button>
+          <Link
+            href="/shortlist"
+            className="btn-secondary inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 px-3 py-2 text-xs"
+          >
+            <Bookmark className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
+            Shortlist
+          </Link>
           <button
             type="button"
-            onClick={handleExportCsv}
-            className="btn-amber inline-flex items-center gap-1.5 px-3.5 py-2 text-xs"
+            disabled={exporting}
+            onClick={() => void handleExportCsv()}
+            className="btn-amber inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 px-3.5 py-2 text-xs"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            {selectedIds.length > 0 ? `Export shortlist (${selectedIds.length})` : "Export search results"}
+            {exporting ? "Exporting…" : "Export search results"}
+          </button>
+          <button
+            type="button"
+            disabled={items.length === 0}
+            onClick={handleExportMarkdown}
+            className="btn-secondary inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 px-3 py-2 text-xs disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            Report MD
           </button>
         </div>
       </div>
 
       {feedback && (
-        <div className="mt-4 rounded-lg border border-[#00d084]/40 bg-[#00d084]/10 px-4 py-2.5 text-xs text-[#00d084]">
+        <div className="mt-4 rounded-lg border border-[#00d084]/40 bg-[#00d084]/12 px-4 py-2.5 text-xs font-medium text-brand">
           {feedback}
         </div>
       )}
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-[280px_1fr]">
+      <div className="mt-6 grid gap-6 lg:grid-cols-[290px_1fr]">
         <aside
           id="product-filters"
           aria-label="Product filters"
           className={`panel h-fit space-y-4 p-4 ${showFilters ? "block" : "hidden lg:block"}`}
         >
           <div className="flex items-center justify-between">
-            <h2 className="flex items-center gap-1.5 text-sm font-semibold text-white">
-              <Filter className="h-4 w-4 text-[#00d084]" aria-hidden="true" />
+            <h2 className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+              <Filter className="h-4 w-4 text-brand" aria-hidden="true" />
               Search Filters
             </h2>
             <button
               type="button"
               onClick={resetFilters}
-              className="text-xs text-[#00d084] hover:underline"
+              className="min-h-[32px] text-xs font-semibold text-brand hover:underline"
             >
               Reset
             </button>
           </div>
 
           <div>
-            <label htmlFor="filter-q" className="mb-1 block text-xs text-slate-300">
+            <label htmlFor="filter-q" className="mb-1 block text-xs text-muted">
               Keyword / Product
             </label>
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-500" />
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted" />
               <input
                 id="filter-q"
                 type="search"
+                maxLength={160}
                 value={q}
-                onChange={(e) => { setQ(e.target.value); setPage(1); }}
+                onChange={(e) => {
+                  setQ(e.target.value);
+                  setPage(1);
+                }}
                 placeholder="Basmati, cumin, sesame..."
                 className="input-dark pl-8"
               />
@@ -346,66 +427,88 @@ function ProductsContent() {
           </div>
 
           <div>
-            <label htmlFor="filter-category" className="mb-1 block text-xs text-slate-300">
+            <label htmlFor="filter-category" className="mb-1 block text-xs text-muted">
               Agricultural Category
             </label>
             <select
               id="filter-category"
               value={category}
-              onChange={(e) => { setCategory(e.target.value); setPage(1); }}
+              onChange={(e) => {
+                setCategory(e.target.value);
+                setPage(1);
+              }}
               className="input-dark"
             >
               <option value="">All 10 Categories</option>
               {AG_CATEGORIES.map((c) => (
-                <option key={c.slug} value={c.slug}>{c.name}</option>
+                <option key={c.slug} value={c.slug}>
+                  {c.name}
+                </option>
               ))}
             </select>
           </div>
 
           <div>
-            <label htmlFor="filter-hs" className="mb-1 block text-xs text-slate-300">
-              HS Code Prefix
+            <label htmlFor="filter-hs" className="mb-1 block text-xs text-muted">
+              HS Code Prefix (or type commodity)
             </label>
-            <input
+            <HsSuggestInput
               id="filter-hs"
-              type="text"
               value={hsCode}
-              onChange={(e) => { setHsCode(e.target.value); setPage(1); }}
-              placeholder="e.g. 100630"
-              className="input-dark font-mono"
+              onChange={(val) => {
+                setHsCode(val);
+                setPage(1);
+              }}
+              onSelectSuggestion={(s) => {
+                if (s.mappedCategory && !category) {
+                  setCategory(s.mappedCategory);
+                }
+                setPage(1);
+              }}
+              placeholder="100630 or 'turmeric'"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label htmlFor="filter-origin" className="mb-1 block text-xs text-slate-300">
+              <label htmlFor="filter-origin" className="mb-1 block text-xs text-muted">
                 Origin Country
               </label>
               <select
                 id="filter-origin"
                 value={originCountry}
-                onChange={(e) => { setOriginCountry(e.target.value); setPage(1); }}
+                onChange={(e) => {
+                  setOriginCountry(e.target.value);
+                  setPage(1);
+                }}
                 className="input-dark"
               >
                 <option value="">Any</option>
                 {COMMON_COUNTRIES.map((c) => (
-                  <option key={c.code} value={c.code}>{c.code} · {c.name}</option>
+                  <option key={c.code} value={c.code}>
+                    {c.code} · {c.name}
+                  </option>
                 ))}
               </select>
             </div>
             <div>
-              <label htmlFor="filter-dest" className="mb-1 block text-xs text-slate-300">
+              <label htmlFor="filter-dest" className="mb-1 block text-xs text-muted">
                 Destination
               </label>
               <select
                 id="filter-dest"
                 value={destinationCountry}
-                onChange={(e) => { setDestinationCountry(e.target.value); setPage(1); }}
+                onChange={(e) => {
+                  setDestinationCountry(e.target.value);
+                  setPage(1);
+                }}
                 className="input-dark"
               >
                 <option value="">Any</option>
                 {COMMON_COUNTRIES.map((c) => (
-                  <option key={c.code} value={c.code}>{c.code} · {c.name}</option>
+                  <option key={c.code} value={c.code}>
+                    {c.code} · {c.name}
+                  </option>
                 ))}
               </select>
             </div>
@@ -413,7 +516,44 @@ function ProductsContent() {
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label htmlFor="filter-min-moq" className="mb-1 block text-xs text-slate-300">
+              <label htmlFor="filter-min-price" className="mb-1 block text-xs text-muted">
+                Min Price (USD)
+              </label>
+              <input
+                id="filter-min-price"
+                type="number"
+                min="0"
+                step="0.01"
+                value={minPriceUsd}
+                onChange={(e) => {
+                  setMinPriceUsd(e.target.value);
+                  setPage(1);
+                }}
+                className="input-dark"
+              />
+            </div>
+            <div>
+              <label htmlFor="filter-max-price" className="mb-1 block text-xs text-muted">
+                Max Price (USD)
+              </label>
+              <input
+                id="filter-max-price"
+                type="number"
+                min="0"
+                step="0.01"
+                value={maxPriceUsd}
+                onChange={(e) => {
+                  setMaxPriceUsd(e.target.value);
+                  setPage(1);
+                }}
+                className="input-dark"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label htmlFor="filter-min-moq" className="mb-1 block text-xs text-muted">
                 Min MOQ
               </label>
               <input
@@ -421,12 +561,15 @@ function ProductsContent() {
                 type="number"
                 min="0"
                 value={minMoq}
-                onChange={(e) => { setMinMoq(e.target.value); setPage(1); }}
+                onChange={(e) => {
+                  setMinMoq(e.target.value);
+                  setPage(1);
+                }}
                 className="input-dark"
               />
             </div>
             <div>
-              <label htmlFor="filter-max-moq" className="mb-1 block text-xs text-slate-300">
+              <label htmlFor="filter-max-moq" className="mb-1 block text-xs text-muted">
                 Max MOQ
               </label>
               <input
@@ -434,7 +577,10 @@ function ProductsContent() {
                 type="number"
                 min="0"
                 value={maxMoq}
-                onChange={(e) => { setMaxMoq(e.target.value); setPage(1); }}
+                onChange={(e) => {
+                  setMaxMoq(e.target.value);
+                  setPage(1);
+                }}
                 className="input-dark"
               />
             </div>
@@ -442,29 +588,37 @@ function ProductsContent() {
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label htmlFor="filter-unit" className="mb-1 block text-xs text-slate-300">
+              <label htmlFor="filter-unit" className="mb-1 block text-xs text-muted">
                 Unit
               </label>
               <select
                 id="filter-unit"
                 value={unit}
-                onChange={(e) => { setUnit(e.target.value); setPage(1); }}
+                onChange={(e) => {
+                  setUnit(e.target.value);
+                  setPage(1);
+                }}
                 className="input-dark"
               >
                 <option value="">Any</option>
                 {COMMON_UNITS.map((u) => (
-                  <option key={u} value={u}>{u}</option>
+                  <option key={u} value={u}>
+                    {u}
+                  </option>
                 ))}
               </select>
             </div>
             <div>
-              <label htmlFor="filter-avail" className="mb-1 block text-xs text-slate-300">
+              <label htmlFor="filter-avail" className="mb-1 block text-xs text-muted">
                 Availability
               </label>
               <select
                 id="filter-avail"
                 value={availability}
-                onChange={(e) => { setAvailability(e.target.value); setPage(1); }}
+                onChange={(e) => {
+                  setAvailability(e.target.value);
+                  setPage(1);
+                }}
                 className="input-dark"
               >
                 <option value="">Any</option>
@@ -476,13 +630,38 @@ function ProductsContent() {
           </div>
 
           <div>
-            <label htmlFor="filter-verif" className="mb-1 block text-xs text-slate-300">
-              Verification Status
+            <label htmlFor="filter-cert" className="mb-1 block text-xs text-muted">
+              Certification
+            </label>
+            <select
+              id="filter-cert"
+              value={certification}
+              onChange={(e) => {
+                setCertification(e.target.value);
+                setPage(1);
+              }}
+              className="input-dark"
+            >
+              <option value="">Any Certification</option>
+              {AGRI_CERTIFICATIONS.map((cert) => (
+                <option key={cert} value={cert}>
+                  {cert}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="filter-verif" className="mb-1 block text-xs text-muted">
+              Supplier Verification
             </label>
             <select
               id="filter-verif"
               value={verificationStatus}
-              onChange={(e) => { setVerificationStatus(e.target.value); setPage(1); }}
+              onChange={(e) => {
+                setVerificationStatus(e.target.value);
+                setPage(1);
+              }}
               className="input-dark"
             >
               <option value="">All</option>
@@ -493,64 +672,78 @@ function ProductsContent() {
           </div>
 
           <div>
-            <label htmlFor="filter-sort" className="mb-1 block text-xs text-slate-300">
+            <label htmlFor="filter-sort" className="mb-1 block text-xs text-muted">
               Sort By
             </label>
             <select
               id="filter-sort"
               value={sort}
-              onChange={(e) => setSort(e.target.value)}
+              onChange={(e) => {
+                setSort(e.target.value);
+                setPage(1);
+              }}
               className="input-dark"
             >
               <option value="newest">Newest</option>
+              <option value="verified">Verified Suppliers First</option>
+              <option value="price_asc">Price: Low to High</option>
+              <option value="price_desc">Price: High to Low</option>
               <option value="moq_asc">MOQ: Low to High</option>
               <option value="moq_desc">MOQ: High to Low</option>
             </select>
           </div>
 
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-muted">
             <input
               type="checkbox"
               checked={includeDemo}
-              onChange={(e) => { setIncludeDemo(e.target.checked); setPage(1); }}
+              onChange={(e) => {
+                setIncludeDemo(e.target.checked);
+                setPage(1);
+              }}
               className="h-4 w-4 accent-[#00d084]"
             />
-            Include demo listings
+            Show sample fixtures
           </label>
         </aside>
 
         <section>
-          <div className="mb-4 flex items-center justify-between text-xs text-slate-400">
-            <span>{loading ? "Searching..." : `${total} listings found`}</span>
-            {selectedIds.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setSelectedIds([])}
-                className="text-[#f59e0b] hover:underline"
-              >
-                Clear selection ({selectedIds.length})
-              </button>
-            )}
+          <div className="mb-4 flex items-center justify-between text-xs text-muted">
+            <span role="status">
+              {loading
+                ? "Searching..."
+                : error
+                  ? "Search unavailable"
+                  : `${total} ${total === 1 ? "listing" : "listings"} found`}
+            </span>
           </div>
 
           {loading ? (
             <LoadingSkeleton rows={4} />
           ) : error ? (
-            <ErrorBanner
-              error={error}
-              onRetry={() => {
-                setLoading(true);
-                void fetchProducts();
-              }}
-            />
+            <ErrorBanner error={error} onRetry={retry} />
           ) : items.length === 0 ? (
             <EmptyState
-              title="No matching agricultural products"
-              description="Try broadening your HS code, origin country, MOQ range, or include demo listings."
+              title="No matching live agricultural products"
+              description="Try broadening your filters, publish your own produce listing, or enable sample fixtures to preview demonstration records."
               action={
-                <button type="button" onClick={resetFilters} className="btn-primary px-4 py-2 text-xs">
-                  Clear Filters
-                </button>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {!includeDemo && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIncludeDemo(true);
+                        setPage(1);
+                      }}
+                      className="btn-secondary min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs"
+                    >
+                      Show sample fixtures
+                    </button>
+                  )}
+                  <button type="button" onClick={resetFilters} className="btn-primary min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs">
+                    Clear Filters
+                  </button>
+                </div>
               }
             />
           ) : (
@@ -560,28 +753,27 @@ function ProductsContent() {
                   <ProductCard
                     key={product.id}
                     product={product}
-                    selected={selectedIds.includes(product.id)}
-                    onToggleSelect={toggleSelect}
+                    saved={Boolean(isAuthenticated && savedProductLeadMap[product.id])}
                     onSaveLead={(p) => void handleSaveLead(p)}
                   />
                 ))}
               </div>
               {total > 12 && (
-                <div className="mt-6 flex items-center justify-center gap-3">
+                <div className="mt-6 flex items-center justify-center gap-3 text-xs">
                   <button
                     type="button"
                     disabled={page <= 1}
                     onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    className="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40"
+                    className="btn-secondary min-h-[44px] sm:min-h-[34px] px-3 py-1.5 disabled:opacity-40"
                   >
                     Previous
                   </button>
-                  <span className="text-xs text-slate-300">Page {page}</span>
+                  <span className="text-muted">Page {page}</span>
                   <button
                     type="button"
                     disabled={page * 12 >= total}
                     onClick={() => setPage((p) => p + 1)}
-                    className="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40"
+                    className="btn-secondary min-h-[44px] sm:min-h-[34px] px-3 py-1.5 disabled:opacity-40"
                   >
                     Next
                   </button>
@@ -591,6 +783,8 @@ function ProductsContent() {
           )}
         </section>
       </div>
+
+      <PremiumServicesBanner context="Core agricultural product search, HS filtering, supplier verification badges, shortlisting, and CSV/Markdown exports are 100% free." />
     </div>
   );
 }

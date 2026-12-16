@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 
 logger = logging.getLogger("agroverse.scheduler_tick")
 
@@ -18,6 +19,7 @@ def run_scheduler_tick(*, max_jobs: int = 5, max_monitor_rules: int = 5) -> dict
     from app.services.ask_dispatch import run_next_job
     from app.services.monitor_scheduler import run_due_monitor_rules
 
+    started = time.perf_counter()
     jobs_processed = 0
     for _ in range(max(0, max_jobs)):
         try:
@@ -29,6 +31,36 @@ def run_scheduler_tick(*, max_jobs: int = 5, max_monitor_rules: int = 5) -> dict
 
     prune_rate_limit_windows()
     monitor_rules_processed = run_due_monitor_rules(max_rules=max(0, max_monitor_rules))
+    try:
+        from app.services.sourcing_recommendations import run_sourcing_tick
+
+        sourcing_processed = run_sourcing_tick(limit=10) if max_monitor_rules > 0 else 0
+    except Exception:
+        sourcing_processed = 0
+        logger.warning("Sourcing search evaluation failed")
+    try:
+        from app.services.trade_operations_scheduler import run_trade_overdue_tick
+        run_trade_overdue_tick()
+    except Exception:
+        logger.warning("Trade operations alert evaluation failed")
+    # Operational checks use database state and a loopback-only model probe.
+    # A monitoring failure must not interrupt durable research processing.
+    try:
+        from app.core.database import get_admin_session
+        from app.services.admin_operations import sync_alerts
+
+        with get_admin_session() as db:
+            sync_alerts(db)
+            db.commit()
+    except Exception:
+        logger.warning("Operational alert evaluation failed")
+    logger.info("Scheduler tick completed", extra={"extra_fields": {
+        "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+        "jobs_processed": jobs_processed,
+        "job_budget_reached": max_jobs > 0 and jobs_processed >= max_jobs,
+        "monitor_rules_processed": monitor_rules_processed,
+        "sourcing_processed": sourcing_processed,
+    }})
     return {
         "jobs_processed": jobs_processed,
         "monitor_rules_processed": monitor_rules_processed,

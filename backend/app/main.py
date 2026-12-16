@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.ask import router as ask_router
 from app.api.v1 import (
+    account_workspace,
     admin,
     agent_memory,
     auth,
@@ -30,26 +31,27 @@ from app.api.v1 import (
     rfqs,
     verification,
 )
+from app.api.v1.agent_approvals import router as agent_approvals_router
+from app.api.v1.agri_data import router as agri_data_router
+from app.api.v1.billing import router as billing_router
+from app.api.v1.enterprise import router as enterprise_router
+from app.api.v1.localization import router as localization_router
+from app.api.v1.market_workspace import router as market_workspace_router
+from app.api.v1.sourcing import router as sourcing_router
+from app.api.v1.support import router as support_router
+from app.api.v1.trade_operations import router as trade_operations_router
 from app.core.config import get_settings, validate_production_configuration
 from app.core.database import SessionLocal, get_admin_session, set_rls_context
 from app.core.security import AuthContext, get_current_auth
 from app.crm_campaigns.router import router as crm_campaigns_router
 from app.models import Company, OrgQuota, Product
 from app.outreach_crm.research_router import router as outreach_research_router
+from app.security import configure_structured_logging, register_security_middleware, security_router
+from app.security.body_limit import RequestBodyLimitMiddleware
 from app.services.email import get_email_adapter
+from app.services.localization import validation_message
 from app.services.seed import seed_demo_data
 from app.trade_ai.ai_adapter import AIProviderUnavailableError
-
-try:
-    from app.security import (
-        configure_structured_logging,
-        register_security_middleware,
-        security_router,
-    )
-except ImportError:  # pragma: no cover
-    configure_structured_logging = None
-    register_security_middleware = None
-    security_router = None
 
 logger = logging.getLogger("agroverse.main")
 
@@ -97,8 +99,13 @@ async def lifespan(app: FastAPI):
 
 
 def _build_trade_ai_router(app: FastAPI):
+    from app.services.trade_ai_store import SQLAlchemyOutreachDraftStore, SQLAlchemyResearchJobStore
     from app.trade_ai import OutreachDraftService, TradeAIContext, TradeAIDependencies, create_trade_ai_router
-    from app.trade_ai.ingestion import persist_aggregate_flows
+    from app.trade_ai.adapters import TradeDataAdapterRegistry
+    from app.trade_ai.ai_adapter import AIAdapterManager
+    from app.trade_ai.ingestion import persist_aggregate_flows, read_aggregate_flows
+    from app.trade_ai.matching import MatchingEngine
+    from app.trade_ai.research_runner import ResearchJobRunner
     from app.trade_ai.schemas import MatchCandidate
 
     def trade_ai_auth(auth: AuthContext = Depends(get_current_auth)) -> TradeAIContext:
@@ -121,12 +128,18 @@ def _build_trade_ai_router(app: FastAPI):
                 )
                 .all()
             )
+            from app.services.marketplace_quality import public_trust
+            set_rls_context(db, bypass=True)
+            try:
+                trust = public_trust(db, list({p.company_id for p in products}))
+            finally:
+                set_rls_context(db, role="anonymous", bypass=False)
             items: list[MatchCandidate] = []
             for p in products:
                 comp = p.company
                 tier = (
                     "verified_registry"
-                    if (comp and comp.verification_status == "verified")
+                    if trust.get(p.company_id, {}).get("status") == "verified"
                     else "unverified"
                 )
                 items.append(
@@ -185,6 +198,25 @@ def _build_trade_ai_router(app: FastAPI):
         finally:
             db.close()
 
+    def read_trade_observations(
+        *,
+        hs_code: str | None = None,
+        reporter_country: str | None = None,
+        partner_country: str | None = None,
+        include_demo: bool = True,
+    ) -> list:
+        db = SessionLocal()
+        try:
+            return read_aggregate_flows(
+                db,
+                hs_code=hs_code,
+                reporter_country=reporter_country,
+                partner_country=partner_country,
+                include_demo=include_demo,
+            )
+        finally:
+            db.close()
+
     class _BackendEmailTransport:
         def send_single(
             self,
@@ -202,12 +234,31 @@ def _build_trade_ai_router(app: FastAPI):
             )
             return res.message_id
 
+    registry = TradeDataAdapterRegistry()
+    ai_manager = AIAdapterManager()
+    matching_engine = MatchingEngine()
     deps = TradeAIDependencies(
+        registry=registry,
+        matching_engine=matching_engine,
+        ai_manager=ai_manager,
         auth_dependency=trade_ai_auth,
         candidate_provider=candidate_provider,
         quota_check=quota_check,
         observation_persister=persist_trade_observations,
-        outreach_service=OutreachDraftService(transport=_BackendEmailTransport()),
+        observation_reader=read_trade_observations,
+        research_runner=ResearchJobRunner(
+            registry=registry,
+            matching_engine=matching_engine,
+            ai_manager=ai_manager,
+            store=SQLAlchemyResearchJobStore(),
+            candidate_provider=candidate_provider,
+            observation_reader=read_trade_observations,
+        ),
+        outreach_service=OutreachDraftService(
+            ai_manager=ai_manager,
+            transport=_BackendEmailTransport(),
+            store=SQLAlchemyOutreachDraftStore(),
+        ),
     )
     return create_trade_ai_router(deps, prefix="/api/v1/trade-ai")
 
@@ -221,15 +272,17 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    app.add_middleware(RequestBodyLimitMiddleware, max_upload_bytes=settings.MAX_UPLOAD_BYTES)
     if register_security_middleware is not None:
         register_security_middleware(app)
 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-Turnstile-Token", "Last-Event-ID", "Idempotency-Key"],
+        expose_headers=["X-Request-ID", "Retry-After"],
     )
 
     @app.exception_handler(HTTPException)
@@ -262,14 +315,19 @@ def create_app() -> FastAPI:
         request: Request, exc: RequestValidationError
     ) -> JSONResponse:
         req_id = getattr(getattr(request, "state", None), "request_id", None)
+        # Pydantic context may contain exception objects and input may contain credentials.
+        errors = [{key: error[key] for key in ("loc", "msg", "type") if key in error} for error in exc.errors()]
+        language = request.headers.get("accept-language", "en")
+        for error in errors:
+            error["msg"] = validation_message(language, error.get("type", ""), error.get("msg", ""))
         return JSONResponse(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             content={
-                "detail": exc.errors(),
+                "detail": errors,
                 "error": {
                     "code": "VALIDATION_ERROR",
-                    "message": "Request validation failed.",
-                    "details": {"errors": exc.errors()},
+                    "message": "Request validation failed. " + (errors[0]["msg"] if errors else ""),
+                    "details": {"errors": errors},
                     "request_id": req_id,
                 },
             },
@@ -301,6 +359,7 @@ def create_app() -> FastAPI:
     prefix = settings.API_V1_PREFIX
     app.include_router(health.router, prefix=prefix)
     app.include_router(auth.router, prefix=prefix)
+    app.include_router(account_workspace.router, prefix=prefix)
     app.include_router(catalog.router, prefix=prefix)
     app.include_router(email.router, prefix=prefix)
     app.include_router(rfqs.router, prefix=prefix)
@@ -310,12 +369,23 @@ def create_app() -> FastAPI:
     app.include_router(verification.router, prefix=prefix)
     app.include_router(leads.router, prefix=prefix)
     app.include_router(admin.router, prefix=prefix)
+    from app.api.v1.admin_operations import router as admin_operations_router
+    app.include_router(admin_operations_router, prefix=prefix)
     app.include_router(agent_memory.router, prefix=prefix)
+    app.include_router(agent_approvals_router, prefix=prefix)
     app.include_router(platform.router, prefix=prefix)
+    app.include_router(support_router, prefix=prefix)
     app.include_router(integrations.router, prefix=prefix)
     if security_router is not None:
         app.include_router(security_router, prefix=f"{prefix}/security")
     app.include_router(ask_router)
+    app.include_router(market_workspace_router, prefix=prefix)
+    app.include_router(sourcing_router, prefix=prefix)
+    app.include_router(trade_operations_router, prefix=prefix)
+    app.include_router(agri_data_router, prefix=prefix)
+    app.include_router(billing_router, prefix=prefix)
+    app.include_router(enterprise_router, prefix=prefix)
+    app.include_router(localization_router, prefix=prefix)
     app.include_router(crm_campaigns_router, prefix=prefix)
     app.include_router(outreach_research_router, prefix=prefix)
 

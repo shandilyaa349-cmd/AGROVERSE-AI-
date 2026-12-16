@@ -25,15 +25,15 @@ export function ConsentBanner() {
   return (
     <aside
       aria-label="Analytics privacy consent"
-      className="w-full border-t border-[#dedfd4] bg-[#fffefa] px-4 py-5 sm:px-6"
+      className="w-full border-t border-line bg-paper px-4 py-5 sm:px-6"
     >
       <div className="mx-auto flex max-w-7xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="text-sm text-slate-300">
-          <p className="font-semibold text-white">Aggregate Analytics Preference</p>
-          <p className="mt-0.5 text-slate-400">
+        <div className="text-sm text-muted">
+          <p className="font-semibold text-ink">Aggregate Analytics Preference</p>
+          <p className="mt-0.5 text-muted">
             Allow privacy-safe aggregate journey metrics (search, shortlist CSV, RFQ creation)? Zero personal emails, names, or IPs are stored.{" "}
-            <Link href="/privacy" className="text-[#00d084] underline">
-              Privacy & Data Rights
+            <Link href="/privacy" className="text-brand underline">
+              Privacy &amp; Data Rights
             </Link>
           </p>
         </div>
@@ -41,14 +41,14 @@ export function ConsentBanner() {
           <button
             type="button"
             onClick={() => setAnalyticsConsent("denied")}
-            className="btn-secondary px-3 py-1.5 text-xs"
+            className="btn-secondary !min-h-[38px] px-3 py-1.5 text-xs"
           >
             Decline
           </button>
           <button
             type="button"
             onClick={() => setAnalyticsConsent("granted")}
-            className="btn-primary px-3 py-1.5 text-xs"
+            className="btn-primary !min-h-[38px] px-3 py-1.5 text-xs"
           >
             Accept Aggregate Only
           </button>

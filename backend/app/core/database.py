@@ -18,7 +18,7 @@ class Base(DeclarativeBase):
     pass
 
 
-def _make_engine(url: str, *, hyperdrive: bool | None = None):
+def _make_engine(url: str, *, hyperdrive: bool | None = None, admin: bool = False):
     # Neon connection strings commonly include libpq-only options such as
     # `sslmode=require`. pg8000 uses an SSL connection by default for the
     # `postgresql+pg8000` dialect but rejects that query parameter.
@@ -61,7 +61,14 @@ def _make_engine(url: str, *, hyperdrive: bool | None = None):
         # Worker isolates cannot safely reuse Python DB sockets across requests.
         engine_options["poolclass"] = NullPool
     else:
-        engine_options.update({"pool_pre_ping": True, "pool_size": 10, "max_overflow": 20})
+        pool_settings = get_settings()
+        engine_options.update({
+            "pool_pre_ping": True,
+            "pool_size": pool_settings.DB_ADMIN_POOL_SIZE if admin else pool_settings.DB_POOL_SIZE,
+            "max_overflow": pool_settings.DB_ADMIN_MAX_OVERFLOW if admin else pool_settings.DB_MAX_OVERFLOW,
+            "pool_timeout": pool_settings.DB_POOL_TIMEOUT_SECONDS,
+            "pool_recycle": pool_settings.DB_POOL_RECYCLE_SECONDS,
+        })
     return create_engine(url, **engine_options)
 
 
@@ -72,6 +79,7 @@ engine = _make_engine(
 )
 admin_engine = _make_engine(
     settings.DATABASE_ADMIN_URL,
+    admin=True,
     hyperdrive=os.environ.get("AGROVERSE_HYPERDRIVE_ADMIN_DATABASE_URL") == "1",
 )
 
@@ -89,6 +97,7 @@ def configure_engines() -> None:
     )
     admin_engine = _make_engine(
         settings.DATABASE_ADMIN_URL,
+        admin=True,
         hyperdrive=os.environ.get("AGROVERSE_HYPERDRIVE_ADMIN_DATABASE_URL") == "1",
     )
     SessionLocal.configure(bind=engine)
@@ -96,10 +105,14 @@ def configure_engines() -> None:
 
 
 def _apply_rls_to_connection(conn, ctx: dict[str, str]) -> None:
-    conn.execute(text("SELECT set_config('app.current_user_id', :uid, true)"), {"uid": ctx["uid"]})
-    conn.execute(text("SELECT set_config('app.current_org_id', :oid, true)"), {"oid": ctx["oid"]})
-    conn.execute(text("SELECT set_config('app.current_role', :role, true)"), {"role": ctx["role"]})
-    conn.execute(text("SELECT set_config('app.bypass_rls', :bypass, true)"), {"bypass": ctx["bypass"]})
+    # One round trip, including when a transaction is reopened after commit.
+    conn.execute(
+        text("SELECT set_config('app.current_user_id', :uid, true), "
+             "set_config('app.current_org_id', :oid, true), "
+             "set_config('app.current_role', :role, true), "
+             "set_config('app.bypass_rls', :bypass, true)"),
+        ctx,
+    )
 
 
 @event.listens_for(Session, "after_begin")

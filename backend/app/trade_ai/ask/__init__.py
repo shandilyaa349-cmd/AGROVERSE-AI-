@@ -1,5 +1,20 @@
 """AGROVERSE AI V2.5 ASK runtime & Section 7 extensible integrations package."""
 
+from .agent_profiles import (
+    AGENT_PROFILES,
+    CONTRACT_TRACKER_PROFILE,
+    DEEP_RESEARCHER_PROFILE,
+    SUPPORT_AGENT_PROFILE,
+    AgentModelSpec,
+    AgentProfileSpec,
+    AgentToolPolicySpec,
+    audit_citations_and_gaps,
+    classify_source_authority,
+    decompose_research_subquestions,
+    get_agent_profile,
+    parse_model_spec,
+    prioritize_urls_by_authority,
+)
 from .integrations import BUILTIN_INTEGRATION_CATALOG, IntegrationService, integrations_feature_enabled
 from .mcp_client import ASKMCPClient, mcp_client_enabled
 from .mcp_server import MCP_EXPOSED_TOOLS, ASKMCPServer, build_fastmcp_server, mcp_server_enabled
@@ -59,6 +74,7 @@ from .schemas import (
 from .tinyfish_client import TinyFishClient, TinyFishProviderError
 
 __all__ = [
+    "AGENT_PROFILES",
     "ASKBudgeConfig",
     "ASKDepth",
     "ASKEvent",
@@ -69,11 +85,16 @@ __all__ = [
     "ASKRunRequest",
     "ASKRunResult",
     "ASKRuntimeRole",
+    "AgentModelSpec",
+    "AgentProfileSpec",
+    "AgentToolPolicySpec",
     "BUILTIN_INTEGRATION_CATALOG",
     "BUILTIN_READONLY_PLUGIN_MANIFEST",
     "BuyerActivityStatus",
+    "CONTRACT_TRACKER_PROFILE",
     "CompanyVerificationState",
     "ContactObservation",
+    "DEEP_RESEARCHER_PROFILE",
     "DEFAULT_ASK_OLLAMA_MODEL",
     "DatasetRow",
     "DatasetRunResult",
@@ -101,19 +122,26 @@ __all__ = [
     "RegistryCheckResult",
     "RegistryProvider",
     "SECTION_57_SOURCES",
+    "SUPPORT_AGENT_PROFILE",
     "SearchProvider",
     "TinyFishClient",
     "TinyFishProviderError",
     "SearchRequest",
     "SearchResponse",
     "SearchResultItem",
+    "audit_citations_and_gaps",
     "build_fastmcp_server",
+    "classify_source_authority",
     "compute_lead_score",
     "compute_manifest_checksum",
+    "decompose_research_subquestions",
     "detect_language_hint",
     "execute_builtin_apeda_plugin",
+    "get_agent_profile",
     "integrations_feature_enabled",
     "mcp_client_enabled",
     "mcp_server_enabled",
+    "parse_model_spec",
+    "prioritize_urls_by_authority",
     "validate_and_parse_manifest",
 ]

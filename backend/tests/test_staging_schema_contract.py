@@ -7,13 +7,16 @@ caller supplies explicit isolated-staging URLs and tenant identifiers.
 from __future__ import annotations
 
 import os
+import ssl
 import uuid
+from pathlib import Path
 
 import pytest
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Connection, make_url
 
-EXPECTED_ALEMBIC_HEAD = "f4b5c6d7e8f9"
+EXPECTED_ALEMBIC_HEAD = ScriptDirectory(str(Path(__file__).resolve().parents[1] / "alembic")).get_current_head()
 PRIVATE_TABLES = ("ask_documents", "ask_document_chunks", "agent_memories")
 CRUD_PRIVILEGES = ("SELECT", "INSERT", "UPDATE", "DELETE")
 
@@ -78,7 +81,25 @@ def _isolated_engine(name: str):
     parsed = make_url(value)
     if (parsed.host or "").lower() in {"localhost", "127.0.0.1", "::1"}:
         pytest.fail(f"{name} must point to an isolated managed staging branch, not loopback")
+    if parsed.drivername == "postgresql+pg8000":
+        url = parsed.difference_update_query(["sslmode", "channel_binding"])
+        return create_engine(url, connect_args={"ssl_context": ssl.create_default_context()}, pool_pre_ping=True)
     return create_engine(value, pool_pre_ping=True)
+
+
+def _assert_tls(conn):
+    # pg_stat_ssl reports the database side of a proxy. Verify the actual
+    # application connection to Neon, including its certificate and hostname.
+    host = conn.engine.url.host or ""
+    if host.endswith(".neon.tech") and conn.dialect.driver == "pg8000":
+        sock = conn.connection.driver_connection._usock
+        assert isinstance(sock, ssl.SSLSocket)
+        assert sock.context.verify_mode == ssl.CERT_REQUIRED
+        assert sock.context.check_hostname and sock.server_hostname == host
+        assert sock.version() in {"TLSv1.2", "TLSv1.3"}
+        assert sock.getpeercert()
+    else:
+        assert conn.scalar(text("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")) is True
 
 
 @pytest.mark.integration
@@ -93,10 +114,7 @@ def test_isolated_neon_schema_roles_tls_and_rls_contract():
                 conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
                 == EXPECTED_ALEMBIC_HEAD
             )
-            assert (
-                conn.execute(text("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")).scalar_one()
-                is True
-            )
+            _assert_tls(conn)
             role = conn.execute(
                 text("SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user")
             ).one()
@@ -135,10 +153,7 @@ def test_isolated_neon_schema_roles_tls_and_rls_contract():
             conn.execute(text("SET TRANSACTION READ ONLY"))
             admin_login, admin_user = conn.execute(text("SELECT session_user, current_user")).one()
             _assert_distinct_identities((runtime_login, runtime_user), (admin_login, admin_user))
-            assert (
-                conn.execute(text("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")).scalar_one()
-                is True
-            )
+            _assert_tls(conn)
             assert (
                 conn.execute(
                     text("SELECT has_table_privilege(current_user, 'public.organizations', 'SELECT')")

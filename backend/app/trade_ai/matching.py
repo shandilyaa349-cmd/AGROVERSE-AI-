@@ -214,9 +214,11 @@ class MatchingEngine:
         if req.destination_country:
             dest = _normalize_country(req.destination_country)
             supported = {_normalize_country(c) for c in cand.destination_countries}
-            if not supported or dest in supported or "GLOBAL" in supported or "WLD" in supported:
+            if dest in supported or "GLOBAL" in supported or "WLD" in supported:
                 geo_score = min(1.0, geo_score + 0.15)
-                reasons.append(f"Supports export/delivery to {dest}")
+                reasons.append(f"Listing declares destination {dest}")
+            elif not supported:
+                reasons.append("Destination coverage is not specified; confirm with supplier")
             else:
                 geo_score = max(0.0, geo_score - 0.4)
                 disqualified.append(f"Destination {dest} not in supplier corridors")
@@ -258,7 +260,7 @@ class MatchingEngine:
         if cand.verification_tier in (VerificationTier.VERIFIED_REGISTRY, VerificationTier.VERIFIED_PREMIUM):
             reasons.append(f"Registry verified ({cand.verification_tier.value})")
         if cand.availability == AvailabilityStatus.IN_STOCK:
-            reasons.append("Immediate stock available")
+            reasons.append("Listing reports in stock; confirm availability with supplier")
         elif cand.availability == AvailabilityStatus.SEASONAL:
             verification_score = max(0.0, verification_score - 0.1)
             reasons.append("Seasonal harvest availability")
@@ -286,6 +288,7 @@ class MatchingEngine:
 
         return MatchResult(
             candidate_id=cand.candidate_id,
+            company_id=cand.company_id,
             org_id=cand.org_id,
             company_name=cand.company_name,
             product_name=cand.product_name,

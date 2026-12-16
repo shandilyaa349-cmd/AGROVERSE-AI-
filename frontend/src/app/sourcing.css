@@ -1,0 +1,63 @@
+.sourcing-workspace {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: clamp(16px, 3vw, 40px);
+  display: grid;
+  gap: 24px;
+  color: var(--ink);
+}
+.sourcing-header h1 { font-size: clamp(1.8rem, 3.5vw, 3rem); line-height: 1.15; font-weight: 650; }
+.sourcing-header p, .sourcing-panel > p, .sourcing-section > p { margin-top: 8px; }
+.sourcing-kicker { display: flex; align-items: center; gap: 6px; font-size: .78rem; font-weight: 650; color: var(--emerald); }
+.sourcing-panel, .sourcing-card {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: 12px;
+  padding: clamp(16px, 2vw, 24px);
+}
+.sourcing-panel h2, .sourcing-section h2 { font-size: 1.3rem; font-weight: 650; }
+.sourcing-fields, .sourcing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+.sourcing-grid { grid-template-columns: repeat(auto-fit, minmax(min(285px, 100%), 1fr)); }
+.sourcing-fields label, .sourcing-actions label { display: grid; gap: 5px; font-size: .88rem; font-weight: 550; }
+.sourcing-workspace input:not([type=checkbox]), .sourcing-workspace select {
+  width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid var(--control-border, #798675);
+  background: var(--paper); color: inherit; border-radius: 8px;
+}
+.sourcing-checks, .sourcing-actions, .sourcing-tabs, .sourcing-section-head, .sourcing-card-head {
+  display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+}
+.sourcing-checks, .sourcing-actions, .sourcing-panel details { margin-top: 14px; }
+.sourcing-checks label, .sourcing-panel details > label { display: flex; gap: 7px; align-items: center; }
+.sourcing-actions button:not(.btn-primary), .sourcing-actions a, .sourcing-tabs button, .sourcing-section-head button {
+  border: 1px solid var(--control-line); border-radius: 8px; padding: 8px 12px; min-height: 38px;
+  display: inline-flex; align-items: center; gap: 6px; font-size: .86rem;
+}
+.sourcing-tabs button[aria-pressed=true], .sourcing-actions button[aria-pressed=true] {
+  background: var(--action); color: var(--action-ink);
+}
+.sourcing-section-head, .sourcing-card-head { justify-content: space-between; align-items: flex-start; }
+.sourcing-card h3 { font-size: 1.15rem; font-weight: 650; overflow-wrap: anywhere; }
+.sourcing-card h3 a { text-decoration: underline; text-underline-offset: 3px; }
+.sourcing-card { min-width: 0; }
+.sourcing-score { border-radius: 20px; padding: 5px 10px; background: var(--leaf); color: var(--emerald-deep); font-size: .8rem; }
+.sourcing-meta, .sourcing-card p, .sourcing-details dt { font-size: .83rem; color: var(--ink-muted); }
+.sourcing-details { display: grid; gap: 5px; margin: 12px 0; }
+.sourcing-details > div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); }
+.sourcing-details dt { text-transform: capitalize; }
+.sourcing-details dd { text-align: end; overflow-wrap: anywhere; }
+.sourcing-workspace summary { cursor: pointer; font-weight: 550; }
+.sourcing-factors { padding-inline-start: 20px; font-size: .86rem; }
+.sourcing-factors li { margin: 5px 0; }
+.sourcing-saved li { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.sourcing-alert { border: 1px solid var(--danger-line); padding: 12px; border-radius: 8px; color: var(--danger); }
+.sourcing-workspace :focus-visible { outline: 2px solid #53815b; outline-offset: 3px; }
+.sourcing-workspace button:disabled { opacity: .55; cursor: not-allowed; }
+@media (max-width: 600px) {
+  .sourcing-workspace { gap: 16px; }
+  .sourcing-actions button, .sourcing-actions a, .sourcing-tabs button { min-height: 44px; }
+}

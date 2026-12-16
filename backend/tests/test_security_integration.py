@@ -283,6 +283,7 @@ def test_tenant_isolation_id_swapping_and_role_escalation(client: TestClient) ->
             "/api/v1/rfqs",
             headers=hdr_c,
             json={
+                "confirmed": True,
                 "title": "Supplier Cannot Create RFQ",
                 "category_slug": "rice",
                 "hs_code": "100630",
@@ -314,6 +315,7 @@ def test_tenant_isolation_id_swapping_and_role_escalation(client: TestClient) ->
         "/api/v1/rfqs",
         headers=hdr_a,
         json={
+            "confirmed": True,
             "title": "Organic Turmeric Fingers Grade A",
             "category_slug": "spices",
             "hs_code": "091030",
@@ -642,7 +644,7 @@ def test_privacy_export_and_deletion_with_lawful_retention(client: TestClient) -
     del_resp = client.post(
         "/api/v1/privacy/requests",
         headers=clean_hdr,
-        json={"request_type": "deletion", "reason": "Account closure"},
+        json={"request_type": "deletion", "reason": "Account closure", "password": "CleanPass#2026!"},
     )
     assert del_resp.status_code == 201
     assert del_resp.json()["status"] == "completed"
@@ -668,6 +670,7 @@ def test_privacy_export_and_deletion_with_lawful_retention(client: TestClient) -
         "/api/v1/rfqs",
         headers=b_hdr,
         json={
+            "confirmed": True,
             "title": "Basmati Rice Order For Retention Test",
             "category_slug": "rice",
             "hs_code": "100630",
@@ -685,7 +688,7 @@ def test_privacy_export_and_deletion_with_lawful_retention(client: TestClient) -
         client.patch(
             f"/api/v1/quotes/{quote['id']}",
             headers=b_hdr,
-            json={"status": "accepted"},
+            json={"status": "accepted", "confirmed": True},
         ).status_code
         == 200
     )
@@ -695,7 +698,7 @@ def test_privacy_export_and_deletion_with_lawful_retention(client: TestClient) -
     retained_del = client.post(
         "/api/v1/privacy/requests",
         headers=b_hdr,
-        json={"request_type": "deletion", "reason": "Test statutory retention"},
+        json={"request_type": "deletion", "reason": "Test statutory retention", "password": "StrongPass#2026!"},
     )
     assert retained_del.status_code == 201
     assert retained_del.json()["status"] == "partially_retained"

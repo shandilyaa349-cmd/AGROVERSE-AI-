@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -10,7 +11,7 @@ from sqlalchemy import or_
 
 from app.core.database import SessionLocal, get_admin_session, set_rls_context
 from app.core.state_machine import apply_state_transition
-from app.models import ResearchJob
+from app.models import DatasetDefinition, MonitorRule, ResearchJob
 from app.models.organization import Membership
 
 logger = logging.getLogger("agroverse.ask_dispatch")
@@ -22,11 +23,11 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def claim_next_job() -> tuple[uuid.UUID, uuid.UUID, uuid.UUID, str, uuid.UUID] | None:
+def claim_next_job(job_id: uuid.UUID | None = None) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID, str, uuid.UUID] | None:
     """Atomically claim one due job; an expired claim is eligible for recovery."""
     with get_admin_session() as db:
         now = _now()
-        jobs = (
+        query = (
             db.query(ResearchJob)
             .filter(
                 ResearchJob.job_type.like("ask_%"),
@@ -37,12 +38,22 @@ def claim_next_job() -> tuple[uuid.UUID, uuid.UUID, uuid.UUID, str, uuid.UUID] |
                     (ResearchJob.status == "running") & (ResearchJob.lease_expires_at < now),
                 ),
             )
-            .order_by(ResearchJob.created_at)
+        )
+        if job_id is not None:
+            query = query.filter(ResearchJob.id == job_id)
+        jobs = (
+            query.order_by(ResearchJob.created_at)
             .with_for_update(skip_locked=True)
             .limit(10)
             .all()
         )
         for job in jobs:
+            params = getattr(job, "query_params", None) or {}
+            if getattr(job, "idempotency_key", None) and job.idempotency_key.startswith("monitor:") and params.get("monitor_rule_id"):
+                rule = db.query(MonitorRule).filter_by(id=uuid.UUID(params["monitor_rule_id"]),
+                    organization_id=job.organization_id, user_id=job.requested_by_user_id).first()
+                if not rule or rule.status != "active":
+                    job.cancel_requested = True
             if job.cancel_requested or job.execution_attempts >= MAX_ATTEMPTS:
                 apply_state_transition(
                     db,
@@ -59,6 +70,8 @@ def claim_next_job() -> tuple[uuid.UUID, uuid.UUID, uuid.UUID, str, uuid.UUID] |
                 )
                 job.error_message = None if job.cancel_requested else "Research stopped after repeated interrupted attempts."
                 job.completed_at = now
+                from app.services.monitor_scheduler import finish_research_monitor
+                finish_research_monitor(db, job)
                 continue
             membership = db.query(Membership).filter(
                 Membership.user_id == job.requested_by_user_id,
@@ -105,18 +118,22 @@ def claim_next_job() -> tuple[uuid.UUID, uuid.UUID, uuid.UUID, str, uuid.UUID] |
     return None
 
 
-def run_next_job() -> bool:
+def run_next_job(job_id: uuid.UUID | None = None) -> bool:
     """Run at most one claimed job; cron repeats and recovers interrupted claims."""
-    claim = claim_next_job()
+    claim = claim_next_job() if job_id is None else claim_next_job(job_id)
     if claim is None:
         return False
     job_id, org_id, user_id, role, token = claim
+    started = time.perf_counter()
+    queue_ms = 0.0
+    outcome = "dispatched"
     try:
         with SessionLocal() as db:
             set_rls_context(db, user_id=user_id, org_id=org_id, role=role, bypass=False)
             job = db.get(ResearchJob, job_id)
             if job is None or job.lease_token != token or job.status != "running":
                 return True
+            queue_ms = (_now() - job.created_at).total_seconds() * 1000
             from app.services.tinyfish_research import start_tinyfish_research_job
             if start_tinyfish_research_job(db, job=job, user_id=user_id, role=role):
                 # Remote research has its own persisted run ID and polling state.
@@ -127,9 +144,18 @@ def run_next_job() -> bool:
                     db.commit()
             else:
                 from app.services.ask_store import execute_ask_job
+                dataset_id = None
+                params = job.query_params or {}
+                if job.idempotency_key and job.idempotency_key.startswith("monitor:") and params.get("monitor_dataset_id"):
+                    candidate = db.query(DatasetDefinition).filter_by(id=uuid.UUID(params["monitor_dataset_id"]),
+                        organization_id=org_id, user_id=user_id).first()
+                    if candidate is None or str((candidate.filters_json or {}).get("monitor_rule_id")) != params.get("monitor_rule_id"):
+                        raise RuntimeError("Scheduled research dataset is unavailable")
+                    dataset_id = candidate.id
                 execute_ask_job(db, job=job, org_id=org_id, user_id=user_id,
-                                role=role, lease_token=token)
+                                role=role, lease_token=token, dataset_id=dataset_id)
     except Exception:
+        outcome = "failed"
         logger.exception("ASK background execution failed", extra={"job_id": str(job_id)})
         with get_admin_session() as db:
             job = db.query(ResearchJob).filter(ResearchJob.id == job_id).with_for_update().first()
@@ -152,6 +178,8 @@ def run_next_job() -> bool:
                     )
                     job.error_message = "Research failed after repeated attempts."
                     job.completed_at = _now()
+                    from app.services.monitor_scheduler import finish_research_monitor
+                    finish_research_monitor(db, job)
                 else:
                     apply_state_transition(
                         db,
@@ -168,4 +196,7 @@ def run_next_job() -> bool:
                     )
                     job.next_attempt_at = _now() + timedelta(minutes=2 ** job.execution_attempts)
                 db.commit()
+    finally:
+        from app.services.performance_metrics import record_job
+        record_job(outcome, queue_ms, (time.perf_counter() - started) * 1000)
     return True

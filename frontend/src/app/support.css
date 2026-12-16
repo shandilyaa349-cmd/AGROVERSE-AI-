@@ -1,0 +1,49 @@
+.support-page, .support-thread, .support-form, .support-chat, .support-turn {
+  display: grid;
+  gap: 1rem;
+}
+.support-page { max-width: 76rem; margin: auto; padding: clamp(1rem, 4vw, 2.5rem); }
+.support-page h1 { font-size: clamp(1.8rem, 4vw, 2.8rem); font-weight: 650; letter-spacing: -.035em; }
+.support-page h2, .support-assistant h2, .support-thread h2 { font-size: 1.35rem; font-weight: 650; }
+.support-thread h3 { font-size: 1.1rem; font-weight: 650; }
+.support-eyebrow, .support-article-grid small { color: var(--ink-muted); font-size: .8rem; font-weight: 650; }
+.support-assistant, .support-thread {
+  border: 1px solid var(--line); border-radius: 16px; background: var(--paper); padding: clamp(1rem, 3vw, 1.75rem);
+}
+.support-section-title { display: flex; align-items: flex-start; gap: .75rem; color: var(--ink); }
+.support-section-title svg { color: var(--action); flex-shrink: 0; }
+.support-form label, .support-filters label, .support-thread > label { display: grid; gap: .4rem; font-weight: 550; }
+.support-form .input-dark, .support-filters .input-dark, .support-thread .input-dark { width: 100%; min-width: 0; }
+.support-form button { justify-self: start; }
+.support-filters, .support-metrics, .support-article-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .85rem;
+}
+.support-article-grid a, .support-ticket-list button, .support-metrics > div {
+  display: grid; gap: .35rem; text-align: left; border: 1px solid var(--line);
+  border-radius: 12px; padding: 1rem; background: var(--paper-soft); color: var(--ink);
+}
+.support-article-grid a:hover, .support-ticket-list button:hover, .support-ticket-list button[aria-pressed=true] {
+  border-color: var(--control-line); background: var(--leaf); color: var(--leaf-ink);
+}
+.support-ticket-list { display: grid; gap: .5rem; }
+.support-ticket-list span, .support-metrics span { font-size: .85rem; color: var(--ink-muted); }
+.support-metrics strong { font-size: 1.45rem; }
+.support-question { justify-self: end; border-radius: 14px; padding: .7rem 1rem; background: var(--leaf); color: var(--leaf-ink); }
+.support-answer { border-left: 3px solid var(--control-line); padding: .6rem 1rem; overflow-wrap: anywhere; }
+.support-answer a, .support-link, .context-help a { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.support-answer a { display: inline-flex; align-items: center; gap: .3rem; margin-top: .5rem; }
+.support-link { justify-self: start; min-height: 36px; }
+.support-tabs { display: flex; flex-wrap: wrap; gap: .5rem; }
+.support-tabs button { border: 1px solid var(--line); border-radius: 8px; padding: .65rem 1rem; }
+.support-tabs button[aria-pressed=true] { background: var(--leaf); color: var(--leaf-ink); border-color: var(--control-line); }
+.support-checklist { display: grid; gap: .6rem; }
+.support-checklist li { display: flex; flex-wrap: wrap; gap: .65rem; }
+.support-checklist span { color: var(--ink-muted); font-size: .85rem; }
+.context-help { margin: 1rem auto; padding: .6rem 1rem; max-width: 90rem; font-size: .85rem; color: var(--ink-muted); }
+.context-help a { display: inline-flex; align-items: center; gap: .35rem; }
+.support-page :focus-visible, .support-assistant :focus-visible, .support-thread :focus-visible {
+  outline: 2px solid var(--focus); outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .support-page *, .support-assistant *, .support-thread * { transition: none !important; animation: none !important; }
+}

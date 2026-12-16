@@ -1,17 +1,26 @@
 import { API_BASE_URL } from "./constants";
 import { apiFetch, getStoredTokens } from "./api";
 import type {
+  AgentMemoryItem,
   AskAgentEvent,
+  AskAgentTemplate,
   AskConversation,
   AskDocument,
+  AskDocumentChunksResponse,
   AskDepth,
   AskJob,
   AskJobResults,
   AskMessage,
   AskMode,
+  AskReasoningEffort,
   BrowserProfileMeta,
   BrowserSession,
+  ContractTrackerResult,
+  ContractTrackerRunSummary,
   DatasetDefinition,
+  GmailConnectionStatus,
+  GoogleDriveFileItem,
+  ImportedOutreachResult,
   IntegrationCatalogItem,
   IntegrationInstance,
   IntegrationToolItem,
@@ -21,6 +30,8 @@ import type {
   MonitorRule,
   MonitorRun,
   ProviderStatusResponse,
+  SupportEscalationResult,
+  SupportEscalationRunSummary,
   VaultSecretMeta,
 } from "./ask-types";
 
@@ -28,6 +39,14 @@ export const API_ORIGIN = API_BASE_URL.replace(/\/api\/v1$/, "");
 export const ASK_API_BASE = `${API_ORIGIN}/api/ask`;
 
 export const askApi = {
+  listDocuments: () => apiFetch<AskDocument[]>(`${ASK_API_BASE}/documents`),
+  deleteDocument: (id: string) => apiFetch<void>(`${ASK_API_BASE}/documents/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  reindexDocument: (id: string) => apiFetch<AskDocument>(`${ASK_API_BASE}/documents/${encodeURIComponent(id)}/reindex`, { method: "POST" }),
+  getMemoryPreferences: () => apiFetch<{ enabled: boolean }>("/agent-memory/preferences"),
+  setMemoryPreferences: (enabled: boolean) => apiFetch<{ enabled: boolean }>("/agent-memory/preferences", {
+    method: "PUT", body: JSON.stringify({ enabled }),
+  }),
+
   uploadDocument: (file: File) => {
     const form = new FormData();
     form.append("file", file);
@@ -38,13 +57,18 @@ export const askApi = {
   },
 
   // Conversations
-  listConversations: () =>
-    apiFetch<AskConversation[]>(`${ASK_API_BASE}/conversations`),
+  listConversations: (query = "", limit?: number, offset = 0) => {
+    const params = new URLSearchParams();
+    if (query) params.set("q", query);
+    if (limit) { params.set("limit", String(limit)); params.set("offset", String(offset)); }
+    return apiFetch<AskConversation[]>(`${ASK_API_BASE}/conversations${params.size ? `?${params}` : ""}`);
+  },
 
   createConversation: (payload: {
     title?: string;
     default_mode?: AskMode;
     default_depth?: AskDepth;
+    language_hint?: string;
   }) =>
     apiFetch<AskConversation>(`${ASK_API_BASE}/conversations`, {
       method: "POST",
@@ -56,12 +80,12 @@ export const askApi = {
       method: "DELETE",
     }),
 
-  listMessages: (conversationId: string) =>
+  listMessages: (conversationId: string, limit?: number, before?: string) =>
     apiFetch<AskMessage[]>(
-      `${ASK_API_BASE}/conversations/${conversationId}/messages`
+      `${ASK_API_BASE}/conversations/${conversationId}/messages${limit ? `?limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ""}` : ""}`
     ),
 
-  sendMessage: (
+  sendMessage: async (
     conversationId: string,
     payload: {
       content: string;
@@ -74,18 +98,24 @@ export const askApi = {
       output_schema?: Record<string, unknown> | null;
       vault_secret_refs?: string[];
       browser_profile_id?: string | null;
+      agent_template?: AskAgentTemplate | null;
+      reasoning_effort?: AskReasoningEffort | null;
       extra_params?: Record<string, unknown>;
     }
   ) => {
     const serialized = JSON.stringify(payload);
     const storageKey = `agroverse:ask-pending:${conversationId}`;
-    let idempotencyKey = crypto.randomUUID();
+    let idempotencyKey = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),
+      byte => byte.toString(16).padStart(2, "0")).join("");
     try {
+      // Persist a digest for retry detection without storing the question or attachments.
+      const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(serialized))),
+        byte => byte.toString(16).padStart(2, "0")).join("");
       const pending = JSON.parse(sessionStorage.getItem(storageKey) || "null");
-      if (pending?.payload === serialized && typeof pending.key === "string") {
+      if (pending?.digest === digest && typeof pending.key === "string") {
         idempotencyKey = pending.key;
       }
-      sessionStorage.setItem(storageKey, JSON.stringify({ payload: serialized, key: idempotencyKey }));
+      sessionStorage.setItem(storageKey, JSON.stringify({ digest, key: idempotencyKey }));
     } catch {
       // Private browsing may deny session storage; the request still proceeds.
     }
@@ -111,6 +141,8 @@ export const askApi = {
       mode: AskMode;
       goal: string;
       depth?: AskDepth;
+      agent_template?: AskAgentTemplate | null;
+      reasoning_effort?: AskReasoningEffort | null;
       input_params?: Record<string, unknown>;
       budget?: Record<string, unknown>;
     },
@@ -128,6 +160,52 @@ export const askApi = {
     apiFetch<AskJobResults>(`${ASK_API_BASE}/jobs/${jobId}/results`),
 
   reportUrl: (jobId: string) => `${ASK_API_BASE}/jobs/${jobId}/report.pdf`,
+
+  getDocumentChunks: (
+    documentId: string,
+    params?: { page_number?: number | null; chunk_index?: number | null }
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.page_number != null) query.set("page_number", String(params.page_number));
+    if (params?.chunk_index != null) query.set("chunk_index", String(params.chunk_index));
+    const qs = query.toString();
+    return apiFetch<AskDocumentChunksResponse>(
+      `${ASK_API_BASE}/documents/${documentId}/chunks${qs ? `?${qs}` : ""}`
+    );
+  },
+
+  documentDownloadUrl: (documentId: string) =>
+    `${ASK_API_BASE}/documents/${documentId}/download`,
+
+  listContracts: () =>
+    apiFetch<ContractTrackerRunSummary[]>(`${ASK_API_BASE}/contracts`),
+
+  confirmContractAsana: (jobId: string) =>
+    apiFetch<{ contract_tracker: ContractTrackerResult; mcp_result: Record<string, unknown> }>(
+      `${ASK_API_BASE}/contracts/${jobId}/confirm-asana`,
+      { method: "POST" }
+    ),
+
+  listSupportEscalations: () =>
+    apiFetch<SupportEscalationRunSummary[]>(`${ASK_API_BASE}/support-escalations`),
+
+  confirmSupportSlack: (jobId: string) =>
+    apiFetch<{ support_escalation: SupportEscalationResult; mcp_result: Record<string, unknown> }>(
+      `${ASK_API_BASE}/support-escalations/${jobId}/confirm-slack`,
+      { method: "POST" }
+    ),
+
+  updateSupportEscalation: (
+    jobId: string,
+    review_status: "pending_review" | "handed_off" | "resolved"
+  ) =>
+    apiFetch<{ support_escalation: SupportEscalationResult }>(
+      `${ASK_API_BASE}/support-escalations/${jobId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ review_status }),
+      }
+    ),
 
   cancelJob: (jobId: string) =>
     apiFetch<AskJob>(`${ASK_API_BASE}/jobs/${jobId}/cancel`, {
@@ -259,6 +337,11 @@ export const askApi = {
       { method: "POST" }
     ),
 
+  reviewDatasetRow: (datasetId: string, rowId: string, decision: "approved" | "rejected", notes: string) =>
+    apiFetch<{ status: string }>(`${ASK_API_BASE}/datasets/${datasetId}/rows/${rowId}/review`, {
+      method: "POST", body: JSON.stringify({ decision, notes }),
+    }),
+
   exportDatasetUrl: (datasetId: string, format: "csv" | "xlsx" | "json") =>
     `${ASK_API_BASE}/datasets/${datasetId}/export?format=${format}`,
 
@@ -362,13 +445,15 @@ export const askApi = {
 
   invokeMcpTool: (
     instanceId: string,
-    payload: { tool_name: string; arguments: Record<string, unknown>; approval_confirmed: boolean }
+    payload: { tool_name: string; arguments: Record<string, unknown>; approval_confirmed: boolean; approval_request_id?: string }
   ) =>
     apiFetch<{
-      tool_name: string;
-      result: Record<string, unknown>;
-      fenced_text: string;
-      injection_signals: string[];
+      tool_name?: string;
+      result?: Record<string, unknown>;
+      fenced_text?: string;
+      injection_signals?: string[];
+      status?: string;
+      approval_request_id?: string;
     }>(`/integrations/${instanceId}/mcp/invoke`, {
       method: "POST",
       body: JSON.stringify(payload),
@@ -376,6 +461,72 @@ export const askApi = {
 
   listIntegrationUsage: (instanceId: string) =>
     apiFetch<IntegrationUsageItem[]>(`/integrations/${instanceId}/usage`),
+
+  listDriveFiles: (query = "") => {
+    const qs = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
+    return apiFetch<{ files: GoogleDriveFileItem[] }>(`${ASK_API_BASE}/drive/files${qs}`);
+  },
+
+  importDriveFile: (fileId: string) =>
+    apiFetch<AskDocument>(`${ASK_API_BASE}/drive/import`, {
+      method: "POST",
+      body: JSON.stringify({ file_id: fileId }),
+    }),
+
+  importLeadsToOutreach: (payload: {
+    job_id: string;
+    discovered_company_ids?: string[];
+    role_override?: "buyer" | "supplier" | "unknown";
+  }) =>
+    apiFetch<ImportedOutreachResult>("/outreach/import-from-ask", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getGmailStatus: () =>
+    apiFetch<GmailConnectionStatus>("/outreach/gmail/status"),
+
+  saveGmailCredentials: (payload: {
+    client_id?: string;
+    client_secret?: string;
+    refresh_token?: string;
+    access_token?: string;
+    expires_in_seconds?: number;
+  }) =>
+    apiFetch<GmailConnectionStatus>("/outreach/gmail/credentials", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  startGmailOAuth: (payload: {
+    client_id?: string;
+    client_secret?: string;
+    redirect_uri?: string;
+  }) =>
+    apiFetch<{ authorize_url: string; redirect_uri: string }>("/outreach/gmail/oauth/start", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  disconnectGmail: () =>
+    apiFetch<GmailConnectionStatus>("/outreach/gmail/credentials", {
+      method: "DELETE",
+    }),
+
+  // Persistent Agent Memory (/api/v1/agent-memory)
+  listMemories: () =>
+    apiFetch<AgentMemoryItem[]>("/agent-memory"),
+
+  saveMemory: (payload: { namespace?: string; memory_key: string; content: string }) =>
+    apiFetch<AgentMemoryItem>("/agent-memory", {
+      method: "PUT",
+      body: JSON.stringify({ namespace: payload.namespace || "ask", ...payload }),
+    }),
+
+  deleteMemory: (memoryId: string) =>
+    apiFetch<void>(`/agent-memory/${encodeURIComponent(memoryId)}`, {
+      method: "DELETE",
+    }),
 };
 
 export function subscribeJobEvents(
@@ -392,6 +543,7 @@ export function subscribeJobEvents(
       const res = await fetch(
         `${ASK_API_BASE}/jobs/${jobId}/events?since_seq=${sinceSeq}`,
         {
+          cache: "no-store",
           headers: {
             Accept: "text/event-stream",
             ...(sinceSeq > 0 ? { "Last-Event-ID": String(sinceSeq) } : {}),

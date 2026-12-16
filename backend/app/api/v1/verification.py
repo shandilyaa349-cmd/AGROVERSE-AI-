@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime, timezone
 
@@ -21,12 +22,17 @@ from app.core.security import (
 )
 from app.models import Company, OrgQuota, StoredFile, VerificationEvidence, VerificationRecord
 from app.schemas.compliance import (
+    ConnectorStatusOut,
     DownloadTokenResponse,
+    VerificationCheckOut,
     VerificationCreate,
     VerificationEvidenceOut,
     VerificationOut,
 )
 from app.services.audit import record_audit_log
+from app.services.billing import guard_storage
+from app.services.marketplace_quality import effective_record_status
+from app.services.registry_connectors import get_registry_connector, list_registry_connector_statuses
 from app.services.storage import (
     create_presigned_download_url_async,
     get_storage,
@@ -58,6 +64,32 @@ async def _read_upload_with_limit(file: UploadFile, max_bytes: int) -> bytes:
     return b"".join(chunks)
 
 
+def _to_verification_out(rec: VerificationRecord) -> VerificationOut:
+    connector = get_registry_connector(rec.verification_type)
+    external_status = rec.registry_result_status or ("unverified" if connector.is_configured() else "unavailable")
+    return VerificationOut.model_validate(rec).model_copy(update={"external_status": external_status,
+                                                                "status": effective_record_status(rec)})
+
+
+@router.get("/verifications/connectors/status", response_model=list[ConnectorStatusOut])
+def get_verification_connectors_status(
+    auth: AuthContext = Depends(get_current_auth),
+) -> list[ConnectorStatusOut]:
+    _ = auth
+    return [
+        ConnectorStatusOut(
+            verification_type=item.verification_type,
+            label=item.label,
+            configured=item.configured,
+            status=item.status,
+            official_portal_url=item.official_portal_url,
+            reason=item.reason,
+            checked_at=item.checked_at,
+        )
+        for item in list_registry_connector_statuses()
+    ]
+
+
 @router.get("/verifications", response_model=list[VerificationOut])
 def list_verifications(
     auth: AuthContext = Depends(get_current_auth),
@@ -68,7 +100,7 @@ def list_verifications(
     if auth.role not in {"admin", "moderator"}:
         query = query.filter(VerificationRecord.organization_id == auth.org_id)
     rows = query.order_by(desc(VerificationRecord.created_at)).all()
-    return [VerificationOut.model_validate(r) for r in rows]
+    return [_to_verification_out(r) for r in rows]
 
 
 @router.post("/verifications", response_model=VerificationOut, status_code=status.HTTP_201_CREATED)
@@ -112,7 +144,125 @@ def submit_verification_record(
     )
     db.commit()
     db.refresh(rec)
-    return VerificationOut.model_validate(rec)
+    return _to_verification_out(rec)
+
+
+@router.post("/verifications/{verification_id}/check", response_model=VerificationCheckOut)
+async def run_verification_connector_check(
+    verification_id: uuid.UUID,
+    request: Request,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
+) -> VerificationCheckOut:
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    rec = db.get(VerificationRecord, verification_id)
+    if not rec:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Verification record not found.")
+    if rec.organization_id != auth.org_id and auth.role not in {"admin", "moderator"}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-tenant verification check denied.")
+
+    company = db.get(Company, rec.company_id)
+    connector = get_registry_connector(rec.verification_type)
+    outcome = connector.lookup(
+        identifier_value=rec.identifier_value,
+        company_name=company.legal_name if company else None,
+        country_code=company.country if company else "IN",
+    )
+
+    rec.checked_at = outcome.checked_at
+    rec.registry_result_status = outcome.status
+    # A registry response is evidence for a reviewer. It cannot decide the record
+    # or change the company's identity or verification status.
+    if not rec.reviewed_at:
+        rec.review_notes = outcome.message
+    if outcome.status == "verified" and not rec.source_url:
+        rec.source_url = outcome.official_portal_url
+
+    evidence_file_id: uuid.UUID | None = None
+    if outcome.status == "verified" and outcome.raw_summary is not None:
+        snapshot = json.dumps(
+            {
+                "verification_type": rec.verification_type,
+                "identifier_value": rec.identifier_value,
+                "checked_at": outcome.checked_at.isoformat(),
+                "official_portal_url": outcome.official_portal_url,
+                "summary": outcome.raw_summary,
+            },
+            indent=2,
+            sort_keys=True,
+        ).encode("utf-8")
+        cross_tenant_admin = auth.org_id != rec.organization_id
+        try:
+            if cross_tenant_admin:
+                set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=True)
+            guard_storage(db, rec.organization_id, len(snapshot))
+            quota = db.query(OrgQuota).filter_by(organization_id=rec.organization_id).first()
+            storage = get_storage()
+            stored = await save_private_upload_async(
+                storage,
+                org_id=rec.organization_id,
+                purpose="verification_evidence",
+                filename=f"registry-check-{rec.verification_type}.txt",
+                content_type="text/plain",
+                data=snapshot,
+            )
+            if quota:
+                quota.storage_bytes_used += stored.size_bytes
+            stored_file = StoredFile(
+                organization_id=rec.organization_id,
+                uploaded_by_user_id=auth.user_id,
+                purpose="verification_evidence",
+                original_filename=stored.safe_filename,
+                content_type=stored.content_type,
+                size_bytes=stored.size_bytes,
+                sha256_hex=stored.sha256_hex,
+                storage_key=stored.storage_key,
+                quarantine_status=stored.quarantine_status,
+                is_private=True,
+            )
+            db.add(stored_file)
+            db.flush()
+            ev = VerificationEvidence(
+                verification_record_id=rec.id,
+                organization_id=rec.organization_id,
+                file_id=stored_file.id,
+                evidence_label=f"Official {rec.verification_type.upper()} connector lookup snapshot",
+                submitted_by_user_id=auth.user_id,
+            )
+            db.add(ev)
+            db.flush()
+            evidence_file_id = stored_file.id
+        finally:
+            if cross_tenant_admin:
+                set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+
+    record_audit_log(
+        db,
+        action="verification.connector_checked",
+        resource_type="verification_record",
+        resource_id=str(rec.id),
+        actor_user_id=auth.user_id,
+        actor_org_id=auth.org_id,
+        request=request,
+        metadata={
+            "verification_type": rec.verification_type,
+            "connector_status": outcome.status,
+            "connector_configured": outcome.connector_configured,
+        },
+    )
+    db.commit()
+    db.refresh(rec)
+    verification_out = _to_verification_out(rec)
+    return VerificationCheckOut(
+        verification=verification_out,
+        connector_status=outcome.status,
+        connector_configured=outcome.connector_configured,
+        official_portal_url=outcome.official_portal_url,
+        checked_at=outcome.checked_at,
+        message=outcome.message,
+        evidence_file_id=evidence_file_id,
+        raw_summary=outcome.raw_summary,
+    )
 
 
 @router.get("/verifications/{verification_id}/evidence", response_model=list[VerificationEvidenceOut])
@@ -157,9 +307,14 @@ async def upload_verification_evidence(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Verification record not found.")
     if rec.organization_id != auth.org_id and auth.role != "admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-tenant upload denied.")
+    if rec.organization_id != auth.org_id:
+        raise HTTPException(status_code=403, detail="Evidence must be submitted by the owning organization.")
+    if rec.status not in {"pending", "needs_clarification"}:
+        raise HTTPException(status_code=409, detail="Submit a new verification request to replace reviewed evidence.")
 
     settings = get_settings()
     data = await _read_upload_with_limit(file, settings.MAX_UPLOAD_BYTES)
+    guard_storage(db, auth.org_id, len(data))
     quota = db.query(OrgQuota).filter(OrgQuota.organization_id == auth.org_id).first()
     if quota and (quota.storage_bytes_used + len(data) > quota.storage_bytes_limit):
         raise HTTPException(
@@ -209,6 +364,8 @@ async def upload_verification_evidence(
     )
     db.add(ev)
     db.flush()
+    if rec.status == "needs_clarification":
+        rec.status = "pending"
 
     record_audit_log(
         db,

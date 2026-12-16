@@ -37,7 +37,9 @@ def verify_resend_signature(
     """Verify Svix v1 signatures over the original body and enforce replay tolerance."""
     if (
         not message_id
+        or len(message_id) > 256
         or not timestamp
+        or len(timestamp) > 12
         or not timestamp.isascii()
         or not timestamp.isdigit()
         or not signature_header

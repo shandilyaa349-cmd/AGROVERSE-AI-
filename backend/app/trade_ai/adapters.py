@@ -324,12 +324,16 @@ class APEDAAdapter(BaseTradeDataAdapter):
     ) -> AdapterFetchResult:
         import httpx
 
+        from app.security.ask_guards import SSRFBlockedError, validate_public_url
+
         base_url = os.environ["APEDA_API_BASE_URL"].rstrip("/")
         api_key = os.environ["APEDA_API_KEY"]
         api_path = os.environ["APEDA_API_PATH"].strip().lstrip("/")
+        endpoint = f"{base_url}/{api_path}"
         try:
+            validate_public_url(endpoint)
             resp = httpx.get(
-                f"{base_url}/{api_path}",
+                endpoint,
                 params={
                     "hs_code": hs_code,
                     "reporter": reporter_country,
@@ -347,7 +351,7 @@ class APEDAAdapter(BaseTradeDataAdapter):
             for flow in imported.flows:
                 flow.provenance.mode = AdapterMode.LIVE_WHEN_CONFIGURED
             return imported
-        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        except (httpx.HTTPError, SSRFBlockedError, ValueError, KeyError, TypeError) as exc:
             return AdapterFetchResult(
                 source_id=self.source_id,
                 status="error",
@@ -398,12 +402,16 @@ class DGFTAdapter(BaseTradeDataAdapter):
     ) -> AdapterFetchResult:
         import httpx
 
+        from app.security.ask_guards import SSRFBlockedError, validate_public_url
+
         base_url = os.environ["DGFT_API_BASE_URL"].rstrip("/")
         api_key = os.environ["DGFT_API_KEY"]
         api_path = os.environ["DGFT_API_PATH"].strip().lstrip("/")
+        endpoint = f"{base_url}/{api_path}"
         try:
+            validate_public_url(endpoint)
             resp = httpx.get(
-                f"{base_url}/{api_path}",
+                endpoint,
                 params={
                     "hs_code": hs_code,
                     "reporter": reporter_country,
@@ -421,7 +429,7 @@ class DGFTAdapter(BaseTradeDataAdapter):
             for flow in imported.flows:
                 flow.provenance.mode = AdapterMode.LIVE_WHEN_CONFIGURED
             return imported
-        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        except (httpx.HTTPError, SSRFBlockedError, ValueError, KeyError, TypeError) as exc:
             return AdapterFetchResult(
                 source_id=self.source_id,
                 status="error",
@@ -538,7 +546,7 @@ class FAOSTATAdapter(BaseTradeDataAdapter):
     data_category = DataCategory.AGGREGATE_TRADE_FLOW
     provides_contact_data = False
     supports_live_api = True
-    license_name = "CC BY-NC-SA 3.0 IGO (FAO Statistical Data License)"
+    license_name = "FAO statistical database terms; check dataset-specific license"
     terms_summary = (
         "Aggregate country-level agricultural production and trade matrices; "
         "requires attribution and contains zero private company contacts."
@@ -551,7 +559,9 @@ class FAOSTATAdapter(BaseTradeDataAdapter):
     )
 
     def is_live_configured(self) -> bool:
-        return os.getenv("FAOSTAT_LIVE_ENABLED", "").strip().lower() in {"1", "true", "yes"}
+        # FAOSTAT item codes are not HS codes. Live ingestion needs an approved
+        # item/element/unit mapping and API authentication before it can be enabled.
+        return False
 
     def _perform_live_fetch(
         self,
@@ -561,54 +571,10 @@ class FAOSTATAdapter(BaseTradeDataAdapter):
         partner_country: str | None,
         period_year: int,
     ) -> AdapterFetchResult:
-        import httpx
-
-        base_url = os.getenv(
-            "FAOSTAT_API_BASE_URL",
-            "https://faostatservices.fao.org/api/v1/en",
-        ).rstrip("/")
-        domain = os.getenv("FAOSTAT_TRADE_DOMAIN", "TM").strip() or "TM"
-        endpoint = base_url if "/data/" in base_url else f"{base_url}/data/{domain}"
-        try:
-            resp = httpx.get(
-                endpoint,
-                params={
-                    "year": period_year,
-                    "area": reporter_country,
-                    "output_type": "json",
-                },
-                timeout=12.0,
-            )
-            resp.raise_for_status()
-            payload = resp.json()
-            raw_rows = payload.get("data", []) if isinstance(payload, dict) else []
-            normalized = []
-            for row in raw_rows[:100]:
-                normalized.append(
-                    {
-                        "commodity_name": row.get("Item") or f"HS {hs_code}",
-                        "hs_code": hs_code,
-                        "reporter_country": str(row.get("Reporter Countries") or reporter_country)[:64],
-                        "partner_country": str(row.get("Partner Countries") or partner_country or "WLD")[:64],
-                        "trade_flow": "import" if "import" in str(row.get("Element", "")).lower() else "export",
-                        "period_year": int(row.get("Year") or period_year),
-                        "quantity": row.get("Value"),
-                        "quantity_unit": row.get("Unit"),
-                    }
-                )
-            imported = self.import_manual_flows(normalized, dataset_id=f"faostat-{period_year}")
-            imported.mode = AdapterMode.LIVE_WHEN_CONFIGURED
-            for flow in imported.flows:
-                flow.provenance.mode = AdapterMode.LIVE_WHEN_CONFIGURED
-            return imported
-        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
-            return AdapterFetchResult(
-                source_id=self.source_id,
-                status="error",
-                mode=AdapterMode.LIVE_WHEN_CONFIGURED,
-                message=f"FAOSTAT live request failed safely: {type(exc).__name__}",
-                errors=[type(exc).__name__],
-            )
+        return AdapterFetchResult(
+            source_id=self.source_id, status="not_configured", mode=AdapterMode.MANUAL_IMPORT,
+            message="FAOSTAT live mapping is unavailable. Review item, element, unit and HS mappings before import.",
+        )
 
 
 class OptInDirectoryAdapter(BaseTradeDataAdapter):

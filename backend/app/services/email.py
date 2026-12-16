@@ -347,6 +347,16 @@ def get_email_status(settings=None) -> dict[str, object]:
     webhook_configured = is_resend_signing_secret_valid(settings.EMAIL_WEBHOOK_SECRET.strip())
     unsubscribe_configured = bool(settings.EMAIL_UNSUBSCRIBE_URL.strip())
 
+    if backend == "disabled":
+        return {
+            "backend": backend, "provider": "disabled", "mode": "disabled",
+            "configured": False, "send_ready": False, "from_address": "",
+            "domain_verified": False, "webhook_configured": False,
+            "unsubscribe_configured": False, "local_inbox_enabled": False,
+            "manual_outreach_approval_required": True,
+            "reason": "Email delivery is disabled for this environment.",
+        }
+
     if backend == "local_inbox":
         if is_production:
             return {

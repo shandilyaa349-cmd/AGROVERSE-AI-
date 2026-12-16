@@ -51,9 +51,14 @@ test.describe('Empty/Error/Loading States, PWA Manifest/SW, Analytics & Privacy 
     });
     expect(exportRes.status(), await exportRes.text()).toBe(200);
 
-    const delRes = await request.post(`${API_BASE}/privacy/requests`, {
+    const unconfirmed = await request.post(`${API_BASE}/privacy/requests`, {
       headers: authHeaders(user.access_token),
       data: { request_type: 'deletion', reason: 'E2E verification of lawful retention' },
+    });
+    expect(unconfirmed.status()).toBe(403);
+    const delRes = await request.post(`${API_BASE}/privacy/requests`, {
+      headers: authHeaders(user.access_token),
+      data: { request_type: 'deletion', reason: 'E2E verification of lawful retention', password: 'StrongAgriPass!2026' },
     });
     expect([200, 201, 202]).toContain(delRes.status());
     const delBody = await delRes.json();
@@ -66,7 +71,7 @@ test.describe('Empty/Error/Loading States, PWA Manifest/SW, Analytics & Privacy 
 
   test('empty search query yields clean empty state & unauthorized /admin denies access in UI', async ({ page }) => {
     await page.goto(`${FRONTEND_URL}/products?q=zzznonexistentcrop99999`, { waitUntil: 'networkidle' });
-    await expect(page.locator('body')).toContainText(/No matching agricultural products|0 approved listings found/i);
+    await expect(page.locator('body')).toContainText(/No matching (live )?agricultural products|0 approved listings found/i);
 
     await page.goto(`${FRONTEND_URL}/admin`, { waitUntil: 'networkidle' });
     await expect(page.locator('body')).toContainText(/Sign In|Moderator|Admin|Unauthorized|Access/i);
@@ -80,12 +85,12 @@ test.describe('Empty/Error/Loading States, PWA Manifest/SW, Analytics & Privacy 
     await page.goto(`${FRONTEND_URL}/auth/login`, { waitUntil: 'networkidle' });
     await page.fill('input[type="email"]', 'buyer.demo@agroverse.example');
     await page.fill('input[type="password"]', DEMO_PASSWORD);
-    await page.click('button[type="submit"]');
+    await page.getByRole('main').getByRole('button', { name: 'Sign In', exact: true }).click();
     await page.waitForURL(/\/dashboard/, { timeout: 15_000 });
 
     for (const route of ['/rfqs', '/inquiries', '/orders', '/verification', '/trade-intelligence', '/notifications']) {
       await page.goto(`${FRONTEND_URL}${route}`, { waitUntil: 'domcontentloaded' });
-      await expect(page.locator('main')).toBeVisible();
+      await expect(page.locator('#main-content')).toBeVisible();
     }
     expect(errors).toEqual([]);
   });

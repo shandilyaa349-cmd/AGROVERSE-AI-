@@ -71,7 +71,7 @@ def verify_contacts(
             target = payload.model_copy(update={"website_url": company.website})
         if not target.website_url and not target.urls:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="The prospect has no known website; provide a public contact URL.",
             )
 

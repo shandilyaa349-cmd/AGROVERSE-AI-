@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -43,6 +45,15 @@ def _event_recipients(data: dict[str, Any]) -> list[str]:
     if isinstance(contact, dict):
         values.append(contact.get("email"))
     return sorted({str(value).strip().lower() for value in values if isinstance(value, str) and "@" in value})
+
+
+def _claim_webhook_event(db: Session, message_id: str) -> bool:
+    """Claim an authenticated event in the same transaction as its side effects."""
+    digest = hashlib.sha256(message_id.encode("utf-8")).hexdigest()
+    return db.execute(text("""
+        INSERT INTO webhook_receipts (provider, event_hash) VALUES ('resend', :digest)
+        ON CONFLICT (provider, event_hash) DO NOTHING RETURNING event_hash
+    """), {"digest": digest}).scalar_one_or_none() is not None
 
 
 async def _read_request_body_limited(request: Request, max_bytes: int) -> bytes:
@@ -107,6 +118,9 @@ async def receive_resend_webhook(request: Request) -> dict[str, object]:
     event_id = str(payload.get("id") or data.get("id") or "")[:180] or None
     db: Session = get_admin_session()
     try:
+        if not _claim_webhook_event(db, request.headers["svix-id"]):
+            db.rollback()
+            return {"accepted": True, "suppressed": 0, "event_type": event_type, "duplicate": True}
         for recipient in recipients:
             record_email_suppression(
                 db,
@@ -114,7 +128,12 @@ async def receive_resend_webhook(request: Request) -> dict[str, object]:
                 reason=reason,
                 provider="resend",
                 provider_event_id=event_id,
+                commit=False,
             )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
     return {"accepted": True, "suppressed": len(recipients), "event_type": event_type}

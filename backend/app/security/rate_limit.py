@@ -57,11 +57,15 @@ DEFAULT_ROUTE_RULES: dict[str, RateLimitRule] = {
     "signup": RateLimitRule(name="signup", limit=10, window_seconds=3600),
     "login": RateLimitRule(name="login", limit=20, window_seconds=300),
     "recovery": RateLimitRule(name="recovery", limit=5, window_seconds=900),
+    "verification_request": RateLimitRule(name="verification_request", limit=5, window_seconds=900),
+    "verification_confirm": RateLimitRule(name="verification_confirm", limit=5, window_seconds=900),
+    "sensitive": RateLimitRule(name="sensitive", limit=5, window_seconds=900),
     "search": RateLimitRule(name="search", limit=120, window_seconds=60),
     "rfq": RateLimitRule(name="rfq", limit=30, window_seconds=600),
     "upload": RateLimitRule(name="upload", limit=20, window_seconds=600),
     "messaging": RateLimitRule(name="messaging", limit=60, window_seconds=60),
     "ai_job": RateLimitRule(name="ai_job", limit=15, window_seconds=600),
+    "outreach_discover": RateLimitRule(name="outreach_discover", limit=15, window_seconds=600),
     "export": RateLimitRule(name="export", limit=20, window_seconds=600),
     "default": RateLimitRule(name="default", limit=240, window_seconds=60),
 }
@@ -244,8 +248,16 @@ def route_bucket_for_path(path: str, method: str = "GET") -> str:
         return "signup"
     if "/auth/login" in normalized or "/auth/token" in normalized:
         return "login"
+    if "/auth/verify-email/confirm" in normalized:
+        return "verification_confirm"
+    if "/auth/verify-email" in normalized:
+        return "verification_request"
     if "/auth/recover" in normalized or "/auth/reset" in normalized:
         return "recovery"
+    if "/auth/refresh" in normalized:
+        return "login"
+    if "/privacy/requests" in normalized and m == "POST":
+        return "sensitive"
     if "/upload" in normalized or "/evidence" in normalized and m == "POST":
         return "upload"
     if "/export" in normalized:
@@ -254,7 +266,9 @@ def route_bucket_for_path(path: str, method: str = "GET") -> str:
         return "rfq"
     if ("/messages" in normalized or "/inquiries" in normalized) and m == "POST":
         return "messaging"
-    if "/trade-ai" in normalized or "/research" in normalized or "/outreach" in normalized:
+    if "/outreach/discover" in normalized and m == "POST":
+        return "outreach_discover"
+    if ("/trade-ai" in normalized or "/research" in normalized) and m not in {"GET", "HEAD", "OPTIONS"}:
         return "ai_job"
     if "/search" in normalized or "/products" in normalized or "/companies" in normalized:
         return "search"

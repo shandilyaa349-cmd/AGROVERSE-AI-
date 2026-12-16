@@ -154,12 +154,13 @@ def start_browser_session(
     start_url: str,
     timeout_minutes: int = 15,
     profile_id: Optional[uuid.UUID] = None,
+    navigate_on_start: bool = True,
 ) -> BrowserSession:
     try:
         validated_timeout = validate_browser_timeout(timeout_minutes)
         validated_target = validate_public_url(start_url)
     except (SSRFBlockedError, ValueError) as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
     if profile_id is not None:
         prof = db.get(BrowserProfileMetadata, profile_id)
@@ -197,6 +198,13 @@ def start_browser_session(
     )
     db.add(sess)
     db.flush()
+
+    if not navigate_on_start:
+        # Research immediately extracts this URL in the next action. Avoid a
+        # second browser launch, navigation and screenshot for the same page.
+        sess.status = "active"
+        db.commit()
+        return sess
 
     try:
         with _CONCURRENCY.acquire(str(org_id), kind="browser"):
@@ -244,12 +252,12 @@ def run_browser_action(
     if action == "navigate":
         if not url:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="url is required for navigate."
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="url is required for navigate."
             )
         try:
             target_url = validate_public_url(url).url
         except SSRFBlockedError as exc:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
     extracted_text: Optional[str] = None
     try:
@@ -300,6 +308,7 @@ def browser_research_fetch(
                 start_url=url,
                 timeout_minutes=timeout_minutes,
                 profile_id=profile_id,
+                navigate_on_start=False,
             )
             session, extracted = run_browser_action(
                 db,

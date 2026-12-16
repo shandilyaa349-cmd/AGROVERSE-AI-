@@ -8,10 +8,11 @@
     "start": "next start",
     "lint": "eslint",
     "test:auth": "node --experimental-strip-types --test src/lib/auth-session.test.ts",
+    "test:seo": "node --experimental-strip-types --test src/lib/seo.test.ts",
     "dev:vinext:staging": "vite dev --port 3001",
     "build:vinext:staging": "vite build",
     "start:vinext:staging": "vite preview",
-    "deploy:vinext:staging": "vinext-cloudflare deploy"
+    "check:vinext:staging": "vite build"
   },
   "dependencies": {
     "@vinext/cloudflare": "^1.5.1",

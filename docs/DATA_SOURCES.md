@@ -1,5 +1,7 @@
 # AGROVERSE AI — Authorized Trade Data & Reference Sources
 
+The [agricultural data workspace guide](AGRICULTURAL_DATA_WORKSPACE.md) documents current import controls, price provenance, source access and local verification.
+
 **Date Checked:** 2026-12-08 | **Owner:** Role 1 (Research & Product)
 
 ---

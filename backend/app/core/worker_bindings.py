@@ -65,6 +65,30 @@ def validate_worker_bindings(env) -> None:
         raise RuntimeError(f"Cloudflare Worker APP_ENV must be staging or production, got '{environment}'.")
 
     missing = []
+    offline_staging = environment == "staging" and str(
+        getattr(env, "STAGING_OFFLINE_PROVIDERS", "")
+    ).strip().lower() in {"1", "true", "yes", "on"}
+    if offline_staging:
+        required_controls = {
+            "EMAIL_BACKEND": "disabled",
+            "AI_PROVIDER": "deterministic",
+            "AGROVERSE_AI_PROVIDER": "deterministic",
+            "AGROVERSE_DISABLE_OLLAMA": "true",
+            "ASK_ALLOW_PAID_PROVIDERS": "false",
+            "OUTREACH_DELIVERY_ENABLED": "false",
+            "ASK_OPTIONAL_INTEGRATIONS_ENABLED": "false",
+            "TINYFISH_ENABLED": "false",
+        }
+        invalid = [name for name, value in required_controls.items()
+                   if str(getattr(env, name, "")).strip().lower() != value]
+        if invalid:
+            raise RuntimeError("Offline staging controls are invalid: " + ", ".join(invalid))
+    elif str(getattr(env, "STAGING_OFFLINE_PROVIDERS", "")).strip().lower() in {"1", "true", "yes", "on"}:
+        raise RuntimeError("STAGING_OFFLINE_PROVIDERS is restricted to staging.")
+    provider_bindings = () if offline_staging else (
+        "RESEND_API_KEY", "EMAIL_WEBHOOK_SECRET", "EMAIL_UNSUBSCRIBE_URL", "EMAIL_FROM",
+        "EMAIL_DOMAIN_VERIFIED", "OPENAI_COMPAT_BASE_URL", "OPENAI_COMPAT_MODEL", "OPENAI_COMPAT_API_KEY",
+    )
     for name in (
         "FRONTEND_URL",
         "CORS_ORIGINS",
@@ -72,16 +96,9 @@ def validate_worker_bindings(env) -> None:
         "VAULT_MASTER_KEY",
         "TURNSTILE_SITE_KEY",
         "TURNSTILE_SECRET_KEY",
-        "RESEND_API_KEY",
-        "EMAIL_WEBHOOK_SECRET",
-        "EMAIL_UNSUBSCRIBE_URL",
         "EMAIL_BACKEND",
-        "EMAIL_FROM",
-        "EMAIL_DOMAIN_VERIFIED",
         "STORAGE_BACKEND",
-        "OPENAI_COMPAT_BASE_URL",
-        "OPENAI_COMPAT_MODEL",
-        "OPENAI_COMPAT_API_KEY",
+        *provider_bindings,
     ):
         value = getattr(env, name, None)
         if value is None or not str(value).strip():

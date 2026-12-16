@@ -97,6 +97,8 @@ class _DB:
 
 
 def test_tinyfish_research_run_is_persisted_into_ask_job(monkeypatch) -> None:
+    monkeypatch.setattr("app.services.tinyfish_research.get_settings",
+                        lambda: SimpleNamespace(ASK_ALLOW_PAID_PROVIDERS=True))
     monkeypatch.setattr(
         "app.services.tinyfish_research.TinyFishClient",
         lambda: SimpleNamespace(
@@ -116,7 +118,7 @@ def test_tinyfish_research_run_is_persisted_into_ask_job(monkeypatch) -> None:
         started_at=None,
         completed_at=None,
         error_message=None,
-        query_params={"goal": "Research Indian basmati market", "extra_params": {}},
+        query_params={"goal": "Research Indian basmati market", "extra_params": {"policy_mode": "auto_local_first"}},
         result_summary=None,
     )
 
@@ -126,6 +128,7 @@ def test_tinyfish_research_run_is_persisted_into_ask_job(monkeypatch) -> None:
     assert job.query_params["tinyfish_research"]["research_run_id"] == "run-456"
     assert any(isinstance(item, ResearchTask) and item.status == "running" for item in db.items)
     assert any(isinstance(item, AgentEvent) and item.event_type == "tool_start" for item in db.items)
+
 
     monkeypatch.setattr(
         "app.services.tinyfish_research.TinyFishClient",
@@ -155,6 +158,19 @@ def test_tinyfish_research_run_is_persisted_into_ask_job(monkeypatch) -> None:
     ]
     assert sum(isinstance(item, AskMessage) for item in db.items) == 1
     assert any(isinstance(item, AgentEvent) and item.event_type == "completed" for item in db.items)
+
+
+def test_tinyfish_start_requires_paid_opt_in_and_nonlocal_policy(monkeypatch) -> None:
+    monkeypatch.setattr("app.services.tinyfish_research.get_settings",
+                        lambda: SimpleNamespace(ASK_ALLOW_PAID_PROVIDERS=False))
+    monkeypatch.setattr("app.services.tinyfish_research.TinyFishClient",
+                        lambda: pytest.fail("Paid provider must not be initialized"))
+    job = SimpleNamespace(mode="research", query_params={"extra_params": {"policy_mode": "auto_local_first"}})
+    assert start_tinyfish_research_job(_DB(), job=job, user_id="user", role="buyer") is False
+    monkeypatch.setattr("app.services.tinyfish_research.get_settings",
+                        lambda: SimpleNamespace(ASK_ALLOW_PAID_PROVIDERS=True))
+    job.query_params = {"extra_params": {"policy_mode": "local_only"}}
+    assert start_tinyfish_research_job(_DB(), job=job, user_id="user", role="buyer") is False
 
 
 @pytest.mark.integration

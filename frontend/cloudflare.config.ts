@@ -1,7 +1,6 @@
 import { bindings, defineConfig, defineWorker } from "cf/config";
 
 export default defineConfig({
-  accountId: "65cbd7fcb3d33d3fbc48277227725c44",
   worker: defineWorker({
     // This config is staging-only. Production has no deploy target here.
     name: "frontend-staging",

@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import threading
+import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
@@ -15,6 +16,7 @@ from app.core.database import SessionLocal, set_rls_context
 from app.core.state_machine import apply_state_transition
 from app.models import DatasetDefinition, DatasetRow, MonitorRule, MonitorRun, ResearchJob
 from app.security.ask_guards import SSRFBlockedError, validate_public_url
+from app.services.billing import reserve_research
 from app.services.notifications import notify_organization
 from app.trade_ai.ask import DeterministicASKPlanner, MonitorEvaluator
 
@@ -77,7 +79,9 @@ def _monitor_dataset(db: Session, rule: MonitorRule) -> DatasetDefinition:
 
 def _dataset_snapshot(rows: list[DatasetRow]) -> tuple[str, int]:
     payload = [
-        {"dedupe_key": row.dedupe_key, "row_data": row.row_data_json or {}}
+        {"dedupe_key": row.dedupe_key, "row_data": {k: v for k, v in (row.row_data_json or {}).items()
+                                                   if k not in {"last_seen_at", "_monitor_job_id"}},
+         "sources": {k: v.get("source_url") for k, v in (row.cell_provenance_json or {}).items() if isinstance(v, dict)}}
         for row in rows
     ]
     payload.sort(key=lambda item: item["dedupe_key"])
@@ -85,104 +89,95 @@ def _dataset_snapshot(rows: list[DatasetRow]) -> tuple[str, int]:
     return hashlib.sha256(encoded).hexdigest(), len(payload)
 
 
-def _execute_research_monitor_rule(db: Session, rule: MonitorRule, *, role: str) -> MonitorRun:
-    """Run a full bounded ASK research job and upsert its leads into a dataset."""
-    from app.services.ask_store import execute_ask_job
-
+def enqueue_research_monitor(db: Session, rule: MonitorRule) -> ResearchJob | None:
+    """Called with the rule locked. Reserve quota and enqueue one recoverable job per interval."""
     now = datetime.now(timezone.utc)
+    if rule.status != "active" or (rule.expires_at and rule.expires_at <= now):
+        rule.status = "expired"
+        return None
+    active = db.query(ResearchJob.id).filter(
+        ResearchJob.organization_id == rule.organization_id,
+        ResearchJob.query_params["monitor_rule_id"].as_string() == str(rule.id),
+        ResearchJob.status.in_(["queued", "running"]),
+    ).first()
+    if active:
+        return None
+    job_id = uuid.uuid4()
+    try:
+        reserve_research(db, rule.organization_id, "research:" + str(job_id))
+    except HTTPException:
+        _record_failed_run(db, rule, "Scheduled research stopped because the organization research allowance is exhausted.")
+        return None
     dataset = _monitor_dataset(db, rule)
     if dataset.status != "running":
-        apply_state_transition(
-            db,
-            dataset,
-            "status",
-            "running",
-            workflow="dataset",
-            actor_role=role,
-            resource_type="dataset",
-            resource_id=dataset.id,
-            actor_user_id=rule.user_id,
-            actor_org_id=rule.organization_id,
-            metadata={"trigger": "monitor_refresh"},
-        )
-    goal = rule.target_value.strip()
-    if rule.condition_prompt.strip():
-        goal = f"{goal}. Prioritize this monitoring requirement: {rule.condition_prompt.strip()}"
-
-    job = ResearchJob(
-        organization_id=rule.organization_id,
-        requested_by_user_id=rule.user_id,
-        job_type="ask_research",
-        mode="research",
-        depth="standard",
-        query_params={
-            "goal": goal,
-            "max_records": dataset.target_count,
-            "filters": {},
-            "extra_params": {"policy_mode": "local_only", "monitor_rule_id": str(rule.id)},
-        },
-        budget_json={"max_records": dataset.target_count, "max_fetch_urls": 10, "max_time_seconds": 120},
-        status="queued",
-    )
+        apply_state_transition(db, dataset, "status", "running", workflow="dataset", actor_role="monitor_scheduler",
+                               resource_type="dataset", resource_id=dataset.id, actor_user_id=rule.user_id,
+                               actor_org_id=rule.organization_id, metadata={"trigger": "monitor_queued"})
+    goal = rule.target_value + (f". Prioritize: {rule.condition_prompt}" if rule.condition_prompt else "")
+    key = f"monitor:{rule.id}:{int((rule.next_run_at or now).timestamp())}"
+    job = ResearchJob(id=job_id, organization_id=rule.organization_id, requested_by_user_id=rule.user_id,
+        job_type="ask_research", mode="research", depth="standard", status="queued", idempotency_key=key,
+        query_params={"goal": goal[:4000], "max_records": dataset.target_count, "dispatch_mode": "worker_cron",
+                      "monitor_rule_id": str(rule.id), "monitor_dataset_id": str(dataset.id), "quota_reserved": True,
+                      "extra_params": {"policy_mode": "local_only"}},
+        budget_json={"max_records": dataset.target_count, "max_fetch_urls": 10, "max_time_seconds": 120})
     db.add(job)
     db.flush()
-    execute_ask_job(
-        db,
-        job=job,
-        org_id=rule.organization_id,
-        user_id=rule.user_id,
-        role=role,
-        dataset_id=dataset.id,
-    )
-
-    rows = db.query(DatasetRow).filter(DatasetRow.dataset_id == dataset.id).all()
-    new_hash, count = _dataset_snapshot(rows)
-    first_baseline = rule.last_snapshot_hash is None
-    changed = bool(rule.last_snapshot_hash and rule.last_snapshot_hash != new_hash)
-    diff_summary = (
-        f"Customer dataset baseline created with {count} evidence-backed leads; research job {job.id}."
-        if first_baseline
-        else f"Scheduled research refreshed the customer dataset with {count} leads; research job {job.id}."
-    )
-
-    notification_created = False
-    dedupe_key = f"monitor-{rule.id}-{new_hash[:16]}"
-    if changed and rule.notify_in_app:
-        existing_alert = (
-            db.query(MonitorRun)
-            .filter(MonitorRun.rule_id == rule.id, MonitorRun.alert_dedupe_key == dedupe_key)
-            .first()
-        )
-        if existing_alert is None:
-            notify_organization(
-                db,
-                organization_id=rule.organization_id,
-                kind="ask_monitor_change",
-                title=f"ASK Research Monitor: {rule.name}",
-                body=diff_summary,
-                link_url="/ask",
-            )
-            notification_created = True
-
-    rule.last_snapshot_hash = new_hash
     rule.last_run_at = now
     rule.next_run_at = now + timedelta(minutes=rule.cadence_minutes)
-    if rule.expires_at and rule.next_run_at > rule.expires_at:
-        rule.status = "expired"
+    return job
 
-    run = MonitorRun(
-        rule_id=rule.id,
-        organization_id=rule.organization_id,
-        status="changed" if changed else "unchanged",
-        diff_summary=diff_summary,
-        snapshot_excerpt=f"dataset_id={dataset.id}; leads={count}; job_id={job.id}",
-        alert_dedupe_key=dedupe_key if notification_created else None,
-        notification_created=notification_created,
-        ran_at=now,
-    )
-    db.add(run)
-    db.commit()
-    return run
+
+def finish_research_monitor(db: Session, job: ResearchJob) -> None:
+    """Record a completed job's evidence snapshot once, in the completion transaction."""
+    params = job.query_params or {}
+    if not job.idempotency_key or not job.idempotency_key.startswith("monitor:") or not params.get("monitor_rule_id"):
+        return
+    rule = db.query(MonitorRule).filter_by(id=uuid.UUID(params["monitor_rule_id"]),
+        organization_id=job.organization_id, user_id=job.requested_by_user_id).with_for_update().first()
+    if not rule:
+        return
+    run = db.query(MonitorRun).filter_by(job_id=job.id).first()
+    if run and (job.status != "completed" or run.status in {"changed", "unchanged"}):
+        return
+    dataset_id = uuid.UUID(params["monitor_dataset_id"])
+    rows = db.query(DatasetRow).filter_by(organization_id=job.organization_id, dataset_id=dataset_id).all()
+    # Retain older rows for review while comparing only evidence found in this run.
+    rows = [row for row in rows if (row.row_data_json or {}).get("_monitor_job_id") == str(job.id)]
+    if job.status != "completed":
+        dataset = db.query(DatasetDefinition).filter_by(id=dataset_id, organization_id=job.organization_id).first()
+        if dataset and dataset.status == "running":
+            apply_state_transition(db, dataset, "status", "failed", workflow="dataset", actor_role="worker",
+                                   resource_type="dataset", resource_id=dataset.id, actor_user_id=job.requested_by_user_id,
+                                   actor_org_id=job.organization_id, metadata={"trigger": "monitor_job_failed"})
+        db.add(MonitorRun(rule_id=rule.id, organization_id=job.organization_id, job_id=job.id, status="failed",
+                          diff_summary="Research did not complete; the previous baseline was retained."))
+        return
+    if not rows:
+        # A missing provider or empty result must not erase a previously evidenced baseline.
+        if not run:
+            run = MonitorRun(rule_id=rule.id, organization_id=job.organization_id, job_id=job.id)
+            db.add(run)
+        run.status = "failed"
+        run.diff_summary = "No evidence-backed leads were returned; the previous baseline was retained."
+        run.snapshot_excerpt = json.dumps({"dataset_id": str(dataset_id), "job_id": str(job.id), "sources": []})
+        return
+    digest, count = _dataset_snapshot(rows)
+    changed = bool(rule.last_snapshot_hash and rule.last_snapshot_hash != digest)
+    sources = sorted({str(v.get("source_url")) for row in rows for v in (row.cell_provenance_json or {}).values()
+                      if isinstance(v, dict) and v.get("source_url")})[:20]
+    summary = f"Research found {count} saved leads. " + ("Evidence changed." if changed else "Baseline recorded or unchanged.")
+    if changed and rule.notify_in_app:
+        notify_organization(db, organization_id=rule.organization_id, kind="ask_monitor_change",
+                            title=f"ASK Research Monitor: {rule.name}", body=summary, link_url=f"/ask?job={job.id}")
+    if not run:
+        run = MonitorRun(rule_id=rule.id, organization_id=job.organization_id, job_id=job.id)
+        db.add(run)
+    run.status = "changed" if changed else "unchanged"
+    run.diff_summary = summary
+    run.snapshot_excerpt = json.dumps({"dataset_id": str(dataset_id), "job_id": str(job.id), "sources": sources})
+    run.notification_created = changed and rule.notify_in_app
+    rule.last_snapshot_hash = digest
 
 
 def _record_failed_run(db: Session, rule: MonitorRule, message: str) -> MonitorRun:
@@ -208,14 +203,7 @@ def execute_monitor_rule(db: Session, rule: MonitorRule, *, role: str = "buyer")
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Monitor rule is '{rule.status}'.")
 
     if rule.target_type == "rfq_watch":
-        try:
-            return _execute_research_monitor_rule(db, rule, role=role)
-        except Exception as exc:
-            db.rollback()
-            fresh_rule = db.get(MonitorRule, rule.id)
-            if fresh_rule is None:
-                raise
-            return _record_failed_run(db, fresh_rule, f"Scheduled research failed safely: {type(exc).__name__}")
+        raise HTTPException(status_code=409, detail="Research monitors must use the durable job queue.")
 
     now = datetime.now(timezone.utc)
     is_first_baseline = rule.last_snapshot_hash is None
@@ -346,21 +334,21 @@ def run_due_monitor_rules(*, max_rules: int = 5) -> int:
     try:
         set_rls_context(db, role="monitor_scheduler", bypass=True)
         now = datetime.now(timezone.utc)
-        rules = (
-            db.query(MonitorRule)
-            .filter(
-                MonitorRule.status == "active",
-                MonitorRule.next_run_at.isnot(None),
-                MonitorRule.next_run_at <= now,
-            )
-            .order_by(MonitorRule.next_run_at.asc())
-            .limit(max_rules)
-            .all()
-        )
-        for rule in rules:
+        seen = set()
+        for _ in range(max_rules):
+            rule = (db.query(MonitorRule).filter(MonitorRule.status == "active", MonitorRule.next_run_at <= now,
+                                                  MonitorRule.id.notin_(seen))
+                    .order_by(MonitorRule.next_run_at.asc()).with_for_update(skip_locked=True).first())
+            if rule is None:
+                break
+            seen.add(rule.id)
             try:
-                execute_monitor_rule(db, rule, role="monitor_scheduler")
-                executed += 1
+                if rule.target_type == "rfq_watch":
+                    executed += int(enqueue_research_monitor(db, rule) is not None)
+                    db.commit()
+                else:
+                    execute_monitor_rule(db, rule, role="monitor_scheduler")
+                    executed += 1
             except Exception:
                 db.rollback()
                 logger.exception("Scheduled monitor failed", extra={"monitor_rule_id": str(rule.id)})
@@ -375,11 +363,18 @@ def start_monitor_scheduler(*, stop_event: threading.Event, interval_seconds: in
         while not stop_event.wait(interval_seconds):
             try:
                 from app.security.rate_limit import prune_rate_limit_windows
+                from app.services.agri_data import run_data_tick
                 from app.services.ask_dispatch import run_next_job
 
                 run_next_job()
+                run_data_tick()
                 prune_rate_limit_windows()
                 run_due_monitor_rules()
+                from app.services.sourcing_recommendations import run_sourcing_tick
+
+                run_sourcing_tick()
+                from app.services.trade_operations_scheduler import run_trade_overdue_tick
+                run_trade_overdue_tick()
             except Exception:
                 logger.exception("Monitor scheduler tick failed")
 

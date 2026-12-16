@@ -30,6 +30,7 @@ def record_email_suppression(
     reason: str,
     provider: str,
     provider_event_id: str | None = None,
+    commit: bool = True,
 ) -> EmailSuppression:
     normalized = normalize_email(email)
     row = (
@@ -49,6 +50,9 @@ def record_email_suppression(
         row.reason = reason[:40]
         row.provider = provider[:40]
         row.provider_event_id = (provider_event_id or "")[:180] or None
-    db.commit()
-    db.refresh(row)
+    if commit:
+        db.commit()
+        db.refresh(row)
+    else:
+        db.flush()
     return row

@@ -10,6 +10,7 @@ from .adapters import TradeDataAdapterRegistry
 from .ai_adapter import AIAdapterManager
 from .matching import MatchingEngine
 from .schemas import (
+    AggregateTradeFlow,
     DataSourceId,
     MatchCandidate,
     MatchRequest,
@@ -86,6 +87,7 @@ class ResearchJobRunner:
         ai_manager: AIAdapterManager | None = None,
         store: ResearchJobStore | None = None,
         candidate_provider: Callable[[], list[MatchCandidate]] | None = None,
+        observation_reader: Callable[..., list[AggregateTradeFlow]] | None = None,
         max_active_jobs_per_org: int = 5,
     ) -> None:
         self.registry = registry
@@ -93,6 +95,7 @@ class ResearchJobRunner:
         self.ai_manager = ai_manager or AIAdapterManager()
         self.store: ResearchJobStore = store or InMemoryResearchJobStore()
         self.candidate_provider = candidate_provider or list
+        self.observation_reader = observation_reader
         self.max_active_jobs_per_org = max_active_jobs_per_org
 
     def enqueue(
@@ -163,6 +166,14 @@ class ResearchJobRunner:
                     partner_country=dest,
                     include_demo=True,
                 )
+                if self.observation_reader is not None:
+                    db_flows = self.observation_reader(
+                        hs_code=hs_code,
+                        reporter_country=origin,
+                        partner_country=dest,
+                        include_demo=True,
+                    )
+                    stored_flows = [*db_flows, *stored_flows]
                 for flow in stored_flows[:25]:
                     findings.append(
                         ResearchFinding(

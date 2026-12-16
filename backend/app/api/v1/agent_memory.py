@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
+from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
+from app.core.database import set_rls_context
 from app.core.security import AuthContext, get_current_auth, get_rls_db
-from app.models import AgentMemory
+from app.models import AgentMemory, AgentMemoryPreference
+from app.services.ask_memory import memory_enabled
 
 router = APIRouter(prefix="/agent-memory", tags=["agent-memory"])
 
@@ -32,17 +35,59 @@ class MemoryOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class MemoryPreference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool
+
+
+@router.get("/preferences", response_model=MemoryPreference)
+def get_memory_preferences(db: Session = Depends(get_rls_db), auth: AuthContext = Depends(get_current_auth)):
+    _apply_rls_if_postgres(db, auth)
+    return MemoryPreference(enabled=memory_enabled(db, auth.org_id, auth.user_id))
+
+
+@router.put("/preferences", response_model=MemoryPreference)
+def update_memory_preferences(payload: MemoryPreference, db: Session = Depends(get_rls_db),
+                              auth: AuthContext = Depends(get_current_auth)):
+    from sqlalchemy.dialects.postgresql import insert
+
+    _apply_rls_if_postgres(db, auth)
+    statement = insert(AgentMemoryPreference).values(
+        organization_id=auth.org_id, user_id=auth.user_id, enabled=payload.enabled,
+        updated_at=datetime.now(timezone.utc),
+    ).on_conflict_do_update(index_elements=["organization_id", "user_id"],
+                            set_={"enabled": payload.enabled, "updated_at": datetime.now(timezone.utc)})
+    db.execute(statement)
+    db.commit()
+    return payload
+
+
+def _apply_rls_if_postgres(db: Session, auth: AuthContext) -> None:
+    bind = db.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        set_rls_context(
+            db,
+            user_id=auth.user_id,
+            org_id=auth.org_id,
+            role=getattr(auth, "role", "member"),
+            bypass=False,
+        )
+
+
 @router.get("", response_model=list[MemoryOut])
 def list_agent_memories(
-    db: Session = Depends(get_rls_db), auth: AuthContext = Depends(get_current_auth)
+    db: Session = Depends(get_rls_db),
+    auth: AuthContext = Depends(get_current_auth),
+    namespace: Optional[str] = Query(default=None, min_length=1, max_length=80),
 ) -> list[AgentMemory]:
-    return (
-        db.query(AgentMemory)
-        .filter(AgentMemory.organization_id == auth.org_id, AgentMemory.user_id == auth.user_id)
-        .order_by(AgentMemory.updated_at.desc())
-        .limit(100)
-        .all()
+    _apply_rls_if_postgres(db, auth)
+    query = db.query(AgentMemory).filter(
+        AgentMemory.organization_id == auth.org_id,
+        AgentMemory.user_id == auth.user_id,
     )
+    if isinstance(namespace, str) and namespace.strip():
+        query = query.filter(AgentMemory.namespace == namespace.strip())
+    return query.order_by(AgentMemory.updated_at.desc()).limit(100).all()
 
 
 @router.put("", response_model=MemoryOut)
@@ -51,6 +96,9 @@ def put_agent_memory(
     db: Session = Depends(get_rls_db),
     auth: AuthContext = Depends(get_current_auth),
 ) -> AgentMemory:
+    _apply_rls_if_postgres(db, auth)
+    if not memory_enabled(db, auth.org_id, auth.user_id):
+        raise HTTPException(status_code=409, detail="Memory is disabled. Enable it before saving preferences.")
     row = (
         db.query(AgentMemory)
         .filter(
@@ -84,6 +132,7 @@ def delete_agent_memory(
     db: Session = Depends(get_rls_db),
     auth: AuthContext = Depends(get_current_auth),
 ) -> None:
+    _apply_rls_if_postgres(db, auth)
     row = db.query(AgentMemory).filter(
         AgentMemory.id == memory_id,
         AgentMemory.organization_id == auth.org_id,

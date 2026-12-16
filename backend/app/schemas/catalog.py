@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Optional
 
@@ -35,10 +35,27 @@ class CompanyPublicOut(BaseModel):
     website: Optional[str] = None
     public_contact_email: Optional[str] = None
     public_contact_phone: Optional[str] = None
+    show_public_rfqs: bool = False
     verification_status: str
     moderation_status: str
     is_demo: bool
+    product_count: int = 0
+    verified_badges: list[str] = Field(default_factory=list)
+    verification_checked_at: Optional[datetime] = None
+    verification_claims: list["PublicVerificationClaim"] = Field(default_factory=list)
     created_at: datetime
+
+
+class PublicVerificationClaim(BaseModel):
+    type: str
+    scope: str
+    status: str
+    checked_at: datetime
+    expires_at: Optional[date] = None
+    source_url: Optional[str] = None
+
+
+CompanyPublicOut.model_rebuild()
 
 
 class CompanyPrivateOut(CompanyPublicOut):
@@ -63,6 +80,7 @@ class CompanyCreateOrUpdate(BaseModel):
     public_contact_email: Optional[str] = Field(default=None, max_length=255)
     public_contact_phone: Optional[str] = Field(default=None, max_length=40)
     show_contact_publicly: Optional[bool] = None
+    show_public_rfqs: Optional[bool] = None
     iec_number: Optional[str] = Field(default=None, max_length=40)
     gstin_number: Optional[str] = Field(default=None, max_length=40)
     apeda_rcmc_number: Optional[str] = Field(default=None, max_length=60)
@@ -152,5 +170,9 @@ class ProductOut(BaseModel):
     is_demo: bool
     supplier_name: Optional[str] = None
     supplier_verification_status: Optional[str] = None
+    company_name: Optional[str] = None
+    company_country: Optional[str] = None
+    company_verification_status: Optional[str] = None
+    company_type: Optional[str] = None
     disclosure: ProductDisclosureOut = Field(default_factory=ProductDisclosureOut)
     created_at: datetime

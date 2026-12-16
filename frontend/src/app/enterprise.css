@@ -1,0 +1,22 @@
+.enterprise-shell{max-width:1440px;margin:auto;padding:24px;display:grid;grid-template-columns:240px minmax(0,1fr);gap:28px;color:var(--text-primary,#20291f)}
+.enterprise-nav,.enterprise-content{min-width:0}
+.enterprise-nav{display:flex;flex-direction:column;gap:12px;align-self:start;position:sticky;top:90px;background:var(--surface,#fffefa);border:1px solid var(--border,#dedfd4);border-radius:12px;padding:20px}
+.enterprise-nav nav{display:grid;gap:4px}
+.enterprise-nav button{border:0;text-align:left;padding:10px 12px;border-radius:8px;background:transparent;color:inherit;cursor:pointer}
+.enterprise-nav button[aria-current=page]{background:var(--leaf,#dce9d8);color:#183b29;font-weight:650}
+.enterprise-content{display:grid;gap:16px;align-content:start}
+.enterprise-content h1{font-size:clamp(1.8rem,3vw,2.7rem);letter-spacing:-.04em;margin:0}
+.enterprise-content form,.enterprise-content label{display:grid;gap:8px}
+.enterprise-content form{max-width:620px;gap:14px}
+.enterprise-content input:not([type=checkbox]),.enterprise-content select,.enterprise-nav select{border:1px solid var(--border,#a8b0a3);border-radius:8px;background:var(--surface,#fffefa);color:inherit;padding:10px;min-height:42px;max-width:100%}
+.enterprise-content input[type=checkbox]{width:18px;height:18px}
+.enterprise-content label:has(input[type=checkbox]){display:flex;align-items:center;gap:10px}
+.enterprise-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:12px;margin:16px 0}
+.enterprise-stats div,.enterprise-row{border:1px solid var(--border,#dedfd4);border-radius:10px;padding:12px}
+.enterprise-stats div{display:grid;gap:4px;background:var(--surface-raised,#f1f0e8)}
+.enterprise-stats strong{font-size:1.65rem}.enterprise-stats span,.enterprise-row span{font-size:.9rem}
+.enterprise-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:8px}
+.enterprise-detail{white-space:pre-wrap;overflow-wrap:anywhere;max-height:340px;overflow:auto;width:100%;font-size:.85rem}
+.enterprise-shell :focus-visible{outline:2px solid #356743;outline-offset:3px}
+@media(max-width:800px){.enterprise-shell{grid-template-columns:1fr;padding:12px;gap:16px}.enterprise-nav{position:static;padding:12px}.enterprise-nav nav{display:flex;overflow-x:auto}.enterprise-nav button{white-space:nowrap;min-height:44px}.enterprise-content{gap:12px}}
+@media(prefers-reduced-motion:reduce){.enterprise-shell *{scroll-behavior:auto!important;transition:none!important}}

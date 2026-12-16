@@ -337,6 +337,17 @@ class _StdlibHtmlExtractor(HTMLParser):
             self.text_parts.append(cleaned)
 
 
+# Public pages to check, never pre-populated leads or verified registrations.
+SUPPLIER_PAGES = {
+    ("IN", "120740"): {
+        "www.unjhaagrocompany.com": "Unjha Agro Company",
+        "divyacorporation.co.in": "Divya Corporation",
+        "www.dhavalagri.com": "Dhaval Agri Exports",
+        "somnath-agro.com": "Somnath Agro Products",
+    },
+}
+
+
 class SearchProvider:
     """Private SearXNG JSON search with curated Section 5.7 official source fallback."""
 
@@ -358,6 +369,84 @@ class SearchProvider:
     def _search_tinyfish(self, request: SearchRequest) -> SearchResponse:
         return self.tinyfish.search(request)
 
+    def _search_public_web_duckduckgo(self, request: SearchRequest) -> list[SearchResultItem]:
+        """Permitted public HTML search fallback when SearXNG is not configured."""
+        from bs4 import BeautifulSoup
+
+        iso_country_names = {
+            "IN": "India", "AE": "UAE", "US": "USA", "SA": "Saudi Arabia", "GB": "UK",
+            "DE": "Germany", "FR": "France", "NL": "Netherlands", "VN": "Vietnam",
+            "TH": "Thailand", "BR": "Brazil", "CN": "China", "ID": "Indonesia",
+            "MY": "Malaysia", "EG": "Egypt", "KE": "Kenya", "NG": "Nigeria",
+            "TR": "Turkey", "ES": "Spain", "IT": "Italy", "JP": "Japan",
+        }
+        excluded_aggregator_domains = {
+            "volza.com", "cybex.in", "seair.co.in", "zauba.com", "exportgenius.in",
+            "eximpedia.app", "importkey.com", "panjiva.com", "trademap.org",
+            "indiamart.com", "tradeindia.com", "exportersindia.com", "justdial.com",
+            "alibaba.com", "made-in-china.com", "globalsources.com", "tradologie.com",
+            "businessescompanies.com",
+        }
+        query = re.sub(r"\b\d{6,10}\b", "", request.query)
+        query = re.sub(r"\bsuppliers\b", "exporters", query, flags=re.IGNORECASE)
+        query = re.sub(r"\bbuyers\b", "importers", query, flags=re.IGNORECASE)
+        if request.country and request.country.upper() in iso_country_names:
+            code = request.country.upper()
+            query = re.sub(rf"\b{re.escape(code)}\b", iso_country_names[code], query)
+        if "company" not in query.lower():
+            query = f"{query.strip()} company"
+        query = " ".join(query.split())
+        if request.allowed_domains:
+            sites = " OR ".join(f"site:{d}" for d in request.allowed_domains[:5])
+            query = f"({query}) ({sites})"
+        resp = httpx.post(
+            "https://html.duckduckgo.com/html/",
+            data={"q": query},
+            headers={"User-Agent": "Mozilla/5.0 (compatible; AGROVERSE-ASK/1.0)"},
+            timeout=min(self.timeout_seconds, 8.0),
+            follow_redirects=True,
+        )
+        resp.raise_for_status()
+        soup = BeautifulSoup(resp.text, "lxml")
+        found: list[SearchResultItem] = []
+        seen_urls: set[str] = set()
+        for row in soup.select("div.result"):
+            link = row.select_one("a.result__a")
+            if not link:
+                continue
+            href = str(link.get("href") or "").strip()
+            if not href.startswith(("http://", "https://")) or "duckduckgo.com/y.js" in href:
+                continue
+            try:
+                validate_public_url(href)
+            except Exception:
+                continue
+            domain = (urlparse(href).hostname or "").lower()
+            if not request.allowed_domains and any(
+                domain == d or domain.endswith(f".{d}") for d in excluded_aggregator_domains
+            ):
+                continue
+            if request.blocked_domains and any(domain == b or domain.endswith(f".{b}") for b in request.blocked_domains):
+                continue
+            if request.allowed_domains and not any(domain == a or domain.endswith(f".{a}") for a in request.allowed_domains):
+                continue
+            if href in seen_urls:
+                continue
+            seen_urls.add(href)
+            snippet_el = row.select_one(".result__snippet")
+            found.append(
+                SearchResultItem(
+                    title=(link.get_text(" ", strip=True) or domain)[:250],
+                    url=href,
+                    snippet=(snippet_el.get_text(" ", strip=True) if snippet_el else "")[:500],
+                    source_provider="public_web:duckduckgo_html",
+                    domain=domain,
+                )
+            )
+            if len(found) >= request.limit:
+                break
+        return found
+
     def search(self, request: SearchRequest) -> SearchResponse:
         errors: list[str] = []
         results: list[SearchResultItem] = []
@@ -365,7 +454,7 @@ class SearchProvider:
         # TinyFish is an explicit cloud opt-in. In ``primary`` mode it is tried
         # before local SearXNG; in ``fallback`` mode it fills the gap when the
         # private search service is absent or unavailable.
-        if self.tinyfish.configured and self.tinyfish_mode == "primary":
+        if request.allow_paid_integrations and self.tinyfish.configured and self.tinyfish_mode == "primary":
             try:
                 response = self._search_tinyfish(request)
                 if response.results:
@@ -423,7 +512,7 @@ class SearchProvider:
             except (httpx.HTTPError, ValueError, OSError) as exc:
                 errors.append(f"SearXNG search unavailable ({type(exc).__name__}); using curated source registry.")
 
-        if self.tinyfish.configured and self.tinyfish_mode == "fallback" and not results:
+        if request.allow_paid_integrations and self.tinyfish.configured and self.tinyfish_mode == "fallback" and not results:
             try:
                 response = self._search_tinyfish(request)
                 if response.results:
@@ -432,10 +521,38 @@ class SearchProvider:
             except TinyFishProviderError as exc:
                 errors.append(str(exc))
 
+        if request.include_public_web and not results:
+            try:
+                web_results = self._search_public_web_duckduckgo(request)
+                if web_results:
+                    return SearchResponse(
+                        query=request.query,
+                        provider_used="public_web_search",
+                        results=web_results,
+                        upstream_errors=errors,
+                        degraded=False,
+                    )
+            except (httpx.HTTPError, ValueError, OSError) as exc:
+                errors.append(f"Public web search fallback unavailable ({type(exc).__name__}); using curated registry.")
+
         # 2. Fallback: curated official public agricultural portals matching country/query (zero fabricated leads)
         q_lower = request.query.lower()
         target_country = (request.country or "").upper()
+        for domain, name in SUPPLIER_PAGES.get((target_country, request.supplier_hs or ""), {}).items():
+            if any(domain == b or domain.endswith(f".{b}") for b in request.blocked_domains):
+                continue
+            if request.allowed_domains and not any(domain == a or domain.endswith(f".{a}") for a in request.allowed_domains):
+                continue
+            results.append(SearchResultItem(
+                title=name, url=f"https://{domain}/", domain=domain,
+                source_provider="supplier_page", snippet="Public supplier website. Check current product evidence.",
+            ))
+            if len(results) >= request.limit:
+                break
+        has_suppliers = bool(results)
         for src in SECTION_57_SOURCES:
+            if len(results) >= request.limit:
+                break
             domain = (urlparse(src.base_url).hostname or "").lower()
             if request.blocked_domains and any(domain == b or domain.endswith(f".{b}") for b in request.blocked_domains):
                 continue
@@ -459,7 +576,7 @@ class SearchProvider:
 
         return SearchResponse(
             query=request.query,
-            provider_used="curated_source_registry",
+            provider_used="limited_supplier_search" if has_suppliers else "curated_source_registry",
             results=results,
             upstream_errors=errors,
             # Curated portals are a truthful fallback, but they are not broad
@@ -492,7 +609,7 @@ class FetchProvider:
         if len(request.urls) > 10:
             raise AskBudgetExceededError("fetch_batch_urls", len(request.urls), 10)
 
-        if self.tinyfish.configured and self.tinyfish_mode == "primary":
+        if request.allow_paid_integrations and self.tinyfish.configured and self.tinyfish_mode == "primary":
             try:
                 return self.tinyfish.fetch(request)
             except (TinyFishProviderError, SSRFBlockedError) as exc:
@@ -541,7 +658,7 @@ class FetchProvider:
                     self._cache[cache_key] = (time.monotonic(), res.model_copy(deep=True))
             results.append(res)
 
-        if self.tinyfish.configured and self.tinyfish_mode == "fallback":
+        if request.allow_paid_integrations and self.tinyfish.configured and self.tinyfish_mode == "fallback":
             failed_urls = [r.url for r in results if not r.ok]
             if failed_urls:
                 try:
@@ -980,7 +1097,6 @@ class RegistryProvider:
         reg = registry_type.strip().upper()
         cc = country_code.strip().upper()
         masked = _mask_reg_id(registration_id)
-
         credentialed_result = RegistryProvider._credentialed_check(
             registry_type=reg,
             country_code=cc,
@@ -1082,6 +1198,24 @@ class RegistryProvider:
                 "use manual evidence upload & moderator verification."
             ),
         )
+
+
+class LocalRegistryProvider(RegistryProvider):
+    """Return manual references without contacting remote registry APIs."""
+
+    @staticmethod
+    def check_registry(*, registry_type: str, country_code: str, registration_id: str | None = None,
+                       company_name: str | None = None) -> RegistryCheckResult:
+        reg = registry_type.strip().upper()
+        urls = {
+            "IEC": "https://www.dgft.gov.in/", "APEDA_RCMC": "https://apeda.gov.in/",
+            "UK_COMPANIES_HOUSE": "https://find-and-update.company-information.service.gov.uk/",
+            "EU_VIES": "https://ec.europa.eu/taxation_customs/vies/",
+        }
+        return RegistryCheckResult(registry_type=reg, jurisdiction=country_code.strip().upper(),
+            identifier_masked=_mask_reg_id(registration_id), status="restricted_manual",
+            source_url=urls.get(reg, "https://www.dgft.gov.in/"),
+            limitations="Remote registry access is disabled for this research workspace.")
 
 
 def _mask_reg_id(reg_id: str | None) -> str | None:

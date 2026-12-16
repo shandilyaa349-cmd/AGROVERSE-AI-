@@ -7,12 +7,13 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.api.v1.agent_memory import MemoryWrite, list_agent_memories, put_agent_memory
-from app.models import AgentMemory
+from app.models import AgentMemory, AgentMemoryPreference
 
 
 def test_agent_memory_persists_and_is_scoped_to_org_and_user():
     engine = create_engine("sqlite:///:memory:")
     AgentMemory.__table__.create(engine)
+    AgentMemoryPreference.__table__.create(engine)
     org_a, org_b = uuid.uuid4(), uuid.uuid4()
     user_a, user_b = uuid.uuid4(), uuid.uuid4()
     auth_a = SimpleNamespace(org_id=org_a, user_id=user_a)

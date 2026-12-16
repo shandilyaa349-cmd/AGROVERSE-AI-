@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import time
@@ -38,11 +37,13 @@ from app.security.ask_guards import (
     validate_remote_mcp_url,
     validate_stdio_command,
 )
+from app.services.agent_approvals import consume, content_hash, propose
 from app.services.audit import record_audit_log
 from app.services.sellbird_mcp import REVIEWED_TOOLS, SellbirdMCPAdapter
 from app.services.vault import decrypt_vault_secret_value, store_vault_secret
 from app.trade_ai.ask.integrations import BUILTIN_INTEGRATION_CATALOG, integrations_feature_enabled
 from app.trade_ai.ask.mcp_client import mcp_client_enabled
+from app.trade_ai.ask.ollama_client import OllamaChatClient
 from app.trade_ai.ask.plugins import (
     BUILTIN_READONLY_PLUGIN_MANIFEST,
     compute_manifest_checksum,
@@ -177,6 +178,17 @@ class MCPToolInvokeBody(BaseModel):
     tool_name: str = Field(min_length=1, max_length=120)
     arguments: dict[str, Any] = Field(default_factory=dict)
     approval_confirmed: bool = False
+    approval_request_id: uuid.UUID | None = None
+
+
+def _mcp_proposal_payload(inst, registry_row, tool_name: str, arguments: dict[str, Any], endpoint: str) -> dict:
+    return {
+        "instance_id": str(inst.id), "tool_name": tool_name, "arguments": arguments,
+        "capability": registry_row.execution_policy,
+        "contract_sha256": content_hash({"input": registry_row.input_schema_json,
+                                          "output": registry_row.output_schema_json,
+                                          "description": registry_row.description, "endpoint": endpoint}),
+    }
 
 
 def _mcp_context(db: Session, inst: IntegrationInstance, org_id: uuid.UUID):
@@ -362,7 +374,7 @@ def import_plugin_manifest(
         parsed = validate_and_parse_manifest(manifest)
         validate_plugin_manifest_security(manifest)
     except (ValueError, PluginSecurityError) as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
     set_rls_context(db, bypass=True)
     existing = db.query(IntegrationCatalog).filter(IntegrationCatalog.slug == parsed.id).first()
@@ -489,7 +501,8 @@ def install_integration(
                 input_schema_json={},
                 is_read_only=(cap in {"search", "fetch", "read", "chat"}),
                 requires_confirmation=(cap not in {"search", "fetch", "read"}),
-                is_enabled=True,
+                is_enabled=cat.is_builtin and cat.integration_type not in {"mcp_remote", "cloud_model", "business_connector"},
+                execution_policy="blocked",
             )
         )
     db.commit()
@@ -509,6 +522,8 @@ def configure_integration(
 
     cfg = dict(payload.config_json or {})
     old_cfg = dict(inst.config_json or {})
+    if cat and cat.integration_type in {"mcp_remote", "cloud_model", "business_connector"} and auth.role not in {"admin", "moderator"}:
+        raise HTTPException(status_code=403, detail="Administrator approval is required to configure external integrations.")
     if cat and cat.integration_type == "mcp_remote":
         if auth.role not in {"admin", "moderator"}:
             raise HTTPException(
@@ -556,12 +571,12 @@ def configure_integration(
         try:
             validate_remote_mcp_url(str(cfg["mcp_url"]))
         except (SSRFBlockedError, PluginSecurityError) as exc:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     if "stdio_command" in cfg and cfg["stdio_command"]:
         try:
             validate_stdio_command(list(cfg["stdio_command"]))
         except PluginSecurityError as exc:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
     inst.config_json = sanitize_config_for_response(cfg)
     if payload.consent_scopes_json:
@@ -608,6 +623,8 @@ def test_integration_connection(
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     inst = _get_org_instance(db, instance_id, auth.org_id)
     cat = db.get(IntegrationCatalog, inst.catalog_id)
+    if auth.role not in {"admin", "moderator"} and not (cat and cat.is_builtin and cat.integration_type != "mcp_remote"):
+        raise HTTPException(status_code=403, detail="Administrator review is required to test integrations.")
 
     t0 = time.perf_counter()
     now = datetime.now(timezone.utc)
@@ -618,8 +635,26 @@ def test_integration_connection(
             f"Built-in read-only plugin verified ({len(out.get('matches', out.get('records', [])))} records)."
         )
     elif cat and cat.integration_type == "local_model":
-        status_res = "connected"
-        msg = "Local model runtime configuration validated."
+        from app.core.config import get_settings
+        settings = get_settings()
+        client = OllamaChatClient(base_url=settings.OLLAMA_BASE_URL, default_model=settings.OLLAMA_MODEL)
+        reachable, models, error = client.list_installed_models()
+        names = {str(item.get("name")) for item in models if isinstance(item, dict)}
+        configured = settings.OLLAMA_MODEL in names or settings.OLLAMA_MODEL + ":latest" in names
+        status_res = "connected" if reachable and configured else "degraded" if reachable else "failed"
+        msg = "Ollama model list checked." if status_res == "connected" else (error or "Configured model is not installed.")
+    elif cat and cat.integration_type == "mcp_remote":
+        if not inst.is_enabled or not integrations_feature_enabled() or not mcp_client_enabled():
+            status_res, msg = "disabled", "Remote MCP is disabled by policy or instance settings."
+        else:
+            try:
+                _, endpoint, token = _mcp_context(db, inst, auth.org_id)
+                adapter = SellbirdMCPAdapter(endpoint=endpoint, instance_slug=_mcp_instance_slug(cat, inst),
+                    allowed_tools=(), network_allowlist=cat.network_allowlist_json or (), bearer_token=token)
+                tools = adapter.discover(include_unallowed=True)
+                status_res, msg = "connected", f"MCP discovery returned {len(tools)} tools. No tools were invoked."
+            except (PluginSecurityError, HTTPException, OSError, ValueError) as exc:
+                status_res, msg = "failed", f"MCP discovery failed ({type(exc).__name__})."
     else:
         has_cred = (
             db.query(IntegrationCredential).filter(IntegrationCredential.instance_id == inst.id).first()
@@ -629,11 +664,11 @@ def test_integration_connection(
             status_res = "not_configured"
             msg = "No credentials or endpoint configured; external provider remains disconnected."
         else:
-            status_res = "connected" if integrations_feature_enabled() else "disabled"
+            status_res = "degraded" if integrations_feature_enabled() else "disabled"
             msg = (
                 "Credential ref present; external integrations flag is OFF (enable ASK_OPTIONAL_INTEGRATIONS_ENABLED=true to connect live)."
                 if not integrations_feature_enabled()
-                else "Connector configuration validated."
+                else "Configuration exists; this connector has no live connection probe."
             )
 
     latency_ms = int((time.perf_counter() - t0) * 1000)
@@ -655,10 +690,31 @@ def test_integration_connection(
     return {"status": status_res, "message": msg, "latency_ms": latency_ms}
 
 
+@router.post("/{instance_id}/revoke")
+def revoke_integration(instance_id: uuid.UUID, auth: AuthContext = Depends(get_current_auth),
+                       db: Session = Depends(get_rls_db)) -> dict:
+    if auth.role not in {"admin", "moderator"}:
+        raise HTTPException(status_code=403, detail="Administrator review is required to revoke access.")
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    inst = _get_org_instance(db, instance_id, auth.org_id)
+    inst.is_enabled, inst.status = False, "disabled"
+    db.query(IntegrationGrant).filter_by(instance_id=inst.id, organization_id=auth.org_id).filter(
+        IntegrationGrant.revoked_at.is_(None)).update({"revoked_at": datetime.now(timezone.utc)})
+    db.query(IntegrationCredential).filter_by(instance_id=inst.id, organization_id=auth.org_id).delete()
+    db.query(IntegrationToolRegistry).filter_by(instance_id=inst.id, organization_id=auth.org_id).update(
+        {"is_enabled": False, "execution_policy": "blocked"})
+    db.add(ApprovalEvent(organization_id=auth.org_id, actor_user_id=auth.user_id,
+        action_type="integration_enable", target_type="integration_instance", target_id=str(inst.id),
+        decision="rejected", notes="Access revoked; stored instance credentials and tool grants removed."))
+    db.commit()
+    return {"status": "disabled", "credentials_revoked": True}
+
+
 def _lifecycle_catalog(db: Session, inst: IntegrationInstance, auth: AuthContext) -> IntegrationCatalog:
     cat = db.get(IntegrationCatalog, inst.catalog_id)
-    if not cat or (cat.integration_type == "mcp_remote" and auth.role not in {"admin", "moderator"}):
-        raise HTTPException(status_code=403, detail="Administrator review required for MCP changes")
+    if not cat or (cat.integration_type in {"mcp_remote", "cloud_model", "business_connector"}
+                   and auth.role not in {"admin", "moderator"}):
+        raise HTTPException(status_code=403, detail="Administrator review required for external integration changes")
     return cat
 
 
@@ -1046,22 +1102,17 @@ def invoke_mcp_tool(
     serialized_arguments = json.dumps(payload.arguments, sort_keys=True, separators=(",", ":"))
     if len(serialized_arguments.encode("utf-8")) > 16_384:
         raise HTTPException(status_code=413, detail="MCP tool arguments exceed the 16 KiB limit")
-    args_digest = hashlib.sha256(serialized_arguments.encode("utf-8")).hexdigest()
-    db.add(
-        ApprovalEvent(
-            organization_id=auth.org_id,
-            actor_user_id=auth.user_id,
-            action_type="mcp_write_tool",
-            target_type="integration_tool",
-            target_id=str(registry_row.id),
-            decision="approved",
-            notes=(
-                f"Per-call MCP approval: {payload.tool_name}; "
-                f"capability={registry_row.execution_policy}; args_sha256={args_digest}"
-            ),
-        )
-    )
-    db.commit()
+    # The only currently reviewed remote contract is a bounded, read-only search.
+    if (payload.tool_name != "prospect_search" or set(payload.arguments) != {"query"}
+            or not isinstance(payload.arguments.get("query"), str)
+            or not 1 <= len(payload.arguments["query"].strip()) <= 2000):
+        raise HTTPException(status_code=422, detail="Arguments must contain only a bounded search query.")
+    proposal = _mcp_proposal_payload(inst, registry_row, payload.tool_name, payload.arguments, endpoint)
+    if payload.approval_request_id is None:
+        approval = propose(db, org_id=auth.org_id, user_id=auth.user_id, action="mcp_call",
+                           target=str(registry_row.id), payload=proposal)
+        db.commit()
+        return {"status": "pending_approval", "approval_request_id": str(approval.id), "executed": False}
 
     adapter = SellbirdMCPAdapter(
         endpoint=endpoint,
@@ -1110,6 +1161,14 @@ def invoke_mcp_tool(
             raise HTTPException(
                 status_code=409, detail="MCP tool contract changed; rediscover and review it before use"
             )
+        consume(db, org_id=auth.org_id, request_id=payload.approval_request_id, action="mcp_call",
+                target=str(registry_row.id), payload=proposal)
+        db.add(ApprovalEvent(organization_id=auth.org_id, actor_user_id=auth.user_id,
+                             action_type="mcp_write_tool", target_type="integration_tool",
+                             target_id=str(registry_row.id), decision="approved",
+                             notes=f"Consumed approval {payload.approval_request_id} for {payload.tool_name}"))
+        # Commit consumption before the remote call. An ambiguous failure requires a new review.
+        db.commit()
         result = adapter.invoke(
             tool_name=payload.tool_name,
             arguments=payload.arguments,

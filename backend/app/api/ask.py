@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -21,7 +22,8 @@ from fastapi import (
     status,
 )
 from fastapi.responses import StreamingResponse
-from sqlalchemy import asc, desc, text
+from pydantic import BaseModel, Field
+from sqlalchemy import asc, desc, or_, select, text, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -71,24 +73,30 @@ from app.schemas.ask import (
     MonitorRuleOut,
     MonitorRulePatch,
     MonitorRunOut,
+    SupportEscalationStatusPatch,
     VaultSecretCreate,
 )
 from app.security.sanitization import AllowedUploadPolicy, UploadValidationError, validate_upload
 from app.services.ask_documents import DocumentExtractionError, chunk_extracted_pages, extract_document
-from app.services.ask_embeddings import EmbeddingProviderError, embed_texts
+from app.services.ask_embeddings import EmbeddingProviderError, embed_texts, embedding_fingerprint
+from app.services.ask_mcp_bridge import execute_tenant_mcp_step
 from app.services.ask_reports import build_ask_report_pdf
 from app.services.ask_store import export_dataset_bytes, populate_dataset_rows
 from app.services.audit import record_audit_log
+from app.services.billing import add_usage, guard_storage, require_feature, reserve_research
 from app.services.browser_sessions import (
     run_browser_action,
     serialize_browser_session,
     start_browser_session,
     stop_browser_session,
 )
+from app.services.google_drive import download_drive_file_for_ask, list_drive_files
+from app.services.marketplace_quality import evidence_freshness, has_dated_source
 from app.services.monitor_scheduler import execute_monitor_rule
 from app.services.storage import (
     delete_private_object_async,
     get_storage,
+    read_private_bytes_async,
     save_private_upload_async,
 )
 from app.services.tinyfish_research import poll_tinyfish_research_job
@@ -104,17 +112,10 @@ router = APIRouter(prefix="/api/ask", tags=["ask"])
 logger = logging.getLogger("agroverse.ask")
 
 
-def _check_ask_quota(db: Session, org_id: uuid.UUID) -> None:
-    quota = db.query(OrgQuota).filter(OrgQuota.organization_id == org_id).first()
-    if quota and quota.daily_ai_jobs_used >= quota.daily_ai_jobs_limit:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Daily ASK / AI research job quota exceeded for organization.",
-        )
-
-
 def _lock_ask_idempotency(db: Session, org_id: uuid.UUID, key: str) -> None:
     """Serialize same-key submissions until the request transaction commits."""
+    if key.startswith("monitor:"):
+        raise HTTPException(status_code=422, detail="Reserved idempotency key.")
     if len(key) > 120:
         raise HTTPException(status_code=422, detail="Idempotency-Key is too long.")
     if db.bind and db.bind.dialect.name == "postgresql":
@@ -122,7 +123,7 @@ def _lock_ask_idempotency(db: Session, org_id: uuid.UUID, key: str) -> None:
 
 
 def _validate_ask_attachments(
-    db: Session, *, attachments: list[dict], org_id: uuid.UUID
+    db: Session, *, attachments: list[dict], org_id: uuid.UUID, user_id: uuid.UUID
 ) -> tuple[list[dict], list[uuid.UUID]]:
     """Resolve uploaded document references from authoritative tenant-owned rows."""
     document_ids: list[uuid.UUID] = []
@@ -130,7 +131,7 @@ def _validate_ask_attachments(
     for item in attachments:
         if not isinstance(item, dict):
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid attachment reference."
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Invalid attachment reference."
             )
         raw_id = item.get("document_id")
         if raw_id:
@@ -138,7 +139,7 @@ def _validate_ask_attachments(
                 document_ids.append(uuid.UUID(str(raw_id)))
             except (TypeError, ValueError) as exc:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid document reference."
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Invalid document reference."
                 ) from exc
         elif item.get("url"):
             urls.append(
@@ -150,10 +151,11 @@ def _validate_ask_attachments(
             )
         else:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Upload the selected document before sending the research request.",
             )
 
+    from app.services.workspace_documents import document_visibility
     unique_ids = list(dict.fromkeys(document_ids))
     documents = (
         db.query(AskDocument)
@@ -161,6 +163,7 @@ def _validate_ask_attachments(
             AskDocument.organization_id == org_id,
             AskDocument.id.in_(unique_ids),
             AskDocument.status == "ready",
+            document_visibility(org_id, user_id),
         )
         .all()
         if unique_ids
@@ -187,17 +190,18 @@ def _validate_ask_attachments(
 # ---------------------------------------------------------------------------
 
 
-@router.post("/documents", response_model=AskDocumentOut, status_code=status.HTTP_201_CREATED)
-async def upload_ask_document(
+async def _index_private_ask_document(
+    db: Session,
+    *,
     request: Request,
-    file: UploadFile = File(...),
-    auth: AuthContext = Depends(get_current_auth),
-    db: Session = Depends(get_rls_db),
+    auth: AuthContext,
+    filename: str,
+    content_type: str,
+    data: bytes,
+    source_kind: str = "upload",
 ) -> AskDocumentOut:
-    """Upload, validate, extract, and index a private ASK document for the caller's organization."""
-    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    """Validate, extract, embed, and store a private tenant ASK document."""
     settings = get_settings()
-    data = await file.read(settings.MAX_UPLOAD_BYTES + 1)
     if len(data) > settings.MAX_UPLOAD_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="Document exceeds the upload size limit."
@@ -205,12 +209,12 @@ async def upload_ask_document(
 
     try:
         validated = validate_upload(
-            filename=file.filename or "document.txt",
-            content_type=file.content_type or "application/octet-stream",
+            filename=filename,
+            content_type=content_type,
             data=data,
             policy=AllowedUploadPolicy(
                 max_bytes=settings.MAX_UPLOAD_BYTES,
-                allowed_extensions=frozenset({".pdf", ".csv", ".xlsx", ".txt"}),
+                allowed_extensions=frozenset({".pdf", ".docx", ".csv", ".xlsx", ".txt"}),
             ),
         )
         extracted_pages = extract_document(validated.safe_filename, validated.content_type, data)
@@ -220,14 +224,15 @@ async def upload_ask_document(
         code = (
             status.HTTP_413_CONTENT_TOO_LARGE
             if exc.code in {"file_too_large", "oversize_upload"}
-            else status.HTTP_422_UNPROCESSABLE_ENTITY
+            else status.HTTP_422_UNPROCESSABLE_CONTENT
         )
         raise HTTPException(status_code=code, detail=str(exc)) from exc
     except DocumentExtractionError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     except EmbeddingProviderError as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
 
+    guard_storage(db, auth.org_id, len(data))
     quota = db.query(OrgQuota).filter(OrgQuota.organization_id == auth.org_id).first()
     if quota and quota.storage_bytes_used + len(data) > quota.storage_bytes_limit:
         raise HTTPException(
@@ -272,9 +277,11 @@ async def upload_ask_document(
             original_filename=stored.safe_filename,
             content_type=stored.content_type,
             size_bytes=stored.size_bytes,
+            embedding_model=embedding_fingerprint() if vectors is not None else None,
         )
         db.add(document)
         db.flush()
+        add_usage(db, auth.org_id, "document", "document:" + str(document.id))
         db.add_all(
             [
                 AskDocumentChunk(
@@ -303,11 +310,12 @@ async def upload_ask_document(
                 "size_bytes": stored.size_bytes,
                 "chunk_count": len(chunks),
                 "content_type": stored.content_type,
+                "source_kind": source_kind,
             },
         )
         db.commit()
         db.refresh(document)
-        return AskDocumentOut.model_validate(document)
+        return AskDocumentOut.model_validate(document).model_copy(update={"can_manage": True})
     except Exception:
         db.rollback()
         if stored is not None:
@@ -318,18 +326,138 @@ async def upload_ask_document(
         raise
 
 
+class DriveImportBody(BaseModel):
+    file_id: str = Field(min_length=2, max_length=200)
+
+
+@router.get("/drive/files")
+def list_google_drive_files(
+    q: str = Query(default="", max_length=160),
+    limit: int = Query(default=20, ge=1, le=50),
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
+) -> dict:
+    """List readable Google Drive files for the tenant's enabled google-workspace-optional integration."""
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    return {"files": list_drive_files(db, org_id=auth.org_id, query=q, limit=limit)}
+
+
+@router.post("/drive/import", response_model=AskDocumentOut, status_code=status.HTTP_201_CREATED)
+async def import_google_drive_document(
+    payload: DriveImportBody,
+    request: Request,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
+) -> AskDocumentOut:
+    """Download/export a Google Drive document or spreadsheet and index it into ASK."""
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    settings = get_settings()
+    filename, content_type, data = download_drive_file_for_ask(
+        db,
+        org_id=auth.org_id,
+        file_id=payload.file_id,
+        max_bytes=settings.MAX_UPLOAD_BYTES,
+    )
+    return await _index_private_ask_document(
+        db,
+        request=request,
+        auth=auth,
+        filename=filename,
+        content_type=content_type,
+        data=data,
+        source_kind="google_drive",
+    )
+
+
+@router.get("/documents", response_model=list[AskDocumentOut])
+def list_ask_documents(
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
+) -> list[AskDocumentOut]:
+    """List private ASK documents indexed for the caller's organization."""
+    from app.services.workspace_documents import document_visibility
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    rows = (
+        db.query(AskDocument)
+        .filter(AskDocument.organization_id == auth.org_id, document_visibility(auth.org_id, auth.user_id))
+        .order_by(desc(AskDocument.created_at))
+        .limit(100)
+        .all()
+    )
+    return [AskDocumentOut.model_validate(r).model_copy(update={
+        "can_manage": r.uploaded_by_user_id == auth.user_id or auth.role == "admin"
+    }) for r in rows]
+
+
+class DocumentLocaleMetadata(BaseModel):
+    locale: str = Field(pattern="^(en|hi|ar|fr|es|pt)$")
+    title: str = Field(default="", max_length=200)
+    language_hint: str | None = Field(default=None, pattern="^(en|hi|ar|fr|es|pt)$")
+
+
+@router.patch("/documents/{document_id}/locale", response_model=AskDocumentOut)
+def update_document_locale(document_id: uuid.UUID, payload: DocumentLocaleMetadata,
+                           auth: AuthContext = Depends(get_current_auth), db: Session = Depends(get_rls_db)):
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    doc = db.query(AskDocument).filter(AskDocument.id == document_id,
+        AskDocument.organization_id == auth.org_id).with_for_update().first()
+    if not doc or (doc.uploaded_by_user_id != auth.user_id and auth.role != "admin"):
+        raise HTTPException(404, "ASK document not found.")
+    titles = dict(doc.localized_titles or {})
+    if payload.title.strip():
+        titles[payload.locale] = payload.title.strip()
+    else:
+        titles.pop(payload.locale, None)
+    doc.localized_titles = titles
+    doc.language_hint = payload.language_hint
+    db.commit()
+    return AskDocumentOut.model_validate(doc).model_copy(update={"can_manage": True})
+
+
+@router.post("/documents", response_model=AskDocumentOut, status_code=status.HTTP_201_CREATED)
+async def upload_ask_document(
+    request: Request,
+    file: UploadFile = File(...),
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
+) -> AskDocumentOut:
+    """Upload, validate, extract, and index a private ASK document for the caller's organization."""
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    settings = get_settings()
+    data = await file.read(settings.MAX_UPLOAD_BYTES + 1)
+    return await _index_private_ask_document(
+        db,
+        request=request,
+        auth=auth,
+        filename=file.filename or "document.txt",
+        content_type=file.content_type or "application/octet-stream",
+        data=data,
+        source_kind="upload",
+    )
+
+
 @router.get("/conversations", response_model=list[ConversationOut])
 def list_conversations(
+    q: str = Query(default="", max_length=100),
+    limit: Optional[int] = Query(default=None, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_rls_db),
 ) -> list[ConversationOut]:
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
-    rows = (
-        db.query(AskConversation)
-        .filter(AskConversation.organization_id == auth.org_id)
-        .order_by(desc(AskConversation.updated_at))
-        .all()
-    )
+    query = db.query(AskConversation).filter(AskConversation.organization_id == auth.org_id,
+                                             AskConversation.user_id == auth.user_id)
+    if q.strip():
+        matching_message = select(AskMessage.id).where(
+            AskMessage.conversation_id == AskConversation.id,
+            AskMessage.organization_id == auth.org_id,
+            AskMessage.content.icontains(q.strip(), autoescape=True),
+        ).correlate(AskConversation).exists()
+        query = query.filter(or_(AskConversation.title.icontains(q.strip(), autoescape=True), matching_message))
+    query = query.order_by(desc(AskConversation.updated_at), desc(AskConversation.id))
+    if limit is not None:
+        query = query.offset(offset).limit(limit)
+    rows = query.all()
     return [ConversationOut.model_validate(r) for r in rows]
 
 
@@ -361,7 +489,7 @@ def delete_conversation(
 ) -> None:
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     conv = db.get(AskConversation, conversation_id)
-    if not conv or conv.organization_id != auth.org_id:
+    if not conv or conv.organization_id != auth.org_id or conv.user_id != auth.user_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
     db.delete(conv)
     db.commit()
@@ -370,19 +498,30 @@ def delete_conversation(
 @router.get("/conversations/{conversation_id}/messages", response_model=list[AskMessageOut])
 def list_conversation_messages(
     conversation_id: uuid.UUID,
+    limit: Optional[int] = Query(default=None, ge=1, le=100),
+    before: Optional[uuid.UUID] = Query(default=None),
     auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_rls_db),
 ) -> list[AskMessageOut]:
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     conv = db.get(AskConversation, conversation_id)
-    if not conv or conv.organization_id != auth.org_id:
+    if not conv or conv.organization_id != auth.org_id or conv.user_id != auth.user_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
-    msgs = (
-        db.query(AskMessage)
-        .filter(AskMessage.conversation_id == conversation_id)
-        .order_by(asc(AskMessage.created_at))
-        .all()
+    query = db.query(AskMessage).filter(
+        AskMessage.conversation_id == conversation_id,
+        AskMessage.organization_id == auth.org_id,
     )
+    if before:
+        anchor = query.filter(AskMessage.id == before).first()
+        if not anchor:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message cursor not found.")
+        query = query.filter(tuple_(AskMessage.created_at, AskMessage.id) < (anchor.created_at, anchor.id))
+    if limit is not None or before:
+        msgs = query.order_by(desc(AskMessage.created_at), desc(AskMessage.id)).limit(limit or 50).all()
+        msgs.reverse()
+    else:
+        # Preserve the original unpaginated API for existing clients.
+        msgs = query.order_by(asc(AskMessage.created_at), asc(AskMessage.id)).all()
     return [AskMessageOut.model_validate(m) for m in msgs]
 
 
@@ -397,7 +536,7 @@ def send_conversation_message(
 ) -> dict:
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     conv = db.get(AskConversation, conversation_id)
-    if not conv or conv.organization_id != auth.org_id:
+    if not conv or conv.organization_id != auth.org_id or conv.user_id != auth.user_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
 
     if idempotency_key:
@@ -423,9 +562,28 @@ def send_conversation_message(
                     "job": AskJobOut.model_validate(existing).model_dump(mode="json"),
                 }
 
-    _check_ask_quota(db, auth.org_id)
+    attachments = payload.attachments
+    document_followup = re.search(
+        r"\b(it|its|this document|that document|the document|the report|the file|that report)\b"
+        r"|^\s*(?:what (?:is|are|was|were)|which is) the "
+        r"(?:delivery term|incoterm|quantity|destination|origin|unit price|payment terms)\s*\??\s*$",
+        payload.content, re.IGNORECASE,
+    )
+    if not attachments and document_followup:
+        previous = (db.query(AskMessage).filter(AskMessage.conversation_id == conv.id,
+                    AskMessage.organization_id == auth.org_id, AskMessage.role == "user")
+                    .order_by(desc(AskMessage.created_at), desc(AskMessage.id)).first())
+        if previous:
+            previous_ids = [item.get("document_id") for item in (previous.attachments_json or [])
+                            if isinstance(item, dict) and item.get("document_id")]
+            available = {str(row.id) for row in db.query(AskDocument.id).filter(
+                AskDocument.organization_id == auth.org_id,
+                AskDocument.id.in_([uuid.UUID(value) for value in previous_ids]),
+                AskDocument.status == "ready").all()} if previous_ids else set()
+            attachments = [item for item in (previous.attachments_json or [])
+                           if isinstance(item, dict) and item.get("document_id") in available]
     normalized_attachments, document_ids = _validate_ask_attachments(
-        db, attachments=payload.attachments, org_id=auth.org_id
+        db, attachments=attachments, org_id=auth.org_id, user_id=auth.user_id
     )
 
     user_msg = AskMessage(
@@ -451,6 +609,8 @@ def send_conversation_message(
             "max_records": payload.max_records,
             "output_schema": payload.output_schema,
             "browser_profile_id": str(payload.browser_profile_id) if payload.browser_profile_id else None,
+            "agent_template": payload.agent_template,
+            "reasoning_effort": payload.reasoning_effort,
             "extra_params": payload.extra_params,
             "document_ids": [str(document_id) for document_id in document_ids],
             "dispatch_mode": "worker_cron",
@@ -461,6 +621,7 @@ def send_conversation_message(
     )
     db.add(job)
     db.flush()
+    reserve_research(db, auth.org_id, "research:" + str(job.id))
     user_msg.job_id = job.id
 
     record_audit_log(
@@ -494,7 +655,7 @@ def list_ask_jobs(
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     rows = (
         db.query(ResearchJob)
-        .filter(ResearchJob.organization_id == auth.org_id)
+        .filter(ResearchJob.organization_id == auth.org_id, ResearchJob.requested_by_user_id == auth.user_id)
         .order_by(desc(ResearchJob.created_at))
         .limit(50)
         .all()
@@ -510,7 +671,16 @@ def launch_ask_job(
     auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_rls_db),
 ) -> AskJobOut:
+    if (idempotency_key and idempotency_key.startswith("monitor:")) or any(
+        key in payload.input_params for key in ("monitor_rule_id", "monitor_dataset_id", "quota_reserved")
+    ):
+        raise HTTPException(status_code=422, detail="Reserved scheduler parameters are not accepted.")
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+
+    if payload.conversation_id:
+        conv = db.get(AskConversation, payload.conversation_id)
+        if not conv or conv.organization_id != auth.org_id or conv.user_id != auth.user_id:
+            raise HTTPException(status_code=404, detail="Conversation not found.")
 
     if idempotency_key:
         _lock_ask_idempotency(db, auth.org_id, idempotency_key)
@@ -523,9 +693,9 @@ def launch_ask_job(
             .first()
         )
         if existing:
+            if existing.requested_by_user_id != auth.user_id:
+                raise HTTPException(status_code=409, detail="Idempotency key already in use.")
             return AskJobOut.model_validate(existing)
-
-    _check_ask_quota(db, auth.org_id)
 
     job = ResearchJob(
         organization_id=auth.org_id,
@@ -534,13 +704,20 @@ def launch_ask_job(
         job_type=f"ask_{payload.mode}",
         mode=payload.mode,
         depth=payload.depth,
-        query_params={"goal": payload.goal.strip(), **payload.input_params, "dispatch_mode": "worker_cron"},
+        query_params={
+            "goal": payload.goal.strip(),
+            **({"agent_template": payload.agent_template} if payload.agent_template else {}),
+            **({"reasoning_effort": payload.reasoning_effort} if payload.reasoning_effort else {}),
+            **payload.input_params,
+            "dispatch_mode": "worker_cron",
+        },
         budget_json=payload.budget,
         idempotency_key=idempotency_key,
         status="queued",
     )
     db.add(job)
     db.flush()
+    reserve_research(db, auth.org_id, "research:" + str(job.id))
 
     record_audit_log(
         db,
@@ -563,7 +740,7 @@ def get_ask_job(
 ) -> AskJobOut:
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     job = db.get(ResearchJob, job_id)
-    if not job or job.organization_id != auth.org_id:
+    if not job or job.organization_id != auth.org_id or job.requested_by_user_id != auth.user_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ASK job not found.")
     poll_tinyfish_research_job(db, job=job)
     return AskJobOut.model_validate(job)
@@ -579,7 +756,7 @@ def stream_ask_job_events(
 ) -> StreamingResponse:
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     job = db.get(ResearchJob, job_id)
-    if not job or job.organization_id != auth.org_id:
+    if not job or job.organization_id != auth.org_id or job.requested_by_user_id != auth.user_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ASK job not found.")
     poll_tinyfish_research_job(db, job=job)
 
@@ -619,7 +796,7 @@ def cancel_ask_job(
 ) -> AskJobOut:
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     job = db.get(ResearchJob, job_id)
-    if not job or job.organization_id != auth.org_id:
+    if not job or job.organization_id != auth.org_id or job.requested_by_user_id != auth.user_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ASK job not found.")
     poll_tinyfish_research_job(db, job=job)
     job.cancel_requested = True
@@ -651,6 +828,8 @@ def cancel_ask_job(
         except TransitionViolation as exc:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
         job.completed_at = datetime.now(timezone.utc)
+        from app.services.monitor_scheduler import finish_research_monitor
+        finish_research_monitor(db, job)
         task = (
             db.query(ResearchTask)
             .filter(ResearchTask.job_id == job.id, ResearchTask.tool_name == "tinyfish_research")
@@ -682,13 +861,32 @@ def retry_ask_job(
 ) -> AskJobOut:
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     job = db.get(ResearchJob, job_id)
-    if not job or job.organization_id != auth.org_id:
+    if not job or job.organization_id != auth.org_id or job.requested_by_user_id != auth.user_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ASK job not found.")
     if job.status not in {"failed", "cancelled"}:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Only failed or cancelled jobs can be retried."
         )
-    _check_ask_quota(db, auth.org_id)
+    reserve_research(db, auth.org_id, "research:" + str(job.id))
+    params = dict(job.query_params or {})
+    if job.idempotency_key and job.idempotency_key.startswith("monitor:"):
+        rule = db.query(MonitorRule).filter_by(id=uuid.UUID(params["monitor_rule_id"]),
+            organization_id=auth.org_id, user_id=auth.user_id).with_for_update().first()
+        if not rule or rule.status != "active":
+            raise HTTPException(status_code=409, detail="Resume the monitor before retrying its research.")
+        other = db.query(ResearchJob.id).filter(ResearchJob.organization_id == auth.org_id,
+            ResearchJob.id != job.id, ResearchJob.query_params["monitor_rule_id"].as_string() == str(rule.id),
+            ResearchJob.status.in_(["queued", "running"])).first()
+        if other:
+            raise HTTPException(status_code=409, detail="Another research run is already active.")
+        dataset = db.query(DatasetDefinition).filter_by(id=uuid.UUID(params["monitor_dataset_id"]),
+            organization_id=auth.org_id, user_id=auth.user_id).with_for_update().first()
+        if not dataset:
+            raise HTTPException(status_code=409, detail="Monitor dataset is unavailable.")
+        if dataset.status != "running":
+            apply_state_transition(db, dataset, "status", "running", workflow="dataset", actor_role=auth.role,
+                resource_type="dataset", resource_id=dataset.id, actor_user_id=auth.user_id,
+                actor_org_id=auth.org_id, metadata={"trigger": "monitor_retry"})
     job.cancel_requested = False
     try:
         apply_state_transition(
@@ -730,7 +928,7 @@ def get_ask_job_results(
 ) -> dict:
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     job = db.get(ResearchJob, job_id)
-    if not job or job.organization_id != auth.org_id:
+    if not job or job.organization_id != auth.org_id or job.requested_by_user_id != auth.user_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ASK job not found.")
     poll_tinyfish_research_job(db, job=job)
 
@@ -753,9 +951,28 @@ def get_ask_job_results(
 
     score_map = {s.discovered_company_id: s for s in scores}
     summary = dict(job.result_summary or {})
+    document_citations = list(summary.get("document_citations") or [])
+    if not document_citations and job.conversation_id is not None:
+        msg = (
+            db.query(AskMessage)
+            .filter(AskMessage.job_id == job_id, AskMessage.role == "assistant")
+            .first()
+        )
+        if msg and msg.citations_json:
+            document_citations = [
+                cit for cit in msg.citations_json if isinstance(cit, dict) and cit.get("source_type") == "uploaded_document"
+            ]
 
     return {
         "job": AskJobOut.model_validate(job).model_dump(mode="json"),
+        "agent_template": summary.get("agent_template") or (job.query_params or {}).get("agent_template"),
+        "reasoning_effort": summary.get("reasoning_effort") or (job.query_params or {}).get("reasoning_effort"),
+        "sub_questions": summary.get("sub_questions", []),
+        "citation_audit": summary.get("citation_audit"),
+        "mcp_executions": summary.get("mcp_executions", []),
+        "contract_tracker": summary.get("contract_tracker"),
+        "support_escalation": summary.get("support_escalation"),
+        "document_citations": document_citations,
         "answer_markdown": summary.get("answer_markdown", ""),
         "plan_steps": summary.get("plan_steps", []),
         "search_results": summary.get("search_results", []),
@@ -776,6 +993,14 @@ def get_ask_job_results(
                 "hs_codes_json": c.hs_codes_json,
                 "verification_state": c.verification_state,
                 "approval_status": c.approval_status,
+                "evidence": [
+                    {"field_name": e.field_name, "field_value": e.field_value, "source_url": e.source_url,
+                     "source_type": e.source_type, "provider_name": e.provider_name, "excerpt": e.excerpt,
+                     "verification_status": e.verification_status, "is_conflicting": e.is_conflicting,
+                     "freshness": evidence_freshness(e.retrieved_at, e.is_conflicting),
+                     "retrieved_at": e.retrieved_at.isoformat()}
+                    for e in evidences if e.discovered_company_id == c.id
+                ],
                 "contacts": [
                     {
                         "id": str(ct.id),
@@ -838,6 +1063,7 @@ def get_ask_job_results(
                 "confidence_reason": e.confidence_reason,
                 "limitations": e.limitations,
                 "is_conflicting": e.is_conflicting,
+                "freshness": evidence_freshness(e.retrieved_at, e.is_conflicting),
                 "retrieved_at": e.retrieved_at.isoformat(),
             }
             for e in evidences
@@ -856,7 +1082,7 @@ def download_ask_report_pdf(
     """Download the completed ASK run as an evidence-preserving PDF."""
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     job = db.get(ResearchJob, job_id)
-    if not job or job.organization_id != auth.org_id:
+    if not job or job.organization_id != auth.org_id or job.requested_by_user_id != auth.user_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ASK job not found.")
     if job.status not in {"completed", "partial"}:
         raise HTTPException(
@@ -894,6 +1120,320 @@ def download_ask_report_pdf(
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="ask-report-{str(job_id)[:8]}.pdf"'},
     )
+
+
+@router.get("/documents/{document_id}/chunks")
+def list_ask_document_chunks(
+    document_id: uuid.UUID,
+    page_number: Optional[int] = Query(default=None, ge=1),
+    chunk_index: Optional[int] = Query(default=None, ge=0),
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
+) -> dict:
+    """List tenant-scoped extracted chunks for clickable page/location citation inspection."""
+    from app.services.workspace_documents import document_visibility
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    doc = (
+        db.query(AskDocument)
+        .filter(AskDocument.id == document_id, AskDocument.organization_id == auth.org_id,
+                document_visibility(auth.org_id, auth.user_id))
+        .first()
+    )
+    if not doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ASK document not found.")
+    query = db.query(AskDocumentChunk).filter(
+        AskDocumentChunk.organization_id == auth.org_id,
+        AskDocumentChunk.document_id == document_id,
+    )
+    if page_number is not None:
+        query = query.filter(AskDocumentChunk.page_number == page_number)
+    if chunk_index is not None:
+        query = query.filter(AskDocumentChunk.chunk_index == chunk_index)
+    chunks = query.order_by(asc(AskDocumentChunk.chunk_index)).limit(100).all()
+    return {
+        "document": AskDocumentOut.model_validate(doc).model_dump(mode="json"),
+        "chunks": [
+            {
+                "id": str(c.id),
+                "chunk_index": c.chunk_index,
+                "page_number": c.page_number,
+                "location": c.location,
+                "content": c.content,
+            }
+            for c in chunks
+        ],
+    }
+
+
+@router.get("/documents/{document_id}/download")
+async def download_ask_document(
+    document_id: uuid.UUID,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
+) -> Response:
+    """Download the original uploaded private ASK document for the owning tenant."""
+    from app.services.workspace_documents import document_visibility
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    doc = (
+        db.query(AskDocument)
+        .filter(AskDocument.id == document_id, AskDocument.organization_id == auth.org_id,
+                document_visibility(auth.org_id, auth.user_id))
+        .first()
+    )
+    if not doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ASK document not found.")
+    stored_file = (
+        db.query(StoredFile)
+        .filter(StoredFile.id == doc.stored_file_id, StoredFile.organization_id == auth.org_id)
+        .first()
+    )
+    if not stored_file:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Stored document file not found.")
+    data = await read_private_bytes_async(get_storage(), stored_file.storage_key)
+    return Response(
+        content=data,
+        media_type=doc.content_type or "application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="{doc.original_filename}"'},
+    )
+
+
+@router.delete("/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_ask_document(document_id: uuid.UUID, request: Request,
+                              auth: AuthContext = Depends(get_current_auth), db: Session = Depends(get_rls_db)):
+    """Remove an uploaded document and its searchable chunks from the owning organization."""
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    doc = db.query(AskDocument).filter(AskDocument.id == document_id,
+                                       AskDocument.organization_id == auth.org_id).with_for_update().first()
+    if not doc or (doc.uploaded_by_user_id != auth.user_id and auth.role != "admin"):
+        raise HTTPException(status_code=404, detail="ASK document not found.")
+    stored = db.query(StoredFile).filter(StoredFile.id == doc.stored_file_id,
+                                         StoredFile.organization_id == auth.org_id,
+                                         StoredFile.purpose == "ask_document").first()
+    if not stored:
+        raise HTTPException(status_code=404, detail="Stored document file not found.")
+    try:
+        await delete_private_object_async(get_storage(), stored.storage_key)
+    except Exception as exc:
+        logger.warning("ASK document storage deletion failed")
+        raise HTTPException(status_code=503, detail="Document storage is unavailable. Please retry.") from exc
+    quota = db.query(OrgQuota).filter(OrgQuota.organization_id == auth.org_id).with_for_update().first()
+    if quota:
+        quota.storage_bytes_used = max(0, quota.storage_bytes_used - stored.size_bytes)
+    record_audit_log(db, action="ask.document_deleted", resource_type="ask_document", resource_id=str(doc.id),
+                     actor_user_id=auth.user_id, actor_org_id=auth.org_id, request=request)
+    db.delete(stored)  # The document and chunks cascade in PostgreSQL.
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/documents/{document_id}/reindex", response_model=AskDocumentOut)
+def reindex_ask_document(document_id: uuid.UUID, request: Request,
+                         auth: AuthContext = Depends(get_current_auth), db: Session = Depends(get_rls_db)):
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    doc = db.query(AskDocument).filter(AskDocument.id == document_id,
+                                       AskDocument.organization_id == auth.org_id).with_for_update().first()
+    if not doc or (doc.uploaded_by_user_id != auth.user_id and auth.role != "admin"):
+        raise HTTPException(status_code=404, detail="ASK document not found.")
+    chunks = db.query(AskDocumentChunk).filter(AskDocumentChunk.document_id == doc.id,
+        AskDocumentChunk.organization_id == auth.org_id).order_by(AskDocumentChunk.chunk_index).all()
+    try:
+        vectors = embed_texts([chunk.content for chunk in chunks])
+    except EmbeddingProviderError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if not vectors or not embedding_fingerprint():
+        raise HTTPException(status_code=409, detail="Semantic indexing is disabled or the document has no chunks.")
+    for chunk, vector in zip(chunks, vectors, strict=True):
+        chunk.embedding = vector
+    doc.embedding_model = embedding_fingerprint()
+    record_audit_log(db, action="ask.document_reindexed", resource_type="ask_document", resource_id=str(doc.id),
+                     actor_user_id=auth.user_id, actor_org_id=auth.org_id, request=request)
+    db.commit()
+    db.refresh(doc)
+    return AskDocumentOut.model_validate(doc).model_copy(update={"can_manage": True})
+
+
+@router.get("/contracts")
+def list_contract_tracker_runs(
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
+) -> list[dict]:
+    """List tenant Contract Tracker runs with extracted dates, obligations, and Asana drafts."""
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    rows = (
+        db.query(ResearchJob)
+        .filter(ResearchJob.organization_id == auth.org_id, ResearchJob.requested_by_user_id == auth.user_id)
+        .order_by(desc(ResearchJob.created_at))
+        .limit(60)
+        .all()
+    )
+    items: list[dict] = []
+    for job in rows:
+        summary = dict(job.result_summary or {})
+        tracker = summary.get("contract_tracker")
+        if not isinstance(tracker, dict):
+            continue
+        items.append(
+            {
+                "job_id": str(job.id),
+                "goal": (job.query_params or {}).get("goal", ""),
+                "status": job.status,
+                "created_at": job.created_at.isoformat() if job.created_at else None,
+                "contract_tracker": tracker,
+            }
+        )
+    return items[:25]
+
+
+@router.post("/contracts/{job_id}/confirm-asana")
+def confirm_contract_asana_handoff(
+    job_id: uuid.UUID,
+    request: Request,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
+) -> dict:
+    """Confirm and dispatch pending Asana contract tasks via granted MCP integration."""
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    job = db.get(ResearchJob, job_id)
+    if not job or job.organization_id != auth.org_id or job.requested_by_user_id != auth.user_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ASK job not found.")
+    summary = dict(job.result_summary or {})
+    tracker = dict(summary.get("contract_tracker") or {})
+    draft = dict(tracker.get("asana_draft") or {})
+    if not draft:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No Asana contract draft on this job.")
+    res = execute_tenant_mcp_step(
+        db,
+        org_id=auth.org_id,
+        server="asana",
+        action="write_or_draft",
+        payload=draft,
+        approval_confirmed=True,
+    )
+    if res.get("executed"):
+        draft["status"] = "sent"
+        draft["result"] = res
+    else:
+        draft["status"] = "confirmed_local"
+        draft["note"] = res.get("message")
+    tracker["asana_draft"] = draft
+    summary["contract_tracker"] = tracker
+    job.result_summary = summary
+    record_audit_log(
+        db,
+        action="ask.contract_asana_confirmed",
+        resource_type="research_job",
+        resource_id=str(job.id),
+        actor_user_id=auth.user_id,
+        actor_org_id=auth.org_id,
+        request=request,
+        metadata={"executed": bool(res.get("executed"))},
+    )
+    db.commit()
+    return {"contract_tracker": tracker, "mcp_result": res}
+
+
+@router.get("/support-escalations")
+def list_support_escalations(
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
+) -> list[dict]:
+    """List tenant Support Agent runs (<80% confidence escalations and review statuses)."""
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    rows = (
+        db.query(ResearchJob)
+        .filter(ResearchJob.organization_id == auth.org_id, ResearchJob.requested_by_user_id == auth.user_id)
+        .order_by(desc(ResearchJob.created_at))
+        .limit(60)
+        .all()
+    )
+    items: list[dict] = []
+    for job in rows:
+        summary = dict(job.result_summary or {})
+        esc = summary.get("support_escalation")
+        if not isinstance(esc, dict):
+            continue
+        items.append(
+            {
+                "job_id": str(job.id),
+                "goal": (job.query_params or {}).get("goal", ""),
+                "status": job.status,
+                "created_at": job.created_at.isoformat() if job.created_at else None,
+                "support_escalation": esc,
+            }
+        )
+    return items[:25]
+
+
+@router.post("/support-escalations/{job_id}/confirm-slack")
+def confirm_support_slack_handoff(
+    job_id: uuid.UUID,
+    request: Request,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
+) -> dict:
+    """Confirm and post a pending Support Agent escalation handoff to Slack via granted MCP."""
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    job = db.get(ResearchJob, job_id)
+    if not job or job.organization_id != auth.org_id or job.requested_by_user_id != auth.user_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ASK job not found.")
+    summary = dict(job.result_summary or {})
+    esc = dict(summary.get("support_escalation") or {})
+    draft = dict(esc.get("slack_draft") or {})
+    if not draft:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No Slack escalation draft on this job.")
+    res = execute_tenant_mcp_step(
+        db,
+        org_id=auth.org_id,
+        server="slack",
+        action="write_or_draft",
+        payload=draft,
+        approval_confirmed=True,
+    )
+    if res.get("executed"):
+        esc["slack_status"] = "sent"
+        esc["review_status"] = "handed_off"
+        esc["slack_result"] = res
+    else:
+        esc["slack_status"] = "confirmed_local"
+        esc["review_status"] = "handed_off"
+        esc["note"] = res.get("message")
+    summary["support_escalation"] = esc
+    job.result_summary = summary
+    record_audit_log(
+        db,
+        action="ask.support_slack_confirmed",
+        resource_type="research_job",
+        resource_id=str(job.id),
+        actor_user_id=auth.user_id,
+        actor_org_id=auth.org_id,
+        request=request,
+        metadata={"executed": bool(res.get("executed"))},
+    )
+    db.commit()
+    return {"support_escalation": esc, "mcp_result": res}
+
+
+@router.patch("/support-escalations/{job_id}")
+def update_support_escalation_status(
+    job_id: uuid.UUID,
+    payload: SupportEscalationStatusPatch,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
+) -> dict:
+    """Update human review status on a Support Agent escalation entry."""
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    job = db.get(ResearchJob, job_id)
+    if not job or job.organization_id != auth.org_id or job.requested_by_user_id != auth.user_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ASK job not found.")
+    summary = dict(job.result_summary or {})
+    esc = dict(summary.get("support_escalation") or {})
+    if not esc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Support escalation not found.")
+    esc["review_status"] = payload.review_status
+    summary["support_escalation"] = esc
+    job.result_summary = summary
+    db.commit()
+    return {"support_escalation": esc}
 
 
 # ---------------------------------------------------------------------------
@@ -993,7 +1533,7 @@ def create_browser_profile(
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     if not payload.consent_confirmed:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Consent must be confirmed."
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Consent must be confirmed."
         )
     prof = BrowserProfileMetadata(
         organization_id=auth.org_id,
@@ -1024,6 +1564,48 @@ def delete_browser_profile(
 
 
 # ---------------------------------------------------------------------------
+# Research shortlist
+# ---------------------------------------------------------------------------
+
+
+@router.post("/companies/{company_id}/shortlist")
+def shortlist_research_company(company_id: uuid.UUID, auth: AuthContext = Depends(get_current_auth),
+                               db: Session = Depends(get_rls_db)) -> dict:
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    company = db.query(DiscoveredCompany).filter_by(id=company_id, organization_id=auth.org_id).first()
+    job = db.query(ResearchJob).filter_by(id=company.job_id, organization_id=auth.org_id,
+                                        requested_by_user_id=auth.user_id).first() if company else None
+    if not company or not job:
+        raise HTTPException(status_code=404, detail="Research company not found.")
+    db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+               {"key": f"agent-shortlist:{auth.org_id}:{auth.user_id}"})
+    dataset = (db.query(DatasetDefinition).filter_by(organization_id=auth.org_id, user_id=auth.user_id)
+               .filter(DatasetDefinition.filters_json["kind"].as_string() == "agent_shortlist").first())
+    if dataset is None:
+        fields = ["legal_name", "country_code", "company_type", "categories", "hs_codes", "website", "verification_state", "sources"]
+        dataset = DatasetDefinition(organization_id=auth.org_id, user_id=auth.user_id, name="Agent research shortlist",
+            prompt="User-selected research companies", schema_json=[{"name": f, "type": "string"} for f in fields],
+            filters_json={"kind": "agent_shortlist"}, target_count=50, status="completed")
+        db.add(dataset)
+        db.flush()
+    key = str(company.id)
+    existing = db.query(DatasetRow).filter_by(dataset_id=dataset.id, dedupe_key=key).first()
+    if not existing:
+        evidence = (db.query(EvidenceObservation).filter_by(organization_id=auth.org_id,
+                    discovered_company_id=company.id).order_by(EvidenceObservation.retrieved_at.desc()).limit(30).all())
+        sources = [{"url": e.source_url, "field": e.field_name, "status": e.verification_status,
+                    "retrieved_at": e.retrieved_at.isoformat()} for e in evidence]
+        data = {"legal_name": company.legal_name, "country_code": company.country_code,
+                "company_type": company.company_type, "categories": ", ".join(company.categories_json or []),
+                "hs_codes": ", ".join(company.hs_codes_json or []), "website": company.website,
+                "verification_state": company.verification_state, "sources": sources}
+        db.add(DatasetRow(dataset_id=dataset.id, organization_id=auth.org_id, discovered_company_id=company.id,
+                          row_data_json=data, cell_provenance_json={"sources": sources}, dedupe_key=key,
+                          approval_status="private"))
+    db.commit()
+    return {"dataset_id": str(dataset.id), "saved": True}
+
+
 # Monitors
 # ---------------------------------------------------------------------------
 
@@ -1098,16 +1680,25 @@ def delete_monitor(
     db.commit()
 
 
-@router.post("/monitors/{rule_id}/run", response_model=MonitorRunOut)
+@router.post("/monitors/{rule_id}/run")
 def run_monitor_now(
     rule_id: uuid.UUID,
     auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_rls_db),
-) -> MonitorRunOut:
+) -> dict | MonitorRunOut:
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
-    rule = db.get(MonitorRule, rule_id)
+    rule = db.query(MonitorRule).filter_by(id=rule_id, organization_id=auth.org_id).with_for_update().first()
     if not rule or rule.organization_id != auth.org_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Monitor rule not found.")
+    if rule.target_type == "rfq_watch":
+        from app.services.monitor_scheduler import enqueue_research_monitor
+        if rule.status != "active":
+            raise HTTPException(status_code=409, detail="Resume this monitor before running it.")
+        job = enqueue_research_monitor(db, rule)
+        db.commit()
+        if job is None:
+            raise HTTPException(status_code=409, detail="A run is already active or the organization quota is unavailable.")
+        return {"status": "queued", "job_id": str(job.id)}
     run = execute_monitor_rule(db, rule, role=auth.role)
     return MonitorRunOut.model_validate(run)
 
@@ -1151,7 +1742,7 @@ def list_datasets(
                 id=d.id,
                 name=d.name,
                 prompt=d.prompt,
-                schema_json=d.schema_json,
+                fields_schema=d.schema_json,
                 filters_json=d.filters_json,
                 target_count=d.target_count,
                 status=d.status,
@@ -1176,7 +1767,7 @@ def create_dataset(
         conversation_id=payload.conversation_id,
         name=payload.name.strip(),
         prompt=payload.prompt.strip(),
-        schema_json=payload.schema_json,
+        schema_json=payload.fields_schema,
         filters_json=payload.filters_json,
         target_count=payload.target_count,
         status="draft",
@@ -1204,7 +1795,7 @@ def create_dataset(
         id=ds.id,
         name=ds.name,
         prompt=ds.prompt,
-        schema_json=ds.schema_json,
+        fields_schema=ds.schema_json,
         filters_json=ds.filters_json,
         target_count=ds.target_count,
         status=ds.status,
@@ -1229,7 +1820,7 @@ def get_dataset(
         id=ds.id,
         name=ds.name,
         prompt=ds.prompt,
-        schema_json=ds.schema_json,
+        fields_schema=ds.schema_json,
         filters_json=ds.filters_json,
         target_count=ds.target_count,
         status=ds.status,
@@ -1264,6 +1855,8 @@ def export_dataset(
     ds = db.get(DatasetDefinition, dataset_id)
     if not ds or ds.organization_id != auth.org_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dataset not found.")
+    if format == "xlsx":
+        require_feature(db, auth.org_id, "xlsx_export")
     rows = db.query(DatasetRow).filter(DatasetRow.dataset_id == ds.id).all()
     data, media_type, filename = export_dataset_bytes(dataset=ds, rows=rows, fmt=format)
     return Response(
@@ -1285,10 +1878,37 @@ def approve_dataset_row_for_review(
     if not row or row.organization_id != auth.org_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dataset row not found.")
 
-    # Never auto-publish unverified private research; admin approves directly, others queue for review
-    row.approval_status = (
-        "approved_for_marketplace" if auth.role in {"admin", "moderator"} else "pending_review"
-    )
+    # Submitting a row is never a review decision, including for administrators.
+    row.approval_status = "pending_review"
+    db.commit()
+    return {"status": row.approval_status}
+
+
+class DatasetReviewDecision(BaseModel):
+    decision: str = Field(pattern="^(approved|rejected)$")
+    notes: str = Field(min_length=3, max_length=2000)
+
+
+@router.post("/datasets/{dataset_id}/rows/{row_id}/review")
+def review_dataset_row(dataset_id: uuid.UUID, row_id: uuid.UUID, payload: DatasetReviewDecision,
+                       auth: AuthContext = Depends(get_current_auth),
+                       db: Session = Depends(get_rls_db)) -> dict[str, str]:
+    if auth.role not in {"admin", "moderator"}:
+        raise HTTPException(status_code=403, detail="Authorized reviewer required.")
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    row = db.query(DatasetRow).filter(DatasetRow.id == row_id, DatasetRow.dataset_id == dataset_id,
+                                     DatasetRow.organization_id == auth.org_id).with_for_update().first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Dataset row not found.")
+    if row.approval_status != "pending_review":
+        raise HTTPException(status_code=409, detail="Submit the row for review first.")
+    provenance = row.cell_provenance_json or {}
+    sources = provenance.get("sources")
+    entries = list(provenance.values()) + (sources if isinstance(sources, list) else [])
+    has_source = any(has_dated_source(e) for e in entries)
+    if payload.decision == "approved" and not has_source:
+        raise HTTPException(status_code=409, detail="A dated source is required before approval.")
+    row.approval_status = "approved_for_marketplace" if payload.decision == "approved" else "rejected"
     db.add(
         ApprovalEvent(
             organization_id=auth.org_id,
@@ -1296,8 +1916,8 @@ def approve_dataset_row_for_review(
             action_type="dataset_import",
             target_type="dataset_row",
             target_id=str(row.id),
-            decision="approved" if row.approval_status == "approved_for_marketplace" else "approved",
-            notes="Submitted via ASK dataset review",
+            decision=payload.decision,
+            notes=payload.notes,
         )
     )
     db.commit()
@@ -1383,13 +2003,28 @@ def get_ask_providers_status(
             ollama_status = "degraded"
     except Exception as exc:
         ollama_status = "not_configured"
-        ollama_error = str(exc)
+        ollama_error = f"Provider unavailable ({type(exc).__name__})"
 
     active_model = (
         settings.OLLAMA_MODEL
         if settings.OLLAMA_MODEL in ollama_models
-        else (ollama_models[0] if ollama_models else None)
+        else (settings.OLLAMA_MODEL + ":latest" if settings.OLLAMA_MODEL + ":latest" in ollama_models else None)
     )
+    if ollama_available and not active_model:
+        ollama_status = "model_missing"
+        ollama_available = False
+    embedding_provider = settings.ASK_EMBEDDING_PROVIDER.strip().lower()
+    embedding_status = "disabled"
+    if embedding_provider == "ollama":
+        probe = OllamaChatClient(base_url=settings.ASK_EMBEDDING_BASE_URL,
+                                 default_model=settings.ASK_EMBEDDING_MODEL)
+        reachable, installed, _ = probe.list_installed_models()
+        names = [str(item.get("name")) for item in installed if isinstance(item, dict)]
+        embedding_status = "connected" if reachable and any(
+            name == settings.ASK_EMBEDDING_MODEL or name == settings.ASK_EMBEDDING_MODEL + ":latest" for name in names
+        ) else ("model_missing" if reachable else "unavailable")
+    elif embedding_provider == "openai_compatible":
+        embedding_status = "configured_unverified" if settings.ASK_ALLOW_PAID_PROVIDERS else "disabled"
     searx_status = "connected" if settings.SEARXNG_BASE_URL else "not_configured"
     tinyfish = TinyFishClient()
     pw_status = "connected"
@@ -1410,6 +2045,7 @@ def get_ask_providers_status(
         "configured": bool(settings.SEARXNG_BASE_URL),
     }
     flags_payload = {
+        "ASK_PUBLIC_WEB_ENABLED": settings.ASK_PUBLIC_WEB_ENABLED and not settings.STAGING_OFFLINE_PROVIDERS,
         "ASK_OPTIONAL_INTEGRATIONS_ENABLED": integrations_feature_enabled(),
         "ASK_MCP_CLIENT_ENABLED": mcp_client_enabled(),
         "ASK_MCP_SERVER_ENABLED": mcp_server_enabled(),
@@ -1430,11 +2066,12 @@ def get_ask_providers_status(
         "searxng": searx_payload,
         "playwright": playwright_payload,
         "flags": flags_payload,
+        "embeddings": {"provider": embedding_provider, "status": embedding_status,
+                       "model": settings.ASK_EMBEDDING_MODEL if embedding_provider != "disabled" else None},
         "local_runtime": {
             "ollama": {
                 "status": ollama_status,
                 "available": ollama_available,
-                "base_url": settings.OLLAMA_BASE_URL,
                 "default_model": settings.OLLAMA_MODEL,
                 "active_model": active_model,
                 "installed_models": ollama_models,

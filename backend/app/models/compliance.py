@@ -7,6 +7,7 @@ from datetime import date, datetime, timezone
 from typing import Any, Optional
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Date,
@@ -17,6 +18,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -68,7 +70,7 @@ class VerificationRecord(Base):
             name="ck_verification_type",
         ),
         CheckConstraint(
-            "status IN ('pending', 'verified', 'rejected', 'expired')",
+            "status IN ('pending', 'verified', 'rejected', 'expired', 'needs_clarification')",
             name="ck_verification_status",
         ),
         Index("ix_verification_company_status", "company_id", "status"),
@@ -85,6 +87,9 @@ class VerificationRecord(Base):
     identifier_value: Mapped[str] = mapped_column(String(100), nullable=False)
     source_name: Mapped[str] = mapped_column(String(160), nullable=False)
     source_url: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    public_source_url: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    registry_result_status: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     verification_scope: Mapped[str] = mapped_column(String(200), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending", index=True)
     reviewer_user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
@@ -92,6 +97,7 @@ class VerificationRecord(Base):
     )
     review_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     is_demo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
@@ -117,6 +123,25 @@ class VerificationEvidence(Base):
     submitted_by_user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class MarketplaceQualityReview(Base):
+    __tablename__ = "marketplace_quality_reviews"
+    __table_args__ = (
+        CheckConstraint("target_type IN ('company', 'product')", name="ck_quality_target"),
+        CheckConstraint("status IN ('pending', 'resolved', 'dismissed', 'needs_clarification')", name="ck_quality_status"),
+        Index("ix_quality_org_status", "organization_id", "status"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
+    target_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    target_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False, index=True)
+    reason: Mapped[str] = mapped_column(String(500), nullable=False)
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="pending")
+    reviewer_user_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    decision_notes: Mapped[Optional[str]] = mapped_column(Text)
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
@@ -208,6 +233,15 @@ class DataRequest(Base):
     completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class WebhookReceipt(Base):
+    """Durable replay protection for authenticated provider events."""
+
+    __tablename__ = "webhook_receipts"
+    provider: Mapped[str] = mapped_column(String(40), primary_key=True)
+    event_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
 class OrgQuota(Base):
     __tablename__ = "org_quotas"
 
@@ -217,8 +251,8 @@ class OrgQuota(Base):
     )
     daily_ai_jobs_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
     daily_ai_jobs_used: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    storage_bytes_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=104857600)
-    storage_bytes_used: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    storage_bytes_limit: Mapped[int] = mapped_column(BigInteger, nullable=False, default=104857600)
+    storage_bytes_used: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     daily_rfqs_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
     daily_rfqs_used: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     alert_threshold_pct: Mapped[int] = mapped_column(Integer, nullable=False, default=80)

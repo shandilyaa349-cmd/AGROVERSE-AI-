@@ -10,6 +10,14 @@ export type AskMode =
 
 export type AskDepth = "quick" | "standard" | "deep";
 
+export type AskAgentTemplate =
+  | ""
+  | "deep-research"
+  | "support-agent"
+  | "contract-clause-extraction";
+
+export type AskReasoningEffort = "low" | "medium" | "high";
+
 export type IntegrationStatus =
   | "not_installed"
   | "not_configured"
@@ -40,14 +48,142 @@ export interface AskCitation {
   document_id?: string;
   page_number?: number | null;
   location?: string;
+  chunk_index?: number | null;
+  citation_numbers?: number[];
+}
+
+export interface CitationAuditSummary {
+  primary_count: number;
+  company_primary_count: number;
+  secondary_only_count: number;
+  fetched_count: number;
+  authority_tiers?: Record<string, string>;
+  secondary_only_sources?: string[];
+  unfetched_sources?: string[];
+}
+
+export interface ContractDateItem {
+  title: string;
+  event: string;
+  due_date: string;
+  days_until_due: number;
+  priority: "urgent" | "medium" | "low";
+  source_clause: string;
+  ambiguous?: boolean;
+  document_citation?: AskCitation | null;
+}
+
+export interface ContractObligationItem {
+  title: string;
+  categories: string[];
+  primary_category: string;
+  verbatim_quote: string;
+  ambiguous?: boolean;
+  document_citation?: AskCitation | null;
+}
+
+export interface ContractTrackerResult {
+  has_source_text: boolean;
+  metadata: {
+    contract_name?: string;
+    parties?: string[];
+    counterparty?: string;
+    contract_type?: string;
+    effective_date?: string | null;
+    expiration_date?: string | null;
+    contract_value?: string | null;
+    box_file_id?: string | null;
+  };
+  timeline_dates: ContractDateItem[];
+  obligations: ContractObligationItem[];
+  ambiguous_flags?: Array<{ summary: string; verbatim_quote: string; reason: string }>;
+  asana_draft?: {
+    list_name: string;
+    custom_fields?: Record<string, string>;
+    tasks?: Array<{
+      title: string;
+      due_date?: string | null;
+      priority?: string;
+      tags?: string[];
+      comment?: string;
+    }>;
+    status: string;
+    note?: string;
+  };
+}
+
+export interface SupportEscalationResult {
+  confidence_score: number;
+  threshold: number;
+  escalated: boolean;
+  searched_queries: string[];
+  quoted_passages: Array<{
+    title: string;
+    quote: string;
+    source_url?: string | null;
+    document_id?: string | null;
+    page_number?: number | null;
+    location?: string | null;
+    chunk_index?: number | null;
+    source_type?: string;
+  }>;
+  source_links: string[];
+  hypothesis: string;
+  slack_status: string;
+  review_status: "pending_review" | "handed_off" | "resolved";
+  slack_draft?: { channel: string; message: string } | null;
+  note?: string;
+}
+
+export interface ContractTrackerRunSummary {
+  job_id: string;
+  goal: string;
+  status: string;
+  created_at?: string | null;
+  contract_tracker: ContractTrackerResult;
+}
+
+export interface SupportEscalationRunSummary {
+  job_id: string;
+  goal: string;
+  status: string;
+  created_at?: string | null;
+  support_escalation: SupportEscalationResult;
+}
+
+export interface McpExecutionRecord {
+  server: string;
+  action: string;
+  ok?: boolean;
+  executed?: boolean;
+  status?: string;
+  tool_name?: string;
+  message?: string;
+}
+
+export interface AskDocumentChunkItem {
+  id: string;
+  chunk_index: number;
+  page_number?: number | null;
+  location: string;
+  content: string;
+}
+
+export interface AskDocumentChunksResponse {
+  document: AskDocument;
+  chunks: AskDocumentChunkItem[];
 }
 
 export interface AskDocument {
   id: string;
   original_filename: string;
+  language_hint?: string | null;
+  localized_titles?: Partial<Record<"en" | "hi" | "ar" | "fr" | "es" | "pt", string>> | null;
   content_type: string;
   size_bytes: number;
-  status: "ready";
+  status: "ready" | string;
+  semantic_indexed?: boolean;
+  can_manage?: boolean;
   created_at: string;
 }
 
@@ -111,6 +247,7 @@ export interface EvidenceObservation {
   confidence_reason?: string | null;
   limitations?: string | null;
   is_conflicting?: boolean;
+  freshness?: "recent" | "stale" | "conflicting" | "unknown";
   retrieved_at?: string | null;
 }
 
@@ -182,6 +319,7 @@ export interface SearchResultItem {
 
 export interface FetchResultItem {
   url: string;
+  ok?: boolean;
   status?: number | null;
   format?: string;
   content?: string | null;
@@ -195,6 +333,14 @@ export interface FetchResultItem {
 
 export interface AskJobResults {
   job: AskJob;
+  agent_template?: string | null;
+  reasoning_effort?: AskReasoningEffort | null;
+  sub_questions?: string[];
+  citation_audit?: CitationAuditSummary | null;
+  mcp_executions?: McpExecutionRecord[];
+  contract_tracker?: ContractTrackerResult | null;
+  support_escalation?: SupportEscalationResult | null;
+  document_citations?: AskCitation[];
   answer_markdown?: string | null;
   report_markdown?: string | null;
   coverage?: string | null;
@@ -288,6 +434,7 @@ export interface DatasetDefinition {
 }
 
 export interface ProviderStatusResponse {
+  embeddings?: { provider: string; status: string; model?: string | null };
   active_provider?: string;
   ollama_available?: boolean;
   local_only_ready?: boolean;
@@ -308,6 +455,23 @@ export interface ProviderStatusResponse {
   playwright?: {
     available: boolean;
     error?: string | null;
+  };
+  local_runtime?: {
+    ollama?: {
+      status?: string;
+      available: boolean;
+      base_url?: string;
+      default_model?: string;
+      active_model?: string | null;
+      installed_models?: string[];
+      error?: string | null;
+    };
+    tinyfish?: {
+      status: "disabled" | "not_configured" | "connected" | string;
+      configured?: boolean;
+      mode?: string;
+      message?: string | null;
+    };
   };
   flags?: {
     ASK_OPTIONAL_INTEGRATIONS_ENABLED?: boolean;
@@ -387,4 +551,42 @@ export interface IntegrationUsageItem {
   duration_ms?: number | null;
   tokens_or_units?: number | null;
   created_at: string;
+}
+
+export interface GoogleDriveFileItem {
+  id: string;
+  name: string;
+  mime_type: string;
+  size_bytes?: number | null;
+  modified_time?: string | null;
+  web_view_link?: string | null;
+}
+
+export interface GmailConnectionStatus {
+  connected: boolean;
+  has_access_token: boolean;
+  has_refresh_token: boolean;
+  has_client_credentials: boolean;
+  expires_at?: string | null;
+  mode: string;
+}
+
+export interface ImportedOutreachResult {
+  imported_count: number;
+  skipped_count: number;
+  prospects: Array<{
+    id: string;
+    company_name: string;
+    contact_email?: string | null;
+    contact_status: string;
+    opt_in_verified: boolean;
+  }>;
+}
+
+export interface AgentMemoryItem {
+  id: string;
+  namespace: string;
+  memory_key: string;
+  content: string;
+  updated_at: string;
 }

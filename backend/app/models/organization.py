@@ -17,7 +17,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -41,6 +41,10 @@ class Organization(Base):
     country: Mapped[str] = mapped_column(String(80), nullable=False, default="India")
     state: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     city: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    postal_address: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
+    onboarding_draft: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
+    onboarding_focus: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    onboarding_completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     is_demo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
     daily_ai_budget: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
     ai_calls_today: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -64,6 +68,7 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     full_name: Mapped[str] = mapped_column(String(180), nullable=False)
     phone: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    regional_preferences: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     is_verified_email: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_demo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
@@ -85,6 +90,7 @@ class Membership(Base):
             name="ck_membership_role",
         ),
         Index("ix_memberships_org_role", "organization_id", "role"),
+        CheckConstraint("workspace_role IS NULL OR workspace_role IN ('owner','admin','procurement_manager','supplier_manager','research_analyst','finance_viewer','team_member')", name="ck_workspace_role"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -95,6 +101,7 @@ class Membership(Base):
         UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
     )
     role: Mapped[str] = mapped_column(String(20), nullable=False, default="buyer")
+    workspace_role: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
@@ -111,6 +118,7 @@ class RefreshToken(Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     token_jti: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    session_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True, default=lambda: uuid.uuid4().hex)
     token_hash: Mapped[str] = mapped_column(String(128), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

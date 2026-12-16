@@ -9,6 +9,7 @@ audit.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Iterable
 from uuid import UUID
@@ -20,7 +21,14 @@ from sqlalchemy.orm import Session
 
 from app.models import TradeObservation
 
-from .schemas import AggregateTradeFlow, DataCategory
+from .adapters import normalize_hs_digits
+from .schemas import (
+    AdapterMode,
+    AggregateTradeFlow,
+    DataCategory,
+    DataSourceId,
+    ProvenanceMetadata,
+)
 
 
 @dataclass(frozen=True)
@@ -45,6 +53,7 @@ def persist_aggregate_flows(
     flows: Iterable[AggregateTradeFlow],
     *,
     organization_id: UUID | None = None,
+    commit: bool = True,
 ) -> IngestionSummary:
     """Upsert aggregate flows while keeping contacts out of this table."""
 
@@ -124,6 +133,18 @@ def persist_aggregate_flows(
             if inserted_id is not None:
                 inserted += 1
                 break
+            existing = db.query(TradeObservation).filter(*identity_filters).with_for_update().first()
+            if existing:
+                previous = existing.raw_payload if isinstance(existing.raw_payload, dict) else {}
+                incoming = values["raw_payload"]
+                fields = ("quantity", "quantity_unit", "value_usd")
+                history = list(previous.get("_revision_history", []))
+                if any(previous.get(k) != incoming.get(k) for k in fields):
+                    history.append({"replaced_at": datetime.now(UTC).isoformat(),
+                                    "values": {k: previous.get(k) for k in fields},
+                                    "retrieved_at": existing.retrieved_at.isoformat()})
+                if history:
+                    update_values["raw_payload"] = {**incoming, "_revision_history": history[-20:]}
             result = db.execute(
                 update(TradeObservation).where(*identity_filters).values(**update_values)
             )
@@ -133,5 +154,101 @@ def persist_aggregate_flows(
             if attempt == 1:
                 raise RuntimeError("Trade observation disappeared while applying an atomic upsert.")
 
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return IngestionSummary(inserted=inserted, updated=updated, skipped=skipped)
+
+
+def _parse_period_label(label: str) -> tuple[int, int | None]:
+    parts = (label or "").strip().split("-", 1)
+    try:
+        year = int(parts[0])
+    except ValueError:
+        year = 2025
+    month: int | None = None
+    if len(parts) == 2:
+        try:
+            parsed_month = int(parts[1])
+            if 1 <= parsed_month <= 12:
+                month = parsed_month
+        except ValueError:
+            month = None
+    return year, month
+
+
+def read_aggregate_flows(
+    db: Session,
+    *,
+    hs_code: str | None = None,
+    reporter_country: str | None = None,
+    partner_country: str | None = None,
+    include_demo: bool = True,
+    limit: int = 200,
+) -> list[AggregateTradeFlow]:
+    """Read persisted aggregate trade-flow observations from PostgreSQL."""
+    query = db.query(TradeObservation).filter(
+        TradeObservation.observation_type == DataCategory.AGGREGATE_TRADE_FLOW.value,
+        TradeObservation.is_public_aggregate.is_(True),
+    )
+    if not include_demo:
+        query = query.filter(TradeObservation.is_demo.is_(False))
+    if hs_code:
+        hs_prefix = normalize_hs_digits(hs_code)
+        if hs_prefix:
+            query = query.filter(TradeObservation.hs_code.startswith(hs_prefix))
+    if reporter_country:
+        query = query.filter(TradeObservation.reporter_country == reporter_country.strip().upper())
+    if partner_country:
+        query = query.filter(TradeObservation.partner_country == partner_country.strip().upper())
+
+    rows = (
+        query.order_by(TradeObservation.retrieved_at.desc(), TradeObservation.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+    results: list[AggregateTradeFlow] = []
+    for row in rows:
+        if isinstance(row.raw_payload, dict) and "provenance" in row.raw_payload:
+            try:
+                results.append(AggregateTradeFlow.model_validate(row.raw_payload))
+                continue
+            except Exception:
+                pass
+
+        try:
+            source_id = DataSourceId(row.source_id)
+        except ValueError:
+            source_id = DataSourceId.UN_COMTRADE
+        year, month = _parse_period_label(row.period_label)
+        flow_dir = row.trade_flow if row.trade_flow in {"export", "import", "re-export", "re-import", "production"} else "export"
+        results.append(
+            AggregateTradeFlow(
+                id=str(row.id),
+                commodity_name=row.commodity_name,
+                hs_code=row.hs_code,
+                category=row.category_slug,
+                reporter_country=row.reporter_country,
+                partner_country=row.partner_country or "WORLD",
+                trade_flow=flow_dir,
+                period_year=year,
+                period_month=month,
+                quantity=float(row.quantity_mt) if row.quantity_mt is not None else None,
+                quantity_unit=row.quantity_unit or "MT",
+                value_usd=float(row.trade_value_usd) if row.trade_value_usd is not None else None,
+                provenance=ProvenanceMetadata(
+                    source_id=source_id,
+                    source_name=row.source_name,
+                    source_url=row.provenance_url,
+                    dataset_id=row.dataset_id,
+                    license_name=row.license_name or row.license_terms,
+                    terms_summary=row.license_terms,
+                    mode=AdapterMode.MANUAL_IMPORT,
+                    data_category=DataCategory.AGGREGATE_TRADE_FLOW,
+                    retrieved_at=row.retrieved_at,
+                    is_demo=row.is_demo,
+                ),
+            )
+        )
+    return results

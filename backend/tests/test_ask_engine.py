@@ -221,6 +221,30 @@ def test_search_provider_searxng_and_curated_fallback(monkeypatch: pytest.Monkey
     assert res2.results[0].domain == "apeda.gov.in"
 
 
+def test_supplier_fallback_requires_matching_live_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGROVERSE_DISABLE_OLLAMA", "1")
+    monkeypatch.delenv("SEARXNG_BASE_URL", raising=False)
+    search = SearchProvider(tinyfish_mode="off")
+    for goal in ("Find sesame buyers in India", "Find sesame suppliers in UAE"):
+        result = ASKOrchestrator(search_provider=search).run(ASKRunRequest(goal=goal, mode=ASKMode.SEARCH))
+        assert all(item.source_provider != "supplier_page" for item in result.search_results)
+
+    def fetch(request: FetchRequest) -> FetchResponse:
+        return FetchResponse(results=[
+            FetchUrlResult(url=request.urls[0], ok=True, content="Unjha Agro Company, sesame exporter in India"),
+            FetchUrlResult(url=request.urls[1], ok=True, content="Divya Corporation, spice exporter in India"),
+        ])
+
+    provider = FetchProvider()
+    monkeypatch.setattr(provider, "fetch_batch", fetch)
+    result = ASKOrchestrator(search_provider=search, fetch_provider=provider).run(
+        ASKRunRequest(goal="Find 2 sesame suppliers in India", mode=ASKMode.RESEARCH)
+    )
+    assert len(result.search_results) == 2
+    assert [c.legal_name for c in result.discovered_companies] == ["Unjha Agro Company"]
+    assert result.discovered_companies[0].website == result.search_results[0].url
+
+
 def test_ask_reports_company_discovery_unavailable_on_curated_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGROVERSE_DISABLE_OLLAMA", "1")
     orch = ASKOrchestrator(search_provider=SearchProvider(searxng_base_url=""))
@@ -607,6 +631,36 @@ def test_ask_orchestrator_searches_each_destination_country(monkeypatch: pytest.
     assert [call.country for call in provider.calls] == ["AE", "SA"]
     assert all(call.limit == 6 for call in provider.calls)
     assert any("Searched separately across 2 requested countries" in item for item in result.limitations)
+
+
+def test_followup_uses_prior_question_without_overriding_new_commodity(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGROVERSE_DISABLE_OLLAMA", "1")
+
+    class RecordingSearchProvider:
+        def __init__(self) -> None:
+            self.calls: list[SearchRequest] = []
+
+        def search(self, request: SearchRequest) -> SearchResponse:
+            self.calls.append(request)
+            return SearchResponse(query=request.query, provider_used="test", results=[])
+
+    provider = RecordingSearchProvider()
+    orch = ASKOrchestrator(search_provider=provider)  # type: ignore[arg-type]
+    result = orch.run(ASKRunRequest(
+        goal="What are their prices?",
+        previous_question="Find UAE buyers for Indian basmati rice.",
+        conversation_context="user: Find UAE buyers for Indian basmati rice.",
+    ))
+    assert result.mode_executed == ASKMode.RESEARCH
+    assert provider.calls[0].country == "AE"
+    assert "rice" in provider.calls[0].query
+    provider.calls.clear()
+    orch.run(ASKRunRequest(
+        goal="Compare these turmeric suppliers in India.",
+        previous_question="Find UAE buyers for Indian basmati rice.",
+    ))
+    assert provider.calls[0].country == "IN"
+    assert "turmeric" in provider.calls[0].query
 
 
 def test_ask_research_automatically_fetches_search_results_with_safe_cap(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -8,18 +8,35 @@ message remains pending approval until a human reviews the exact content.
 from __future__ import annotations
 
 import hashlib
+import re
 import uuid
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
-from app.core.categories import NonAgriculturalCategoryError, validate_agricultural_category
+from app.core.categories import (
+    NonAgriculturalCategoryError,
+    normalize_category_slug,
+    validate_agricultural_category,
+)
+from app.core.config import get_settings
+from app.core.database import get_admin_session, set_rls_context
 from app.core.security import AuthContext, get_current_auth, get_rls_db
 from app.core.state_machine import TransitionViolation, apply_state_transition
-from app.models import Company, Product, ResearchJob
+from app.models import (
+    Company,
+    DiscoveredCompany,
+    EvidenceObservation,
+    Product,
+    ResearchJob,
+)
+from app.models import (
+    ContactObservation as AskContactObservation,
+)
 from app.models.outreach import (
     OutreachActivity,
     OutreachCampaign,
@@ -38,16 +55,40 @@ from app.schemas.outreach import (
     DraftOut,
     EvidenceCreate,
     EvidenceOut,
+    GmailConnectCredentialsBody,
+    GmailConnectionStatusOut,
+    GmailOAuthStartBody,
+    ImportFromAskRequest,
+    ImportFromAskResponse,
     OutreachOverviewOut,
     ProspectCreate,
     ProspectEmailVerification,
+    ProspectOptInUpdate,
     ProspectOut,
+    ProspectPageOut,
     ReplyCreate,
     ReplyOut,
 )
-from app.services.email import GmailDraftAdapter, get_email_adapter
+from app.services.agent_approvals import (
+    approved_draft_request,
+    consume,
+    content_hash,
+    decide,
+    draft_payload,
+    propose,
+)
+from app.services.email import GmailDraftAdapter, LocalInboxEmailAdapter, get_email_adapter
 from app.services.email_suppressions import is_email_suppressed, normalize_email
-from app.services.gmail_oauth import GmailOAuthError, get_tenant_gmail_access_token
+from app.services.gmail_oauth import (
+    GmailOAuthError,
+    build_gmail_oauth_authorize_url,
+    disconnect_gmail_credentials,
+    exchange_gmail_oauth_code,
+    get_gmail_connection_status,
+    get_tenant_gmail_access_token,
+    save_gmail_vault_credentials,
+    verify_oauth_state,
+)
 
 router = APIRouter(prefix="/outreach", tags=["sales-outreach"])
 
@@ -62,7 +103,7 @@ def _require_category(category_slug: str | None, *, hs_code: str | None = None, 
     try:
         validate_agricultural_category(category_slug, title=title, hs_code=hs_code)
     except NonAgriculturalCategoryError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
 
 def _get_prospect(db: Session, auth: AuthContext, prospect_id: uuid.UUID) -> OutreachProspect:
@@ -179,19 +220,44 @@ def discover_marketplace(
     query = db.query(Company).outerjoin(Product, Product.company_id == Company.id).filter(
         Company.moderation_status == "approved"
     )
-    if payload.q:
-        term = f"%{payload.q.strip()}%"
-        query = query.filter(or_(Company.display_name.ilike(term), Company.description.ilike(term)))
     if payload.country:
         query = query.filter(Company.country.ilike(payload.country.strip()))
     if payload.category_slug:
-        query = query.filter(Product.category_slug == payload.category_slug)
+        canonical_category = normalize_category_slug(payload.category_slug, hs_code=payload.hs_code)
+        query = query.filter(Product.category_slug == canonical_category)
     if payload.hs_code:
         query = query.filter(Product.hs_code.like(f"{payload.hs_code}%"))
     if payload.role and payload.role != "unknown":
         query = query.filter(Company.company_type.in_([payload.role, "both"]))
 
-    companies = query.distinct().limit(payload.limit).all()
+    if payload.q:
+        raw_q = payload.q.strip()
+        term = f"%{raw_q}%"
+        phrase_query = query.filter(
+            or_(
+                Company.display_name.ilike(term),
+                Company.description.ilike(term),
+                Product.title.ilike(term),
+                Product.description.ilike(term),
+            )
+        )
+        companies = phrase_query.distinct().limit(payload.limit).all()
+        if not companies:
+            generic_words = {"industry", "industries", "company", "corp", "llc", "ltd", "pvt", "inc", "traders"}
+            tokens = [
+                tok
+                for tok in re.split(r"[^a-zA-Z0-9]+", raw_q)
+                if len(tok) >= 3 and tok.lower() not in generic_words
+            ]
+            if tokens:
+                token_clauses = [
+                    field.ilike(f"%{tok}%")
+                    for tok in tokens[:5]
+                    for field in (Company.display_name, Company.description, Product.title, Product.description)
+                ]
+                companies = query.filter(or_(*token_clauses)).distinct().limit(payload.limit).all()
+    else:
+        companies = query.distinct().limit(payload.limit).all()
     rows: list[OutreachProspect] = []
     for company in companies:
         row = (
@@ -244,21 +310,229 @@ def discover_marketplace(
     return rows
 
 
+def _prospect_query(
+    db: Session,
+    *,
+    org_id: uuid.UUID,
+    q: str | None = None,
+    prospect_status: str | None = None,
+    country: str | None = None,
+    role: str | None = None,
+):
+    query = db.query(OutreachProspect).filter(OutreachProspect.organization_id == org_id)
+    if prospect_status:
+        query = query.filter(OutreachProspect.stage == prospect_status)
+    if country:
+        query = query.filter(OutreachProspect.country.ilike(country.strip()))
+    if role and role != "all":
+        query = query.filter(OutreachProspect.role == role)
+    if q:
+        term = f"%{q.strip()}%"
+        query = query.filter(
+            or_(
+                OutreachProspect.company_name.ilike(term),
+                OutreachProspect.contact_email.ilike(term),
+                OutreachProspect.domain.ilike(term),
+            )
+        )
+    return query
+
+
 @router.get("/prospects", response_model=list[ProspectOut])
 def list_prospects(
     q: str | None = Query(default=None, max_length=160),
     prospect_status: str | None = Query(default=None, alias="status"),
+    country: str | None = Query(default=None, max_length=80),
+    role: str | None = Query(default=None, max_length=20),
     limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=5000),
     db: Session = Depends(get_rls_db),
     auth: AuthContext = Depends(get_current_auth),
 ) -> list[OutreachProspect]:
-    query = db.query(OutreachProspect).filter(OutreachProspect.organization_id == auth.org_id)
-    if prospect_status:
-        query = query.filter(OutreachProspect.stage == prospect_status)
-    if q:
-        term = f"%{q.strip()}%"
-        query = query.filter(or_(OutreachProspect.company_name.ilike(term), OutreachProspect.contact_email.ilike(term)))
-    return query.order_by(OutreachProspect.updated_at.desc()).limit(limit).all()
+    query = _prospect_query(
+        db,
+        org_id=auth.org_id,
+        q=q,
+        prospect_status=prospect_status,
+        country=country,
+        role=role,
+    )
+    return query.order_by(OutreachProspect.updated_at.desc()).offset(offset).limit(limit).all()
+
+
+@router.get("/prospects/page", response_model=ProspectPageOut)
+def list_prospects_paginated(
+    q: str | None = Query(default=None, max_length=160),
+    prospect_status: str | None = Query(default=None, alias="status"),
+    country: str | None = Query(default=None, max_length=80),
+    role: str | None = Query(default=None, max_length=20),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=5000),
+    db: Session = Depends(get_rls_db),
+    auth: AuthContext = Depends(get_current_auth),
+) -> ProspectPageOut:
+    query = _prospect_query(
+        db,
+        org_id=auth.org_id,
+        q=q,
+        prospect_status=prospect_status,
+        country=country,
+        role=role,
+    )
+    total = int(query.count() or 0)
+    items = query.order_by(OutreachProspect.updated_at.desc()).offset(offset).limit(limit).all()
+    return ProspectPageOut(items=items, total=total, limit=limit, offset=offset)
+
+
+@router.post("/import-from-ask", response_model=ImportFromAskResponse)
+def import_from_ask(
+    payload: ImportFromAskRequest,
+    db: Session = Depends(get_rls_db),
+    auth: AuthContext = Depends(get_current_auth),
+) -> ImportFromAskResponse:
+    """Promote evidence-backed DiscoveredCompanies from ASK into OutreachProspect + OutreachEvidence."""
+    job = (
+        db.query(ResearchJob)
+        .filter(ResearchJob.id == payload.job_id, ResearchJob.organization_id == auth.org_id,
+                ResearchJob.requested_by_user_id == auth.user_id)
+        .first()
+    )
+    if job is None:
+        raise HTTPException(status_code=404, detail="ASK research job not found for this organization")
+
+    comp_query = db.query(DiscoveredCompany).filter(
+        DiscoveredCompany.organization_id == auth.org_id,
+        DiscoveredCompany.job_id == payload.job_id,
+    )
+    if payload.discovered_company_ids:
+        comp_query = comp_query.filter(DiscoveredCompany.id.in_(payload.discovered_company_ids))
+    companies = comp_query.limit(50).all()
+    if not companies:
+        raise HTTPException(status_code=404, detail="No discovered companies found for this ASK job")
+
+    imported_prospects: list[OutreachProspect] = []
+    imported_count = 0
+    skipped_count = 0
+
+    for comp in companies:
+        contacts = (
+            db.query(AskContactObservation)
+            .filter(
+                AskContactObservation.organization_id == auth.org_id,
+                AskContactObservation.discovered_company_id == comp.id,
+            )
+            .all()
+        )
+        evidences = (
+            db.query(EvidenceObservation)
+            .filter(
+                EvidenceObservation.organization_id == auth.org_id,
+                EvidenceObservation.discovered_company_id == comp.id,
+            )
+            .all()
+        )
+        raw_email = next(
+            (c.normalized_value for c in contacts if c.contact_type == "email" and c.normalized_value),
+            None,
+        )
+        norm_email = normalize_email(raw_email) if raw_email else None
+        existing = None
+        if norm_email:
+            existing = (
+                db.query(OutreachProspect)
+                .filter(
+                    OutreachProspect.organization_id == auth.org_id,
+                    OutreachProspect.normalized_email == norm_email,
+                )
+                .first()
+            )
+        if existing is None:
+            existing = (
+                db.query(OutreachProspect)
+                .filter(
+                    OutreachProspect.organization_id == auth.org_id,
+                    func.lower(OutreachProspect.company_name) == comp.legal_name.strip().lower(),
+                )
+                .first()
+            )
+
+        role = payload.role_override or (comp.company_type if comp.company_type in {"buyer", "supplier"} else "unknown")
+        category_slug = comp.categories_json[0] if comp.categories_json else None
+        hs_code = comp.hs_codes_json[0] if comp.hs_codes_json else None
+
+        if existing is None:
+            prospect = OutreachProspect(
+                organization_id=auth.org_id,
+                created_by_user_id=auth.user_id,
+                source_job_id=job.id,
+                company_name=comp.legal_name.strip()[:220],
+                domain=_domain(comp.website),
+                website=comp.website,
+                country=comp.country_code,
+                role=role,
+                category_slug=category_slug,
+                hs_code=hs_code,
+                contact_email=norm_email,
+                normalized_email=norm_email,
+                contact_status="unknown",
+                opt_in_verified=False,
+                stage="researched",
+                notes="Imported from ASK evidence-backed discovery; verify email and opt-in basis before sending.",
+                last_researched_at=_now(),
+            )
+            db.add(prospect)
+            db.flush()
+            imported_count += 1
+            _log(db, auth, "prospect_imported_from_ask", prospect_id=prospect.id, job_id=str(job.id), company_id=str(comp.id))
+        else:
+            prospect = existing
+            prospect.source_job_id = prospect.source_job_id or job.id
+            prospect.last_researched_at = _now()
+            if not prospect.contact_email and norm_email:
+                prospect.contact_email = norm_email
+                prospect.normalized_email = norm_email
+            if not prospect.website and comp.website:
+                prospect.website = comp.website
+                prospect.domain = _domain(comp.website)
+            skipped_count += 1
+
+        existing_ev_keys = {
+            (e.source_url, e.claim)
+            for e in db.query(OutreachEvidence)
+            .filter(
+                OutreachEvidence.organization_id == auth.org_id,
+                OutreachEvidence.prospect_id == prospect.id,
+            )
+            .all()
+        }
+        for ev in evidences:
+            claim = f"{ev.field_name}: {ev.field_value or ev.confidence_reason or 'Observed in ASK'}"[:500]
+            source_url = (ev.source_url or "https://agroverse.local/ask")[:500]
+            if (source_url, claim) in existing_ev_keys:
+                continue
+            existing_ev_keys.add((source_url, claim))
+            db.add(
+                OutreachEvidence(
+                    organization_id=auth.org_id,
+                    prospect_id=prospect.id,
+                    source_job_id=job.id,
+                    source_url=source_url,
+                    evidence_kind="ask_discovery",
+                    claim=claim,
+                    excerpt=ev.excerpt,
+                    confidence=75 if (ev.verification_status or "").lower() == "verified" else 55,
+                )
+            )
+        imported_prospects.append(prospect)
+
+    db.commit()
+    for p in imported_prospects:
+        db.refresh(p)
+    return ImportFromAskResponse(
+        imported_count=imported_count,
+        skipped_count=skipped_count,
+        prospects=imported_prospects,
+    )
 
 
 @router.post("/prospects", response_model=ProspectOut, status_code=status.HTTP_201_CREATED)
@@ -405,6 +679,34 @@ def verify_email(
     return prospect
 
 
+@router.patch("/prospects/{prospect_id}/opt-in", response_model=ProspectOut)
+def update_prospect_opt_in(
+    prospect_id: uuid.UUID,
+    payload: ProspectOptInUpdate,
+    db: Session = Depends(get_rls_db),
+    auth: AuthContext = Depends(get_current_auth),
+) -> OutreachProspect:
+    prospect = _get_prospect(db, auth, prospect_id)
+    prospect.opt_in_verified = payload.opt_in_verified
+    prospect.opt_in_basis = payload.opt_in_basis.strip() if payload.opt_in_basis else None
+    if payload.opt_in_verified and prospect.contact_status == "verified" and prospect.stage in {"new", "researched"}:
+        _transition(
+            db,
+            auth,
+            prospect,
+            "stage",
+            "ready",
+            workflow="outreach_prospect",
+            resource_type="outreach_prospect",
+            metadata={"trigger": "opt_in_verified"},
+        )
+    prospect.updated_at = _now()
+    _log(db, auth, "opt_in_updated", prospect_id=prospect.id, opt_in_verified=payload.opt_in_verified)
+    db.commit()
+    db.refresh(prospect)
+    return prospect
+
+
 @router.post("/campaigns", response_model=CampaignOut, status_code=status.HTTP_201_CREATED)
 def create_campaign(
     payload: CampaignCreate,
@@ -519,6 +821,7 @@ def create_draft(
         metadata={"trigger": "draft_created", "draft_id": str(row.id)},
     )
     _log(db, auth, "draft_created", prospect_id=prospect.id, draft_id=str(row.id), evidence_count=len(evidence))
+    propose(db, org_id=auth.org_id, user_id=auth.user_id, action="outreach_draft", target=str(row.id), payload=draft_payload(row))
     db.commit()
     db.refresh(row)
     return row
@@ -546,7 +849,7 @@ def edit_draft(
     row = db.query(OutreachMessageDraft).filter(
         OutreachMessageDraft.id == draft_id,
         OutreachMessageDraft.organization_id == auth.org_id,
-    ).first()
+    ).with_for_update().first()
     if row is None:
         raise HTTPException(status_code=404, detail="Outreach draft not found")
     if row.status in {"sent", "approved"}:
@@ -564,6 +867,7 @@ def edit_draft(
         metadata={"trigger": "draft_edited"},
     )
     row.updated_at = _now()
+    propose(db, org_id=auth.org_id, user_id=auth.user_id, action="outreach_draft", target=str(row.id), payload=draft_payload(row))
     db.commit()
     db.refresh(row)
     return row
@@ -581,16 +885,21 @@ def approve_draft(
     row = db.query(OutreachMessageDraft).filter(
         OutreachMessageDraft.id == draft_id,
         OutreachMessageDraft.organization_id == auth.org_id,
-    ).first()
+    ).with_for_update().first()
     if row is None:
         raise HTTPException(status_code=404, detail="Outreach draft not found")
-    if row.status == "sent":
-        raise HTTPException(status_code=409, detail="Draft was already sent")
+    if row.status not in {"draft", "pending_approval"}:
+        raise HTTPException(status_code=409, detail="Only a pending draft can be approved")
+    if payload.content_hash != content_hash(draft_payload(row)):
+        raise HTTPException(status_code=409, detail="Draft changed or review hash is missing. Review the current draft.")
     prospect = _get_prospect(db, auth, row.prospect_id)
     if not prospect.contact_email or normalize_email(prospect.contact_email) != normalize_email(row.recipient_email):
         raise HTTPException(status_code=409, detail="Draft recipient no longer matches the prospect")
     if prospect.contact_status == "invalid":
         raise HTTPException(status_code=409, detail="Invalid contact cannot be approved")
+    approval = propose(db, org_id=auth.org_id, user_id=row.created_by_user_id,
+                       action="outreach_draft", target=str(row.id), payload=draft_payload(row))
+    decide(db, approval, user_id=auth.user_id, decision="approved")
     _transition(
         db,
         auth,
@@ -619,11 +928,14 @@ def reject_draft(
     row = db.query(OutreachMessageDraft).filter(
         OutreachMessageDraft.id == draft_id,
         OutreachMessageDraft.organization_id == auth.org_id,
-    ).first()
+    ).with_for_update().first()
     if row is None:
         raise HTTPException(status_code=404, detail="Outreach draft not found")
-    if row.status == "sent":
-        raise HTTPException(status_code=409, detail="Sent drafts cannot be rejected")
+    if row.status not in {"draft", "pending_approval"}:
+        raise HTTPException(status_code=409, detail="Only a pending draft can be rejected")
+    approval = propose(db, org_id=auth.org_id, user_id=row.created_by_user_id,
+                       action="outreach_draft", target=str(row.id), payload=draft_payload(row))
+    decide(db, approval, user_id=auth.user_id, decision="rejected")
     _transition(
         db,
         auth,
@@ -647,10 +959,12 @@ def send_draft(
     db: Session = Depends(get_rls_db),
     auth: AuthContext = Depends(get_current_auth),
 ) -> OutreachMessageDraft:
+    if not get_settings().OUTREACH_DELIVERY_ENABLED or get_settings().APP_ENV.lower() == "development":
+        raise HTTPException(status_code=403, detail="Outreach delivery is disabled.")
     row = db.query(OutreachMessageDraft).filter(
         OutreachMessageDraft.id == draft_id,
         OutreachMessageDraft.organization_id == auth.org_id,
-    ).first()
+    ).with_for_update().first()
     if row is None:
         raise HTTPException(status_code=404, detail="Outreach draft not found")
     if row.status != "approved":
@@ -658,8 +972,19 @@ def send_draft(
     prospect = _get_prospect(db, auth, row.prospect_id)
     if prospect.contact_status != "verified" or not prospect.opt_in_verified:
         raise HTTPException(status_code=409, detail="Verified, opted-in contact is required before sending")
-    if is_email_suppressed(db, row.recipient_email):
+    admin_db = get_admin_session()
+    try:
+        suppressed = is_email_suppressed(admin_db, row.recipient_email)
+    finally:
+        admin_db.close()
+    if suppressed:
         raise HTTPException(status_code=409, detail="Recipient is on the suppression list")
+
+    approval = approved_draft_request(db, auth.org_id, row)
+    consume(db, org_id=auth.org_id, request_id=approval.id, action="outreach_draft",
+            target=str(row.id), payload=draft_payload(row))
+    # Never retry an ambiguous external delivery under the same approval.
+    db.commit()
 
     result = get_email_adapter().send_transactional(
         to_email=row.recipient_email,
@@ -730,8 +1055,14 @@ def create_gmail_draft(
     ).first()
     if row is None:
         raise HTTPException(status_code=404, detail="Outreach draft not found")
-    if row.status not in {"pending_approval", "approved"}:
-        raise HTTPException(status_code=409, detail="Only an unsent outreach draft can be copied to Gmail")
+    if row.status != "approved":
+        raise HTTPException(status_code=409, detail="Approve this exact draft before copying it to Gmail")
+    if get_settings().APP_ENV.lower() == "development" or not get_settings().OUTREACH_DELIVERY_ENABLED:
+        raise HTTPException(status_code=403, detail="External outreach actions are disabled.")
+    approval = approved_draft_request(db, auth.org_id, row)
+    consume(db, org_id=auth.org_id, request_id=approval.id, action="outreach_draft",
+            target=str(row.id), payload=draft_payload(row))
+    db.commit()
     try:
         token = get_tenant_gmail_access_token(db, organization_id=auth.org_id)
         result = GmailDraftAdapter(token).create_draft(
@@ -806,3 +1137,144 @@ def list_replies(
     return db.query(OutreachReply).filter(
         OutreachReply.organization_id == auth.org_id
     ).order_by(OutreachReply.created_at.desc()).limit(100).all()
+
+
+# ---------------------------------------------------------------------------
+# Guided Gmail OAuth Connect & Dev Local Email Inbox Preview
+# ---------------------------------------------------------------------------
+
+
+@router.get("/gmail/status", response_model=GmailConnectionStatusOut)
+def gmail_connection_status(
+    db: Session = Depends(get_rls_db),
+    auth: AuthContext = Depends(get_current_auth),
+) -> GmailConnectionStatusOut:
+    return GmailConnectionStatusOut(**get_gmail_connection_status(db, organization_id=auth.org_id))
+
+
+@router.post("/gmail/credentials", response_model=GmailConnectionStatusOut)
+def save_gmail_credentials(
+    payload: GmailConnectCredentialsBody,
+    db: Session = Depends(get_rls_db),
+    auth: AuthContext = Depends(get_current_auth),
+) -> GmailConnectionStatusOut:
+    if not any([payload.client_id, payload.client_secret, payload.refresh_token, payload.access_token]):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Supply at least one Gmail OAuth credential field.",
+        )
+    status_out = save_gmail_vault_credentials(
+        db,
+        organization_id=auth.org_id,
+        client_id=payload.client_id,
+        client_secret=payload.client_secret,
+        refresh_token=payload.refresh_token,
+        access_token=payload.access_token,
+        expires_in_seconds=payload.expires_in_seconds,
+    )
+    _log(db, auth, "gmail_credentials_saved", mode=status_out["mode"])
+    db.commit()
+    return GmailConnectionStatusOut(**status_out)
+
+
+@router.delete("/gmail/credentials", response_model=GmailConnectionStatusOut)
+def delete_gmail_credentials(
+    db: Session = Depends(get_rls_db),
+    auth: AuthContext = Depends(get_current_auth),
+) -> GmailConnectionStatusOut:
+    disconnect_gmail_credentials(db, organization_id=auth.org_id)
+    _log(db, auth, "gmail_credentials_disconnected")
+    db.commit()
+    return GmailConnectionStatusOut(**get_gmail_connection_status(db, organization_id=auth.org_id))
+
+
+@router.post("/gmail/oauth/start")
+def start_gmail_oauth(
+    payload: GmailOAuthStartBody,
+    request: Request,
+    db: Session = Depends(get_rls_db),
+    auth: AuthContext = Depends(get_current_auth),
+) -> dict[str, str]:
+    if payload.client_id or payload.client_secret:
+        save_gmail_vault_credentials(
+            db,
+            organization_id=auth.org_id,
+            client_id=payload.client_id,
+            client_secret=payload.client_secret,
+        )
+    callback_url = (payload.redirect_uri or str(request.url_for("gmail_oauth_callback"))).strip()
+    try:
+        authorize_url = build_gmail_oauth_authorize_url(
+            db,
+            organization_id=auth.org_id,
+            redirect_uri=callback_url,
+        )
+    except GmailOAuthError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    db.commit()
+    return {"authorize_url": authorize_url, "redirect_uri": callback_url}
+
+
+@router.get("/gmail/oauth/callback", name="gmail_oauth_callback")
+def gmail_oauth_callback(
+    code: str | None = Query(default=None),
+    state: str | None = Query(default=None),
+    error: str | None = Query(default=None),
+) -> RedirectResponse:
+    settings = get_settings()
+    frontend_base = settings.FRONTEND_URL.rstrip("/")
+    if error:
+        return RedirectResponse(url=f"{frontend_base}/outreach?gmail=error", status_code=302)
+    if not code or not state:
+        raise HTTPException(status_code=400, detail="Missing OAuth code or state")
+    try:
+        parsed_state = verify_oauth_state(state)
+        org_id = uuid.UUID(str(parsed_state["org_id"]))
+        redirect_uri = str(parsed_state["redirect_uri"])
+    except (GmailOAuthError, KeyError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    db = get_admin_session()
+    try:
+        exchange_gmail_oauth_code(
+            db,
+            organization_id=org_id,
+            code=code,
+            redirect_uri=redirect_uri,
+        )
+        db.commit()
+    except GmailOAuthError as exc:
+        db.rollback()
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    finally:
+        db.close()
+    return RedirectResponse(url=f"{frontend_base}/outreach?gmail=connected", status_code=302)
+
+
+@router.get("/local-inbox")
+def list_local_email_inbox(
+    limit: int = Query(default=30, ge=1, le=100),
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
+) -> dict:
+    """Dev-only viewer for emails captured by EMAIL_BACKEND=local_inbox."""
+    settings = get_settings()
+    if settings.APP_ENV.strip().lower() not in {"development", "test"} or settings.EMAIL_BACKEND.strip().lower() != "local_inbox":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Local email inbox viewer is available only when EMAIL_BACKEND=local_inbox outside production.",
+        )
+    adapter = LocalInboxEmailAdapter(settings.LOCAL_EMAIL_INBOX_PATH)
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role)
+    draft_ids = {
+        f"agroverse-outreach/{row.id}"
+        for row in db.query(OutreachMessageDraft.id).filter(
+            OutreachMessageDraft.organization_id == auth.org_id
+        ).all()
+    }
+    messages = [message for message in adapter.list_messages(limit=1000) if message.get("dedupe_key") in draft_ids]
+    return {
+        "backend": settings.EMAIL_BACKEND,
+        "inbox_path": "Local test inbox",
+        "messages": messages[:limit],
+    }

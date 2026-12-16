@@ -1,5 +1,13 @@
 # Engineering Task Board
 
+## 2026-12-16 integration follow-up
+
+Review the [final integration audit](FINAL_INTEGRATION_AUDIT_2026-12-16.md). Staging acceptance, live integrations and production authorization remain open.
+
+## 2026-12-15 release audit
+
+See the [current audit](RELEASE_READINESS_AUDIT_2026-12-15.md) for verification results and open gates. Keep staging and production release gates open until the isolated infrastructure and live acceptance checks are verified.
+
 Updated: 2026-12-12. Branch: `staging`. Sprint base and reviewed HEAD: `5770849b15e5388a097a3f99836c7bd51602707e`.
 
 ## Verified implementation in this pass

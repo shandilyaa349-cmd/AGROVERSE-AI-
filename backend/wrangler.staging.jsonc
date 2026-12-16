@@ -7,15 +7,18 @@
   "vars": {
     "APP_ENV": "staging",
     "DEBUG": "false",
-    "FRONTEND_URL": "https://frontend-staging-5a4.pages.dev",
-    "CORS_ORIGINS": "https://frontend-staging-5a4.pages.dev",
-    "EMAIL_BACKEND": "resend",
+    "FRONTEND_URL": "https://frontend-staging.example.invalid",
+    "CORS_ORIGINS": "https://frontend-staging.example.invalid",
+    "STAGING_OFFLINE_PROVIDERS": "true",
+    "AGROVERSE_SKIP_DEMO_SEED": "true",
+    "EMAIL_BACKEND": "disabled",
     "STORAGE_BACKEND": "r2",
-    "AI_PROVIDER": "openai_compatible",
+    "AI_PROVIDER": "deterministic",
     "AI_ALLOW_DETERMINISTIC_FALLBACK": "false",
-    "AGROVERSE_AI_PROVIDER": "openai_compatible",
-    "OPENAI_COMPAT_BASE_URL": "https://api.groq.com/openai/v1",
-    "OPENAI_COMPAT_MODEL": "openai/gpt-oss-120b",
+    "AGROVERSE_AI_PROVIDER": "deterministic",
+    "AGROVERSE_DISABLE_OLLAMA": "true",
+    "ASK_ALLOW_PAID_PROVIDERS": "false",
+    "OUTREACH_DELIVERY_ENABLED": "false",
     "TURNSTILE_MODE": "live",
     "TURNSTILE_ENFORCE": "true",
     "TURNSTILE_FAIL_CLOSED": "true",
@@ -44,9 +47,6 @@
       "bucket_name": "agroverse-private-staging"
     }
   ],
-  "ai": {
-    "binding": "AI"
-  },
   "triggers": {
     "crons": ["*/5 * * * *"]
   },
