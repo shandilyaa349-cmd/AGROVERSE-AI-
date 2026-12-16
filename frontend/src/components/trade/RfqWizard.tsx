@@ -152,7 +152,7 @@ export function RfqWizard({ initial, onCancel, onPublished }: {
       </div>}
       {step === 1 && <div className="rfq-fields">
         <label>{t("Quantity")}<input className="input-dark" type="number" min="0.001" step="any" required value={fields.quantity} onChange={e => change("quantity", e.target.value)} /></label>
-        <label>{t("Unit")}<select className="input-dark" value={fields.unit} onChange={e => change("unit", e.target.value)}>{COMMON_UNITS.map(u => <option key={u}>{u}</option>)}</select></label>
+        <label>{t("Unit")}<select aria-label={t("Unit")} className="input-dark" value={fields.unit} onChange={e => change("unit", e.target.value)}>{COMMON_UNITS.map(u => <option key={u}>{u}</option>)}</select></label>
         <label>{t("Destination country")}<select className="input-dark" required value={fields.destination_country} onChange={e => change("destination_country", e.target.value)}>
           <option value="">Select destination</option>{COMMON_COUNTRIES.map(c => <option key={c.code} value={c.code}>{countryName(c.code, locale)}</option>)}</select></label>
         <label>{t("Preferred origin")}<select className="input-dark" value={fields.origin_country_preference} onChange={e => change("origin_country_preference", e.target.value)}>

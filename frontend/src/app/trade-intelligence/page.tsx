@@ -113,7 +113,13 @@ export default function TradeIntelligencePage() {
       setLoading(true); setView(null); setError(null);
       return apiFetch<MarketView>("/market-workspace?" + marketQuery(scope), { signal: controller.signal });
     })
-      .then((data) => { if (data && !controller.signal.aborted) setView(data); })
+      .then((data) => {
+        if (!data) return;
+        if (!Array.isArray(data.rows) || !Array.isArray(data.compliance) || !data.filters) {
+          throw new Error("Unexpected market data response. Please try again.");
+        }
+        if (!controller.signal.aborted) setView(data);
+      })
       .catch((e) => { if (!controller.signal.aborted) setError(e); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();

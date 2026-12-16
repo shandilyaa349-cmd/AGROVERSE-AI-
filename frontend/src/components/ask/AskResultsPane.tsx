@@ -217,8 +217,8 @@ export function AskResultsPane({
     .map(([field, count]) => `${field} (${count})`)
     .join(" · ");
   const hasResearchOutput = Boolean(activeJob || results);
-  const currentResearchJob = activeJob?.id === results?.job.id;
-  const status = activeJob?.status ?? results?.job.status;
+  const currentResearchJob = Boolean(activeJob && activeJob.id === results?.job?.id);
+  const status = activeJob?.status ?? results?.job?.status;
   const portalsOnly = searchResults.length > 0 &&
     searchResults.every((item) => item.source_provider?.startsWith("curated_registry:"));
   const guidance = (() => {
@@ -579,7 +579,7 @@ export function AskResultsPane({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-ink">Cited Research Summary</h3>
                 <div className="flex flex-wrap gap-1.5">
-                  {results?.job.id && ["completed", "partial"].includes(results.job.status) &&
+                  {results?.job?.id && ["completed", "partial"].includes(results.job.status) &&
                     <WorkspaceShareButton kind="research" id={results.job.id} title="Research report" />}
                   <button
                     type="button"

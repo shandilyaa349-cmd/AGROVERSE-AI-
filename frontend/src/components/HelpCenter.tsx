@@ -113,7 +113,7 @@ export function HelpCenter() {
       {loading ? <p role="status">Loading articles…</p> : error ? <p role="alert">{error} <button onClick={() => setRetry(n => n + 1)}>Retry</button></p> :
         <><p role="status">{data?.items.length ?? 0} articles found</p><div className="support-article-grid">
           {data?.items.map(a => <Link key={a.slug} href={"/help/" + a.slug}><small>{a.category}</small><strong>{a.title}</strong></Link>)}
-        </div>{!data?.items.length && <p>Try another search or contact support.</p>}</>}
+        </div>{!data?.items.length && <p>No matching guides. Try another search or contact support.</p>}</>}
     </section>
     <OnboardingHelp />
     <section><h2>Need a person?</h2><p>Submit a private request and track its response in your account.</p>

@@ -6,9 +6,9 @@ test("public guidance and launch-safe indexing work on mobile", async ({ page, r
   expect(await robots.text()).toContain("Disallow: /");
   await page.goto("/help");
   await expect(page.getByRole("heading", { name: "Help center" })).toBeVisible();
-  await page.getByRole("searchbox", { name: "Search guides" }).fill("verification");
-  await expect(page.getByRole("heading", { name: "Review verification" })).toBeVisible();
-  await page.getByRole("searchbox", { name: "Search guides" }).fill("no matching guide");
+  await page.getByRole("searchbox", { name: "Search articles" }).fill("verification");
+  await expect(page.getByRole("link", { name: /Submit company verification evidence/ })).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search articles" }).fill("zzunlistedcommodityzz");
   await expect(page.getByText("No matching guides")).toBeVisible();
   await page.getByRole("button", { name: "More", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "More from AGROVERSE" })).toBeVisible();
