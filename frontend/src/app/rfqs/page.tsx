@@ -23,16 +23,17 @@ export default function RfqsPage() {
 
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState("");
-  const [categorySlug, setCategorySlug] = useState("rice");
-  const [hsCode, setHsCode] = useState("100630");
-  const [originPreferred, setOriginPreferred] = useState("IN");
-  const [destinationCountry, setDestinationCountry] = useState("AE");
-  const [quantity, setQuantity] = useState("50");
-  const [unit, setUnit] = useState("mt");
+  const [categorySlug, setCategorySlug] = useState("");
+  const [hsCode, setHsCode] = useState("");
+  const [originPreferred, setOriginPreferred] = useState("");
+  const [destinationCountry, setDestinationCountry] = useState("");
+  const [quantity, setQuantity] = useState("");
+  const [unit, setUnit] = useState("");
   const [targetPrice, setTargetPrice] = useState("");
-  const [incoterm, setIncoterm] = useState("FOB");
-  const [deliveryTimeline, setDeliveryTimeline] = useState("30 days");
+  const [incoterm, setIncoterm] = useState("");
+  const [deliveryTimeline, setDeliveryTimeline] = useState("");
   const [description, setDescription] = useState("");
+  const [audience, setAudience] = useState<"" | "private" | "suppliers">("");
   const [turnstileToken, setTurnstileToken] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [createError, setCreateError] = useState<unknown>(null);
@@ -69,6 +70,7 @@ export default function RfqsPage() {
 
   const handleCreateRfq = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!audience || submitting) return;
     setSubmitting(true);
     setCreateError(null);
     try {
@@ -86,6 +88,7 @@ export default function RfqsPage() {
           incoterm,
           delivery_timeline: deliveryTimeline.trim() || null,
           description: description.trim() || null,
+          is_public_to_suppliers: audience === "suppliers",
           turnstile_token: turnstileToken.trim() || undefined,
         }),
       });
@@ -96,7 +99,17 @@ export default function RfqsPage() {
         metadata: { unit },
       });
       setTitle("");
+      setCategorySlug("");
+      setHsCode("");
+      setOriginPreferred("");
+      setDestinationCountry("");
+      setQuantity("");
+      setUnit("");
+      setTargetPrice("");
+      setIncoterm("");
+      setDeliveryTimeline("");
       setDescription("");
+      setAudience("");
       setShowForm(false);
       setLoading(true);
       void loadRfqs();
@@ -173,7 +186,7 @@ export default function RfqsPage() {
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="1121 Basmati Sella Rice — 50 MT FOB Mundra"
+                placeholder="Example: Whole turmeric in 25 kg bags"
                 className="input-dark"
               />
             </div>
@@ -183,10 +196,12 @@ export default function RfqsPage() {
               </label>
               <select
                 id="rfq-cat"
+                required
                 value={categorySlug}
                 onChange={(e) => setCategorySlug(e.target.value)}
                 className="input-dark"
               >
+                <option value="" disabled>Select a category</option>
                 {AG_CATEGORIES.map((c) => (
                   <option key={c.slug} value={c.slug}>{c.name}</option>
                 ))}
@@ -201,7 +216,7 @@ export default function RfqsPage() {
                 required
                 value={hsCode}
                 onChange={(e) => setHsCode(e.target.value)}
-                placeholder="100630"
+                placeholder="Example: 091030 for turmeric"
                 className="input-dark font-mono"
               />
             </div>
@@ -225,10 +240,12 @@ export default function RfqsPage() {
               </label>
               <select
                 id="rfq-unit"
+                required
                 value={unit}
                 onChange={(e) => setUnit(e.target.value)}
                 className="input-dark"
               >
+                <option value="" disabled>Select a unit</option>
                 {COMMON_UNITS.map((u) => (
                   <option key={u} value={u}>{u}</option>
                 ))}
@@ -256,10 +273,12 @@ export default function RfqsPage() {
               </label>
               <select
                 id="rfq-dest"
+                required
                 value={destinationCountry}
                 onChange={(e) => setDestinationCountry(e.target.value)}
                 className="input-dark"
               >
+                <option value="" disabled>Select a destination</option>
                 {COMMON_COUNTRIES.map((c) => (
                   <option key={c.code} value={c.code}>{c.code} · {c.name}</option>
                 ))}
@@ -284,10 +303,12 @@ export default function RfqsPage() {
               </label>
               <select
                 id="rfq-incoterm"
+                required
                 value={incoterm}
                 onChange={(e) => setIncoterm(e.target.value)}
                 className="input-dark"
               >
+                <option value="" disabled>Select an Incoterm</option>
                 <option value="FOB">FOB</option>
                 <option value="CIF">CIF</option>
                 <option value="EXW">EXW</option>
@@ -296,11 +317,12 @@ export default function RfqsPage() {
             </div>
             <div>
               <label htmlFor="rfq-window" className="mb-1 block text-xs text-slate-300">
-                Delivery Timeline
+                Delivery Timeline (optional)
               </label>
               <input
                 id="rfq-window"
                 value={deliveryTimeline}
+                placeholder="Example: Within 30 days after order confirmation"
                 onChange={(e) => setDeliveryTimeline(e.target.value)}
                 className="input-dark"
               />
@@ -316,9 +338,30 @@ export default function RfqsPage() {
               rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Max 12% moisture, <2% broken, 50kg PP bags, Phytosanitary + APEDA certificate..."
+              placeholder="Example: 25 kg sealed bags; specify grade and required certificates"
               className="input-dark"
             />
+          </div>
+
+          <div>
+            <label htmlFor="rfq-audience" className="mb-1 block text-xs text-slate-300">
+              Who can see this request?
+            </label>
+            <select
+              id="rfq-audience"
+              required
+              value={audience}
+              onChange={(e) => setAudience(e.target.value === "suppliers" ? "suppliers" : e.target.value === "private" ? "private" : "")}
+              aria-describedby="rfq-audience-help"
+              className="input-dark"
+            >
+              <option value="" disabled>Choose who can see it</option>
+              <option value="private">Keep private to my buyer organization</option>
+              <option value="suppliers">Share with signed-in suppliers</option>
+            </select>
+            <p id="rfq-audience-help" className="mt-1 text-xs text-slate-400">
+              Private requests aren’t listed to suppliers. Shared requests can receive supplier quotes and aren’t visible to signed-out visitors.
+            </p>
           </div>
 
           <TurnstileField value={turnstileToken} onChange={setTurnstileToken} action="rfq" />
@@ -329,7 +372,7 @@ export default function RfqsPage() {
               disabled={submitting || (TURNSTILE_ENABLED && !turnstileToken)}
               className="btn-primary px-4 py-2 text-xs"
             >
-              {submitting ? "Publishing RFQ..." : "Publish RFQ"}
+              {submitting ? "Saving RFQ..." : audience === "suppliers" ? "Share RFQ with suppliers" : "Save RFQ"}
             </button>
             <button
               type="button"
@@ -403,6 +446,9 @@ export default function RfqsPage() {
                         </span>
                       )}
                       <DemoBadge isDemo={rfq.is_demo} />
+                      {(role === "buyer" || role === "admin") && (
+                        <StatusPill label={rfq.is_public_to_suppliers ? "Shared with suppliers" : "Private RFQ"} />
+                      )}
                     </div>
                     <StatusPill
                       label={rfq.status}

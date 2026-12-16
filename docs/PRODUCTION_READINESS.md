@@ -1,5 +1,27 @@
 # AGROVERSE AI — Production Readiness Review (25 Mandatory Checks)
 
+### 2026-12-15 verification — local candidate; no production sign-off
+
+- **Remote staging baseline:** Re-fetched `ace6ea3e6addb3ab205c31d67d194b503600ee4b`. Its [exact GitHub Actions run](https://github.com/shandilyaa349-cmd/AGROVERSE-AI-/actions/runs/49205098236) succeeded with 252 backend passes (3 skipped) and 23 Playwright passes. Docker only validated Compose syntax; the release gate was skipped.
+- **Local candidate:** 252 backend passes, 3 skipped (two opt-in hosted Neon checks and one live TinyFish check); 24 Desktop Chromium browser passes. Fresh local PostgreSQL 16.16 with pgvector, FastAPI and Next.js were used. Build, frontend lint, and Playwright TypeScript from a clean lockfile install passed.
+- **Buyer request fix:** Incomplete requests no longer submit with made-up defaults. The existing UI requires an explicit audience. A synthetic private request survived reload and was hidden from other accounts; a deliberately shared request received a supplier quote that persisted. API defaults for other clients did not change.
+- **Mobile:** The same candidate passed two fixture-backed workflows each on Android-size Chromium and iPhone-size Linux WebKit. These are not physical devices or hosted staging. See [mobile reproduction](MOBILE_BROWSER_SMOKE.md).
+- **Release gaps:** Hosted database, actual provider delivery, live worldwide discovery and a hosted deployment are not verified. No production credentials or real outreach were used. This local candidate had not been pushed at the time of this report.
+
+---
+
+### 2026-12-14 verification
+
+Local candidate: 252 backend passed (3 opt-in hosted checks skipped), 23 browser cases passed, frontend build and focused lint passed. Exact previous [staging CI on cad90e4](https://github.com/shandilyaa349-cmd/AGROVERSE-AI-/actions/runs/48980627743) reported 251 backend and 22 Playwright passes, not the candidate. Hosted Neon, external data/delivery providers and production readiness are not verified. This checkpoint does not approve deployment.
+
+---
+
+### 2026-12-13 checkpoint — no production sign-off
+
+The latest [staging push CI](https://github.com/shandilyaa349-cmd/AGROVERSE-AI-/actions/runs/48980627743) at `cad90e4` passed 251 backend and 22 Chromium tests. Three backend checks and the production release gate were skipped. The local ASK consent fix passed its browser regression; the strengthened database checks passed with synthetic local fixtures only. Neither patch was pushed because the scheduled runner did not have verified GitHub write access. A hosted staging deploy, live Neon or provider delivery are not proven. The matrix below is historical.
+
+---
+
 **Branch:** `staging` (`dc061c1`)
 **Date:** 2026-12-09
 **Working tree:** dirty; uncommitted implementation and documentation changes are present. This is a local/staging evidence snapshot, not a production-release sign-off.

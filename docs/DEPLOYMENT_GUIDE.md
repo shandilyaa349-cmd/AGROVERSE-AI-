@@ -58,10 +58,18 @@ $env:AGROVERSE_ISOLATED_STAGING_DATABASE_URL = "<isolated-runtime-url>"
 $env:AGROVERSE_ISOLATED_STAGING_ADMIN_DATABASE_URL = "<isolated-admin-url>"
 $env:AGROVERSE_ISOLATED_TENANT_A = "<tenant-a-uuid>"
 $env:AGROVERSE_ISOLATED_TENANT_B = "<tenant-b-uuid>"
-backend\.venv\Scripts\pytest.exe -q -m integration tests/test_staging_schema_contract.py
+$env:AGROVERSE_ISOLATED_ASK_DOCUMENT_A = "<tenant-a-private-synthetic-document-uuid>"
+$env:AGROVERSE_ISOLATED_ASK_DOCUMENT_B = "<tenant-b-private-synthetic-document-uuid>"
+backend\.venv\Scripts\pytest.exe -q -m integration backend/tests/test_staging_schema_contract.py
 ```
 
-The checks require TLS, the Alembic head `ab12cd34ef56`, a non-superuser
+Verify independently that the connection URLs target the approved isolated staging
+database and use separate login roles. Seed one private synthetic ASK document per
+tenant before running the read-only check; use its row UUID above. The test
+requires each tenant to read its own document and only its own document among
+the two fixtures. Public catalog rows are not suitable isolation fixtures.
+
+The checks require TLS, the Alembic head expected by the current checkout, a non-superuser
 runtime role without `BYPASSRLS`, table grants, RLS-enabled tables, and
 cross-tenant read isolation. They skip when the isolated variables are absent;
 that skip is a release blocker, not a pass.

@@ -50,10 +50,10 @@ export default function TradeIntelligencePage() {
 
   const [recCompany, setRecCompany] = useState("");
   const [recContact, setRecContact] = useState("");
-  const [consentBasis, setConsentBasis] = useState("Marketplace opt-in inquiry");
-  const [optInVerified, setOptInVerified] = useState(true);
-  const [draftProduct, setDraftProduct] = useState("1121 Basmati Rice");
-  const [draftHs, setDraftHs] = useState("100630");
+  const [consentBasis, setConsentBasis] = useState("");
+  const [optInVerified, setOptInVerified] = useState(false);
+  const [draftProduct, setDraftProduct] = useState("");
+  const [draftHs, setDraftHs] = useState("");
 
   const [observationError, setObservationError] = useState<unknown>(null);
   const [observationsLoading, setObservationsLoading] = useState(true);
@@ -165,6 +165,9 @@ export default function TradeIntelligencePage() {
 
   const handleCreateDraft = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!optInVerified || ![recCompany, recContact, draftProduct, draftHs, consentBasis].every((value) => value.trim())) {
+      return;
+    }
     setError(null);
     setNotice(null);
     try {
@@ -183,6 +186,10 @@ export default function TradeIntelligencePage() {
       });
       setRecCompany("");
       setRecContact("");
+      setConsentBasis("");
+      setOptInVerified(false);
+      setDraftProduct("");
+      setDraftHs("");
       setNotice("Outreach draft generated. Explicit manual approval is required before sending.");
       void loadAuthenticatedIntel();
     } catch (err) {
@@ -494,12 +501,12 @@ export default function TradeIntelligencePage() {
               </div>
             </section>
 
-            <section className="panel p-5">
+            <section id="outreach-drafts" className="panel scroll-mt-24 p-5">
               <h2 className="text-base font-semibold text-white">
                 Outreach drafts
               </h2>
               <p className="mt-1 text-xs text-slate-400">
-                Each draft is saved for one opted-in recipient. Review the complete message before approving or sending.
+                A public email is not proof of opt-in. Enter the actual product and HS code, and confirm the recipient opted in before creating a draft.
               </p>
               <div className="mt-2 flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-[11px] text-amber-200">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#f59e0b]" />
@@ -558,7 +565,7 @@ export default function TradeIntelligencePage() {
                   />
                   Recipient opt-in verified & opt-out checked
                 </label>
-                <button type="submit" className="btn-primary px-4 py-2 text-xs">
+                <button type="submit" disabled={!optInVerified} className="btn-primary px-4 py-2 text-xs">
                   Generate Outreach Draft
                 </button>
               </form>

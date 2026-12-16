@@ -4,11 +4,18 @@ from __future__ import annotations
 
 import secrets
 import time
+from datetime import datetime, timezone
+from io import BytesIO
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
+from pypdf import PdfReader
 
+from app.core.database import get_admin_session
 from app.main import app
+from app.models.ask import ContactObservation, DiscoveredCompany, EvidenceObservation, RegistryCheck
+from app.models.intelligence import ResearchJob
 
 
 @pytest.fixture(scope="module")
@@ -360,3 +367,86 @@ def test_upload_provider_failure_leaves_no_document(client: TestClient, monkeypa
     assert response.status_code == 503
     with db_session_with_rls(user_id=auth["sub"], org_id=auth["org_id"], role=auth["role"]) as db:
         assert db.query(AskDocument).filter_by(organization_id=auth["org_id"]).count() == 0
+
+
+def test_ask_pdf_preserves_structured_evidence_and_tenant_scope(client: TestClient) -> None:
+    # Other cases share this module client and may have used its signup budget.
+    app.state.security_runtime.rate_limiter.reset()
+    owner = _register(client, country="AE")
+    peer = _register(client, country="IN")
+    org_id = UUID(owner["org"]["id"])
+    user_id = UUID(owner["user"]["id"])
+    grade_url = "https://rfq.example/listing/1121-steam/" + "long-reference-" * 15
+    registry_url = "https://registry.example/records/fixture-supplier"
+    contact_url = "https://supplier.example/contact/export-team"
+    citation_url = "https://research.example/docs/fixture-route"
+    other_url = "https://peer.example/private-listing"
+    dated = datetime(2026, 12, 2, 8, 30, tzinfo=timezone.utc)
+    narrative = "100 MT of 1121 Steam to Jebel Ali (CIF)."
+    with get_admin_session() as db:
+        job = ResearchJob(
+            organization_id=org_id, requested_by_user_id=user_id, job_type="ask_research",
+            status="completed", query_params={"goal": "Synthetic 1121 Steam research"},
+            result_summary={
+                "answer_markdown": narrative,
+                "limitations": ["Legal buyer identity and request expiry were not verified."],
+                "citations": [
+                    {"title": "Route background", "url": citation_url},
+                    {"title": "Non-web reference", "url": "mailto:fixture@example.invalid"},
+                ],
+            },
+        )
+        db.add(job)
+        db.flush()
+        company = DiscoveredCompany(
+            organization_id=org_id, job_id=job.id, legal_name="Synthetic supplier",
+            website="https://supplier.example", country_code="IN", company_type="supplier",
+        )
+        db.add(company)
+        db.flush()
+        db.add_all([
+            EvidenceObservation(
+                organization_id=org_id, job_id=job.id, field_name="rice grade",
+                field_value="1121 Steam", source_url=grade_url, source_type="marketplace listing",
+                provider_name="Synthetic marketplace", retrieved_at=dated,
+                limitations="Posting date and expiry are not listed.",
+            ),
+            RegistryCheck(
+                organization_id=org_id, discovered_company_id=company.id,
+                registry_type="IEC", jurisdiction="IN", status="restricted_manual",
+                source_url=registry_url, checked_at=dated,
+            ),
+            ContactObservation(
+                organization_id=org_id, discovered_company_id=company.id, contact_type="email",
+                normalized_value="export@supplier.example", source_url=contact_url, retrieved_at=dated,
+            ),
+            EvidenceObservation(
+                organization_id=UUID(peer["org"]["id"]), job_id=job.id, field_name="peer private evidence",
+                source_url=other_url, source_type="listing", provider_name="Synthetic",
+            ),
+        ])
+        db.commit()
+
+    endpoint = f"/api/ask/jobs/{job.id}/report.pdf"
+    response = client.get(endpoint, headers={"Authorization": f"Bearer {owner['access_token']}"})
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("application/pdf")
+    reader = PdfReader(BytesIO(response.content))
+    rendered = "\n".join(page.extract_text() for page in reader.pages)
+    assert narrative in rendered
+    for field in (
+        "Source evidence", "rice grade", "Registry source - IEC", "Contact source - email",
+        "Route background", "2026-12-02", "Legal buyer identity and request expiry were not verified.",
+        "Posting date and expiry are not listed.", "Capacity: not confirmed",
+    ):
+        assert field in rendered
+    compact = "".join(rendered.split())
+    links = {
+        str(annot.get_object()["/A"]["/URI"])
+        for page in reader.pages
+        for annot in page.get("/Annots", [])
+    }
+    assert links == {grade_url, registry_url, contact_url, citation_url}
+    assert all(url in compact for url in links)
+    assert other_url not in compact
+    assert client.get(endpoint, headers={"Authorization": f"Bearer {peer['access_token']}"}).status_code == 404

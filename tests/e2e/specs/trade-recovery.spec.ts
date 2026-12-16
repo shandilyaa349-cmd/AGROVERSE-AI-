@@ -15,8 +15,9 @@ test('trade data failure is retryable and distinct from an empty result', async 
   await expect(panel.getByText('No trade data available yet')).toBeVisible();
 });
 
-test('basmati guidance follows the selected trade lane on mobile', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test('basmati guidance follows the selected trade lane on mobile', async ({ page }, testInfo) => {
+  const touch = testInfo.project.use.hasTouch === true;
+  if (!touch) await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem('agroverse_access_token', 'synthetic-test'));
   await page.route('**/api/v1/**', route => route.fulfill({
     json: route.request().url().endsWith('/auth/me')
@@ -25,7 +26,8 @@ test('basmati guidance follows the selected trade lane on mobile', async ({ page
   }));
   await page.goto('/trade-intelligence');
   const guide = page.getByText('India to UAE', { exact: false }).first();
-  await guide.click();
+  if (touch) await guide.tap();
+  else await guide.click();
   await expect(page.getByRole('link', { name: 'APEDA contract registration' })).toHaveAttribute('href', 'https://apeda.gov.in/FAQs_Related_RCAC');
   await page.getByPlaceholder('Dest (AE)').first().fill('GB');
   await expect(guide).toHaveCount(0);

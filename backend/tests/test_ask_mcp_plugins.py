@@ -263,8 +263,8 @@ def test_inbound_mcp_client_http_policies_and_real_stdio_roundtrip(tmp_path: Pat
     )
     monkeypatch.setenv("JWT_SECRET_KEY", "super-secret-value")
 
-    # On Windows, ensure python binary name matches allowlist (`python`) while PATH points to venv
-    venv_scripts = str(Path(sys.executable).resolve().parent)
+    # Preserve the virtualenv directory even when its Python is a symlink.
+    venv_scripts = str(Path(sys.executable).absolute().parent)
     monkeypatch.setenv("PATH", f"{venv_scripts}{os.pathsep}{os.environ.get('PATH', '')}")
 
     stdio_res = asyncio.run(

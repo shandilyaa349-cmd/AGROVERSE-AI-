@@ -1,5 +1,23 @@
 # AGROVERSE AI architecture audit — 2026-12-12
 
+### 2026-12-15 QA checkpoint
+
+Retained the existing marketplace UI and API/storage architecture. The browser supplies explicit buyer-request visibility and commercial fields. Other API clients retain the existing default, so this is not a global privacy-policy migration. See [buyer request coverage](RFQ_AUDIENCE_QA.md).
+
+---
+
+### 2026-12-14 verification
+
+ASK now passes structured evidence from the existing job-and-organization scope to the PDF renderer. The report labels and links product evidence, registry checks and observed contacts separately from the model narrative. No UI redesign, new service, or schema migration was required.
+
+---
+
+### 2026-12-13: ASK → Outreach boundary
+
+ASK lead discovery now links to the existing Trade Intelligence review form rather than writing a draft. No recipient or commodity is transferred in the URL, and all form fields start blank. The operator must enter product, HS code and consent evidence and confirm opt-in. The existing API and separate send approval are unchanged.
+
+---
+
 ## System map
 
 ```text
