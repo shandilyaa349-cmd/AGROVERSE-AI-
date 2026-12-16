@@ -72,9 +72,9 @@ def vendor(destination: Path) -> None:
     if not LOCK.is_file() or LOCK.read_text(encoding="utf-8").splitlines()[0] != expected:
         raise RuntimeError("Worker lock is missing or stale. Review and refresh it with --refresh-lock")
     subprocess.run([uv, "pip", "install", "--target", str(destination), "--python-platform", PLATFORM,
-                    "--python-version", "3.14", "--extra-index-url", INDEX, "--index-strategy",
+                    "--python-version", "3.14.2", "--extra-index-url", INDEX, "--index-strategy",
                     "unsafe-best-match", "--only-binary", ":all:", "--preview-features", "pylock", "-r", str(LOCK)],
-                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                   check=True, stdout=subprocess.DEVNULL)
     for name in ("fastapi", "sqlalchemy", "pg8000", "reportlab", "openpyxl"):
         if not (destination / name).is_dir():
             raise RuntimeError(f"Missing Worker dependency: {name}")

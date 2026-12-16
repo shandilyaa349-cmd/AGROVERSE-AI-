@@ -38,8 +38,8 @@ from app.api.v1.enterprise import router as enterprise_router
 from app.api.v1.localization import router as localization_router
 from app.api.v1.market_workspace import router as market_workspace_router
 from app.api.v1.sourcing import router as sourcing_router
-from app.api.v1.trade_operations import router as trade_operations_router
 from app.api.v1.support import router as support_router
+from app.api.v1.trade_operations import router as trade_operations_router
 from app.core.config import get_settings, validate_production_configuration
 from app.core.database import SessionLocal, get_admin_session, set_rls_context
 from app.core.security import AuthContext, get_current_auth

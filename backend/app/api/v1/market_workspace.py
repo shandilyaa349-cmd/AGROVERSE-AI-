@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Any, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -181,7 +181,7 @@ def get_research(job_id: uuid.UUID, auth: AuthContext = Depends(get_current_auth
 @router.post("/entries", status_code=201)
 def save_entry(payload: SaveEntry, auth: AuthContext = Depends(get_current_auth),
                db: Session = Depends(tenant_db)) -> dict:
-    data = {"filters": payload.scope.model_dump()}
+    data: dict[str, Any] = {"filters": payload.scope.model_dump()}
     if payload.kind == "report":
         data = view(db, auth.org_id, payload.scope)
         data["created_at"] = datetime.now(UTC).isoformat()

@@ -105,7 +105,7 @@ def parse_question(payload: QuestionInput, auth: AuthContext = Depends(get_curre
     except ValueError as exc:
         raise HTTPException(422, "Enter an agricultural sourcing question.") from exc
     text = payload.question.casefold()
-    proposed = {}
+    proposed: dict[str, object] = {}
     if plan.get("category_slug"):
         category = normalize_category_slug(plan["category_slug"], plan.get("hs_code"))
         if category in AGRI_CATEGORIES:
@@ -134,7 +134,7 @@ def parse_question(payload: QuestionInput, auth: AuthContext = Depends(get_curre
     if re.search(r"\b(?:verified|reviewed)\b", text):
         proposed["require_verified"] = True
     kind = "rfqs" if re.search(r"\brfqs?\b", text) else {
-        "buyer": "buyers", "supplier": "suppliers"}.get(plan.get("role_target"), "suppliers")
+        "buyer": "buyers", "supplier": "suppliers"}.get(str(plan.get("role_target") or ""), "suppliers")
     missing = [name for name in ("category", "destination", "quantity") if not proposed.get(name)]
     try:
         criteria = Criteria.model_validate(proposed)

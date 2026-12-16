@@ -18,6 +18,9 @@ from app.trade_ai.ask.tinyfish_client import TinyFishClient
 router = APIRouter(tags=["health"])
 logger = logging.getLogger("agroverse.health")
 
+# Keep this in sync with the Alembic head. The release check verifies it.
+EXPECTED_SCHEMA_REVISION = "f9a1b2c3d4e5"
+
 
 @router.get("/")
 def api_root() -> dict[str, str]:
@@ -64,6 +67,9 @@ def ready() -> dict[str, str]:
             ).scalar_one()
             if not admin_context:
                 raise RuntimeError("Internal database session did not receive its RLS context")
+            revision: str = admin_db.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+            if revision != EXPECTED_SCHEMA_REVISION:
+                raise RuntimeError("Database migrations are not at the expected revision")
         finally:
             admin_db.close()
         return {

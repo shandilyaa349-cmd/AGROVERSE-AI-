@@ -40,14 +40,8 @@ jobs:
             exit 1
           fi
 
-      - name: Scan repository for high-confidence secret patterns
-        run: |
-          set -euo pipefail
-          if grep -rnE "(\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b|\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b|\bAKIA[0-9A-Z]{16}\b|\bre_[A-Za-z0-9_]{20,}\b|\bAIza[A-Za-z0-9_-]{35}\b|\bgsk_[A-Za-z0-9]{40,}\b|\bxox[baprs]-[A-Za-z0-9-]{16,}\b|\bwhsec_[A-Za-z0-9+/=]{16,}\b|-----BEGIN (RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----)" \
-            --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.venv --exclude-dir=.next --exclude-dir=playwright-report --exclude-dir=craft_anything_evidence --exclude-dir=.local-pgdata --exclude-dir=storage_data --exclude-dir=output --exclude-dir=tmp --exclude-dir=capture --exclude-dir=.ruff_cache .; then
-            echo "Potential hardcoded secret detected!"
-            exit 1
-          fi
+      - name: Scan tracked files for high-confidence secrets
+        run: python scripts/check_secret_hygiene.py
 
   backend-ci:
     name: Backend Lint, Typecheck & Pytest (PostgreSQL 16)
@@ -329,6 +323,10 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
       - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.16"
+      - name: Install Worker build interpreter
+        run: uv python install 3.14.2
       - name: Install build tools
         run: npm install --prefix "$RUNNER_TEMP/agro-wrangler" --no-save wrangler@4.173.1
       - name: Validate staging templates

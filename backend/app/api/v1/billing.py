@@ -425,8 +425,8 @@ def revenue(auth: AuthContext = Depends(require_roles("admin"))):
         subs = db.query(BillingSubscription).filter(BillingSubscription.status == "active").all()
         now = datetime.now(UTC)
         paid = [s for s in subs if s.plan != "free" and s.period_end > now]
-        mrr = {}
-        by_plan = {}
+        mrr: dict[str, float] = {}
+        by_plan: dict[str, int] = {}
         for sub in paid:
             if sub.plan not in PLANS:
                 continue

@@ -66,11 +66,18 @@ from app.models.integrations import (
     IntegrationVersion,
 )
 from app.models.intelligence import OutreachDraft, ResearchJob, TradeObservation
+from app.models.logistics import (
+    Shipment,
+    ShipmentCost,
+    ShipmentEvent,
+    ShipmentIssue,
+    TradeChecklistTemplate,
+    TradeDocument,
+    TradeNotificationPreference,
+)
 from app.models.market_workspace import MarketWorkspaceEntry
 from app.models.marketplace import AnalyticsEvent, Company, Product, SavedLead
 from app.models.operations import OperationalAlert
-from app.models.recommendations import SourcingFeedback, SourcingPreference, SourcingSearch
-from app.models.logistics import Shipment, ShipmentCost, ShipmentEvent, ShipmentIssue, TradeChecklistTemplate, TradeDocument, TradeNotificationPreference
 from app.models.organization import (
     Membership,
     Organization,
@@ -89,6 +96,7 @@ from app.models.outreach import (
     OutreachProspect,
     OutreachReply,
 )
+from app.models.recommendations import SourcingFeedback, SourcingPreference, SourcingSearch
 from app.models.support import (
     SupportArticle,
     SupportArticleRevision,

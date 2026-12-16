@@ -153,6 +153,7 @@ def test_memory_and_conversations_are_private_within_an_organization(knowledge_c
     from app.core.database import AdminSessionLocal, set_rls_context
     from app.core.security import create_access_token
     from app.models.organization import Membership
+    from app.services.billing import lock_subscription
 
     client = knowledge_client
     first, second = _register(client), _register(client)
@@ -160,6 +161,9 @@ def test_memory_and_conversations_are_private_within_an_organization(knowledge_c
     b = decode_jwt_token(second["access_token"], expected_type="access")
     with AdminSessionLocal() as db:
         set_rls_context(db, role="system", bypass=True)
+        subscription = lock_subscription(db, uuid.UUID(a["org_id"]))
+        subscription.overrides = {**subscription.overrides, "seats": 2}
+        db.flush()
         db.add(Membership(user_id=uuid.UUID(b["sub"]), organization_id=uuid.UUID(a["org_id"]),
                           role="buyer", is_primary=False))
         db.commit()

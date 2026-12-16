@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import secrets
 import time
+import uuid
 from datetime import datetime, timezone
 from io import BytesIO
-from uuid import UUID
-import uuid
 from ipaddress import IPv6Address
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
@@ -230,14 +230,14 @@ def test_ask_datasets_monitors_vault_and_browser_ssrf(client: TestClient) -> Non
     # Vault stores secret encrypted and never exposes plaintext
     v = client.post(
         "/api/ask/vault",
-        json={"name": "my_test_key", "domain_scope": "example.com", "secret_value": "sk-super-secret-value-999"},
+        json={"name": "my_test_key", "domain_scope": "example.com", "secret_value": "synthetic-vault-test-value-999"},
         headers=h1,
     )
     assert v.status_code == 201
-    assert "sk-super-secret-value-999" not in v.text
+    assert "synthetic-vault-test-value-999" not in v.text
     v_list = client.get("/api/ask/vault", headers=h1).json()
     assert len(v_list) == 1
-    assert "sk-super-secret-value-999" not in str(v_list)
+    assert "synthetic-vault-test-value-999" not in str(v_list)
     assert client.get("/api/ask/vault", headers=h2).json() == []
 
     # Monitor CRUD & run

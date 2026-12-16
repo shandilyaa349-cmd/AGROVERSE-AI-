@@ -232,7 +232,7 @@ def import_ogd(payload: OgdRequest, request: Request, auth: AuthContext = Depend
         raise HTTPException(422, "Unknown commodity.")
     try:
         PriceInput(commodity_slug=payload.commodity_slug, country="IN", market="validation", observed_on=date.today(),
-            price=1, currency="INR", unit="quintal", source_id="agmarknet", dataset_id="validation",
+            price=Decimal(1), currency="INR", unit="quintal", source_id="agmarknet", dataset_id="validation",
             source_url=payload.source_url, license_terms=payload.license_terms).check_source()
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc

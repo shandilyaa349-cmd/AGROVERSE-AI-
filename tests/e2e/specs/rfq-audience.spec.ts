@@ -8,8 +8,8 @@ async function authenticatedPage(browser: Browser, token: string) {
   return page;
 }
 
-function rfqForm(page: Page) {
-  return page.locator('form').filter({ has: page.getByRole('heading', { name: 'Create Bulk Agricultural RFQ' }) });
+function rfqComposer(page: Page) {
+  return page.getByRole('region', { name: 'RFQ composer' });
 }
 
 test('buyers choose RFQ details and audience before a supplier can see and quote', async ({ browser, request }) => {
@@ -23,113 +23,102 @@ test('buyers choose RFQ details and audience before a supplier can see and quote
   const buyerPage = await authenticatedPage(browser, owner.access_token);
   const supplierPage = await authenticatedPage(browser, supplier.access_token);
   const listUrl = `${API_BASE}/rfqs`;
-  const requests: unknown[] = [];
+  const draftUrl = `${API_BASE}/rfq-drafts`;
+  const drafts: unknown[] = [];
   buyerPage.on('request', req => {
-    if (req.url() === listUrl && req.method() === 'POST') requests.push(req.postDataJSON());
+    if (req.url() === draftUrl && req.method() === 'POST') drafts.push(req.postDataJSON());
   });
 
   const openForm = async () => {
     await buyerPage.getByRole('button', { name: 'New Agricultural RFQ' }).click();
-    const form = rfqForm(buyerPage);
-    await expect(form).toBeVisible();
-    return form;
+    const composer = rfqComposer(buyerPage);
+    await expect(composer).toBeVisible();
+    return composer;
   };
-  const fields = ['Category', 'HS Code (must match category)', 'Quantity', 'Unit',
-    'Preferred Origin', 'Destination Country', 'Incoterm', 'Delivery Timeline (optional)', 'Who can see this request?'];
-  const assertNoDefaults = async (form: ReturnType<typeof rfqForm>) => {
-    for (const label of fields) await expect(form.getByLabel(label, {exact: true})).toHaveValue('');
+  const fill = async (composer: ReturnType<typeof rfqComposer>, title: string) => {
+    await composer.getByLabel('RFQ title', { exact: true }).fill(title);
+    await composer.getByLabel('Commodity category').selectOption('spices');
+    await composer.getByLabel('HS Code', { exact: true }).fill('091030');
+    await composer.getByLabel('Specifications').fill('Synthetic specification: sealed 25 kg bags.');
+    await composer.getByRole('button', { name: 'Continue' }).click();
+    await composer.getByLabel('Quantity', { exact: true }).fill('500');
+    await composer.getByLabel('Unit', { exact: true }).selectOption('kg');
+    await composer.getByLabel('Preferred origin').selectOption('IN');
+    await composer.getByLabel('Destination country').selectOption('GB');
+    await composer.getByLabel('Trade term').selectOption('FCA');
+    await composer.getByLabel('Delivery date').fill('2099-06-15');
+    await composer.getByRole('button', { name: 'Continue' }).click();
   };
-
-  const fill = async (form: ReturnType<typeof rfqForm>, title: string) => {
-    await form.getByLabel('RFQ Title', {exact: true}).fill(title);
-    await form.getByLabel('Category', {exact: true}).selectOption('spices');
-    await form.getByLabel('HS Code (must match category)').fill('091030');
-    await form.getByLabel('Quantity', {exact: true}).fill('500');
-    await form.getByLabel('Unit', {exact: true}).selectOption('kg');
-    await form.getByLabel('Preferred Origin').selectOption('IN');
-    await form.getByLabel('Destination Country').selectOption('GB');
-    await form.getByLabel('Incoterm').selectOption('FCA');
-    await form.getByLabel(/crop year/i).fill('Synthetic specification: sealed 25 kg bags.');
-  };
-
-  const create = async (form: ReturnType<typeof rfqForm>, name: string, shared: boolean) => {
-    const received = buyerPage.waitForResponse(r => r.url() === listUrl && r.request().method() === 'POST');
-    await form.getByRole('button', { name, exact: true }).click();
+  const publish = async (composer: ReturnType<typeof rfqComposer>, shared: boolean) => {
+    await composer.getByLabel('Who can see this request?').selectOption(shared ? 'suppliers' : 'private');
+    await composer.getByLabel('I have reviewed these terms and approve publishing.').check();
+    const received = buyerPage.waitForResponse(r =>
+      r.url().startsWith(draftUrl + '/') && r.url().endsWith('/publish') && r.request().method() === 'POST');
+    await composer.getByRole('button', { name: 'Publish RFQ' }).click();
     const res = await received;
-    expect(res.status(), await res.text()).toBe(201);
-    expect(res.request().postDataJSON()).toMatchObject({
+    expect(res.status(), await res.text()).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({
       category_slug: 'spices', hs_code: '091030', origin_country_preference: 'IN',
-      destination_country: 'GB', quantity: 500, unit: 'kg', incoterm: 'FCA',
-      delivery_timeline: null, is_public_to_suppliers: shared,
+      destination_country: 'GB', unit: 'kg', incoterm: 'FCA', is_public_to_suppliers: shared,
     });
-    return res.json();
+    expect(Number(body.quantity)).toBe(500);
+    expect(drafts.at(-1)).toMatchObject({ is_public_to_suppliers: shared });
+    return body;
   };
 
   await buyerPage.goto(FRONTEND_URL + '/rfqs');
   const privateForm = await openForm();
-  await assertNoDefaults(privateForm);
+  await expect(privateForm.getByLabel('RFQ title', { exact: true })).toHaveValue('');
+  await expect(privateForm.getByLabel('Commodity category')).toHaveValue('');
+  await expect(privateForm.getByRole('button', { name: 'Publish RFQ' })).toHaveCount(0);
   const privateTitle = `Synthetic private turmeric RFQ ${tag}`;
-  await privateForm.getByLabel('RFQ Title', {exact: true}).fill(privateTitle);
-  await privateForm.getByRole('button', { name: 'Save RFQ', exact: true }).click();
-  await expect(privateForm).toBeVisible();
-  expect(await privateForm.evaluate(node => (node as HTMLFormElement).checkValidity())).toBe(false);
   await fill(privateForm, privateTitle);
-
-  // Entering every commercial field still does not share anything without a choice.
-  await privateForm.getByRole('button', { name: 'Save RFQ', exact: true }).click();
-  await expect(privateForm).toBeVisible();
-  expect(await privateForm.evaluate(node => (node as HTMLFormElement).checkValidity())).toBe(false);
-  expect(requests).toHaveLength(0);
-  await privateForm.getByLabel('Who can see this request?').selectOption('private');
-  const privateRow = await create(privateForm, 'Save RFQ', false);
-  expect(privateRow.is_public_to_suppliers).toBe(false);
-  await expect(buyerPage.getByRole('link', {name: privateTitle})).toBeVisible();
+  await expect(privateForm.getByRole('button', { name: 'Publish RFQ' })).toBeDisabled();
+  expect(drafts).toHaveLength(0);
+  const privateRow = await publish(privateForm, false);
+  await expect(buyerPage.getByRole('link', { name: privateTitle })).toBeVisible();
   await buyerPage.reload();
-  const privateCard = buyerPage.locator('article').filter({hasText: privateTitle});
-  await expect(privateCard).toContainText('Private RFQ');
+  const privateCard = buyerPage.locator('article').filter({ hasText: privateTitle });
   await expect(privateCard).toContainText('HS 091030');
-  await expect(privateCard).toContainText('GB');
   await expect(privateCard).toContainText('FCA');
 
-  const { id: privateId } = privateRow;
   for (const account of [supplier, otherBuyer]) {
     const opts = { headers: authHeaders(account.access_token) };
     const list = await request.get(listUrl, opts);
     expect(list.ok()).toBe(true);
-    expect((await list.json()).items.map((item: { id: string }) => item.id)).not.toContain(privateId);
-    const direct = await request.get(`${listUrl}/${privateId}`, opts);
+    expect((await list.json()).items.map((item: { id: string }) => item.id)).not.toContain(privateRow.id);
+    const direct = await request.get(`${listUrl}/${privateRow.id}`, opts);
     expect([403, 404]).toContain(direct.status());
   }
-  expect((await request.get(`${listUrl}/${privateId}`)).status()).toBe(401);
+  expect((await request.get(`${listUrl}/${privateRow.id}`)).status()).toBe(401);
 
   const sharedForm = await openForm();
-  await assertNoDefaults(sharedForm);
   const sharedTitle = `Synthetic shared turmeric RFQ ${tag}`;
   await fill(sharedForm, sharedTitle);
-  await sharedForm.getByLabel('Who can see this request?').selectOption('suppliers');
-  const sharedRow = await create(sharedForm, 'Share RFQ with suppliers', true);
-  expect(sharedRow.is_public_to_suppliers).toBe(true);
+  const sharedRow = await publish(sharedForm, true);
   expect((await request.get(`${listUrl}/${sharedRow.id}`)).status()).toBe(401);
 
   await supplierPage.goto(FRONTEND_URL + '/rfqs');
-  await supplierPage.getByRole('link', {name: sharedTitle}).click();
-  await expect(supplierPage.getByRole('heading', {name: sharedTitle})).toBeVisible();
-  await supplierPage.getByLabel('Unit Price (USD / kg)').fill('1.25');
+  await supplierPage.getByRole('link', { name: sharedTitle }).click();
+  await expect(supplierPage.getByRole('heading', { name: sharedTitle })).toBeVisible();
+  await supplierPage.getByLabel('Unit price / kg').fill('1.25');
   await supplierPage.getByLabel('Quantity Offered (kg)').fill('500');
   await supplierPage.getByLabel('MOQ (kg)').fill('100');
   await supplierPage.getByLabel('Lead Time (days)').fill('10');
   await supplierPage.getByLabel('Incoterm').selectOption('FCA');
+  await supplierPage.getByLabel('Valid until').fill('2099-06-15');
   const quoteNote = 'Synthetic quotation: sealed bags available.';
-  await supplierPage.getByPlaceholder('Origin port, grade, packing, validity...').fill(quoteNote);
+  await supplierPage.getByLabel('Additional quotation notes').fill(quoteNote);
   const quoted = supplierPage.waitForResponse(r => r.url() === `${listUrl}/${sharedRow.id}/quotes` && r.request().method() === 'POST');
-  await supplierPage.getByRole('button', {name: 'Submit Quotation'}).click();
+  await supplierPage.getByRole('button', { name: 'Submit Quotation' }).click();
   const quoteRes = await quoted;
   expect(quoteRes.status(), await quoteRes.text()).toBe(201);
-  await buyerPage.getByRole('link', {name: sharedTitle}).click();
+  await buyerPage.getByRole('link', { name: sharedTitle }).click();
   await expect(buyerPage.getByText(quoteNote)).toBeVisible();
   await buyerPage.reload();
   await expect(buyerPage.getByText(quoteNote)).toBeVisible();
-  expect(requests).toHaveLength(2);
+  expect(drafts).toHaveLength(2);
   await buyerPage.close();
   await supplierPage.close();
 });
