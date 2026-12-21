@@ -182,3 +182,18 @@ Exposes 8 narrow, tenant/token-authorized read/research tools (no raw SQL/admin/
 6. `ask_verify_company(company_name, country_code, registration_id?, registry_type?)`
 7. `ask_get_job(job_id)`
 8. `ask_export_dataset(dataset_id, format)` (respects tenant ownership & CSV sanitization)
+
+### Trade compliance questions
+
+ASK identifies export/import document and policy questions from the existing
+commodity and trade-lane parser. With public web research explicitly enabled,
+it limits compliance searches to APEDA, DGFT and CBIC domains, plus UAE MOCCAE
+and Dubai Customs for UAE destinations. It cites only successfully fetched
+official pages, shows source publication dates when supplied and retrieval
+dates, and flags older or undated statements. The checklist is for manual
+confirmation: an official page excerpt alone does not establish that a rule
+applies to a specific HS line, shipment or entry point. Missing duty rates,
+certificates and destination requirements remain unverified. Free-form AI
+synthesis is disabled for this path so a configured model cannot fill gaps
+with unsupported compliance claims. TinyFish and public search remain subject
+to existing consent, provider settings and budgets.

@@ -6,6 +6,7 @@ import os
 import re
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import date
 from typing import Any
 from urllib.parse import urlparse
 
@@ -392,6 +393,16 @@ class ASKOrchestrator:
             if not plan["origin_country"]:
                 plan["origin_country"] = previous["origin_country"]
 
+        compliance_goal = bool(re.search(
+            r"\b(?:export(?:s|ing)?|import(?:s|ing)?|customs|trade)\b", request.goal, re.I,
+        ) and re.search(
+            r"\b(?:documents?|certificates?|certifications?|permits?|requirements?|duties|tariffs?|restrictions?|compliance)\b",
+            request.goal, re.I,
+        ) and not request.document_context)
+        official_domains = (("apeda.gov.in", "dgft.gov.in", "cbic.gov.in")
+                            if "IN" in (plan["origin_country"], plan["target_country"]) else ()) + (
+            ("moccae.gov.ae", "dubaicustoms.gov.ae") if plan["target_country"] == "AE" else ()
+        )
         selected_mode: ASKMode = plan["selected_mode"]
         # The natural-language target count is an explicit user requirement,
         # not merely planner metadata. Keep the hard product cap at 50.
@@ -629,17 +640,24 @@ class ASKOrchestrator:
                             country_queries = [" ".join(q_parts).strip()]
                         for query_text in country_queries:
                             tracker.check_time()
+                            if compliance_goal:
+                                from app.core.country_reference import COUNTRIES
+                                query_text = " ".join(filter(None, [plan["commodity"],
+                                    COUNTRIES.get(plan["origin_country"] or "", ""),
+                                    COUNTRIES.get(plan["target_country"] or "", ""),
+                                    "export import documents requirements official guidance"]))
                             s_resp = self.search_provider.search(
                                 SearchRequest(
                                     allow_paid_integrations=request.policy_mode != "local_only" and settings.ASK_ALLOW_PAID_PROVIDERS,
                                     supplier_hs=plan["hs_code"] if plan["role_target"] == "supplier" else None,
                                     query=query_text[:400],
-                                    allowed_domains=request.include_sites,
+                                    allowed_domains=(list(official_domains) or ["no-official-source.invalid"])
+                                    if compliance_goal else request.include_sites,
                                     blocked_domains=request.exclude_sites,
                                     country=search_country,
                                     limit=per_country_limit,
                                     include_public_web=bool(
-                                        plan["role_target"] in ("buyer", "supplier")
+                                        (plan["role_target"] in ("buyer", "supplier") or compliance_goal)
                                         and settings.ASK_PUBLIC_WEB_ENABLED
                                         and not settings.STAGING_OFFLINE_PROVIDERS
                                         and not os.getenv("PYTEST_CURRENT_TEST")
@@ -1122,6 +1140,74 @@ class ASKOrchestrator:
                 (resolved_model and request.policy_mode in ("local_only", "auto_local_first"))
                 or (has_cloud and request.policy_mode != "local_only")
             )
+            if compliance_goal:
+                can_synthesize = False
+                official_pages = []
+                for page in fetch_results:
+                    final_url = page.final_url or page.url
+                    parsed = urlparse(final_url)
+                    host = (parsed.hostname or "").lower()
+                    if (not page.ok or not page.content.strip() or page.metadata.get("injection_signals")
+                            or not any(
+                        host == domain or host.endswith("." + domain) for domain in official_domains
+                    )):
+                        continue
+                    official_pages.append(page)
+                answer_lines = [
+                    "I cannot confirm the complete current requirements from this research alone. "
+                    "Review the official statements below for the specific commodity, shipment and entry point.",
+                    "", "### Trade lane and classification",
+                    f"- Origin: {plan['origin_country'] or 'not specified'}; destination: {plan['target_country'] or 'not specified'}.",
+                    f"- Candidate HS classification: {plan['hs_code'] or 'not established'}; confirm the applicable version and tariff line with customs.",
+                    "", "### Official source statements",
+                ]
+                excerpts = []
+                for page in official_pages:
+                    page_title = str(page.metadata.get("title") or "").lower()
+                    commodity_terms = re.findall(r"[a-z0-9]+", (plan["commodity"] or "").lower())
+                    # The planner may identify basmati as a variety. General rice
+                    # guidance can be relevant, but still needs applicability review.
+                    if commodity_terms == ["basmati"]:
+                        commodity_terms = ["rice"]
+                    page_matches = bool(commodity_terms and all(term in page_title for term in commodity_terms))
+                    page_count = 0
+                    for line in page.content.splitlines():
+                        line = line.strip()
+                        if (not 25 <= len(line) <= 600 or not commodity_terms or not (page_matches or all(
+                            re.search(r"\b" + re.escape(term) + r"\b", line, re.I) for term in commodity_terms
+                        )) or not re.search(
+                            r"\b(?:document|certificate|registration|permit|require|customs|export|import|restriction)\w*\b",
+                            line, re.I,
+                        )):
+                            continue
+                        statement = re.sub(r"[\[\]<>`|]", "", line[:300])
+                        published = str(page.metadata.get("published_at") or page.metadata.get("published_date") or "not provided")[:30]
+                        freshness = ""
+                        try:
+                            if (date.today() - date.fromisoformat(published[:10])).days > 365:
+                                freshness = " · Publication over one year old; recheck current policy"
+                        except ValueError:
+                            freshness = " · Publication date unavailable; recheck current policy"
+                        excerpts.append(f"- [ ] Verify applicability of source statement: “{statement}” [Official page]({page.final_url or page.url}) · "
+                                        f"published {published} · checked {page.retrieved_at.date().isoformat()}{freshness}")
+                        page_count += 1
+                        if page_count >= 3 or len(excerpts) >= 12:
+                            break
+                    if len(excerpts) >= 12:
+                        break
+                answer_lines.extend(excerpts or ["- No relevant statement was verified on the retrieved official pages."])
+                if any("prohibit" in line.lower() for line in excerpts) and any(
+                    "permit" in line.lower() for line in excerpts
+                ):
+                    answer_lines.append("- Potentially conflicting policy language found; compare publication dates and scope manually.")
+                answer_lines.extend([
+                    "", "### Checklist for manual confirmation",
+                    "- [ ] Confirm the exact commodity, HS code version and export policy with the origin authority.",
+                    "- [ ] Confirm exporter registration and any commodity-specific authorization with the origin authority.",
+                    "- [ ] Confirm shipment documents and conditional certificates for this consignment with the relevant authorities.",
+                    "- [ ] Confirm importer registration, entry point, food controls, duties and restrictions with the destination authority.",
+                    "- [ ] Recheck official notices immediately before shipment. No duty rate or unconditional document list was verified here.",
+                ])
             if can_run_llm and status == "completed" and can_synthesize:
                 tracker.check_time()
                 try:
