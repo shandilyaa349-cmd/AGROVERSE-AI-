@@ -1227,7 +1227,7 @@ class ASKOrchestrator:
                                 query_commodity or request.goal, role_hint, country_hint, plan["hs_code"] or "",
                             ) if p]
                             country_queries = [" ".join(q_parts).strip()]
-                        for query_text in country_queries:
+                        for query_index, query_text in enumerate(country_queries):
                             tracker.check_time()
                             # Only taxonomy terms and country names may leave the workspace.
                             commodity_text = str(plan["commodity"] or "").lower()
@@ -1291,6 +1291,9 @@ class ASKOrchestrator:
                             allowed_sites = request.include_sites
                             if compliance_goal:
                                 allowed_sites = list(official_domains)
+                            if sub_questions and public_query and not compliance_goal:
+                                focus = ("company sourcing", "official trade statistics", "company registry")[min(query_index, 2)]
+                                public_query = f"{public_query} {focus}"
                             search_key = (public_query or query_text[:400], search_country)
                             if search_key in seen_public_queries:
                                 continue
@@ -1531,7 +1534,7 @@ class ASKOrchestrator:
                     fetch_results = list(request.prior_public_pages)
                     limitations.append("Reused previously retrieved public pages from this conversation. "
                                        "Their original check dates remain unchanged; request a refresh for current information.")
-                elif not settings.ASK_PUBLIC_WEB_ENABLED or settings.STAGING_OFFLINE_PROVIDERS or not web_authorized:
+                elif "web_fetch" not in disabled_tools and (not settings.ASK_PUBLIC_WEB_ENABLED or settings.STAGING_OFFLINE_PROVIDERS or not web_authorized):
                     limitations.append(
                         "Public web retrieval is disabled by configuration."
                         if not settings.ASK_PUBLIC_WEB_ENABLED or settings.STAGING_OFFLINE_PROVIDERS
@@ -2660,7 +2663,7 @@ class ASKOrchestrator:
                         code = str(exc) if isinstance(exc, ProviderError) else type(exc).__name__
                         note = (
                             f"Selected provider {request.selected_provider} failed ({code}). "
-                            f"{provider_recovery_message(code)} No other model was used."
+                            f"{provider_recovery_message(code)} The request used no other model."
                         )
                         limitations.append(note)
                         synthesis_notes.append(note)

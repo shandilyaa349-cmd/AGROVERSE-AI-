@@ -127,7 +127,7 @@ def test_ask_and_trade_research_use_approved_fallback(monkeypatch):
     import app.api.v1.ai_providers as routes
     from app.models import ResearchJob
     from app.services.ask_store import execute_ask_job
-    from app.trade_ai.ask.schemas import SearchResponse, SearchResultItem
+    from app.trade_ai.ask.schemas import FetchResponse, FetchUrlResult, SearchResponse, SearchResultItem
 
     def synthetic_search(self, request):
         return SearchResponse(query=request.query, provider_used="synthetic", results=[
@@ -139,7 +139,14 @@ def test_ask_and_trade_research_use_approved_fallback(monkeypatch):
 
     monkeypatch.setattr(routes, "catalog", lambda *args: [
         {"id": "first", "vision": False}, {"id": "second", "vision": False}])
-    monkeypatch.setattr(get_settings(), "ASK_PUBLIC_WEB_ENABLED", False)
+    def synthetic_fetch(self, request):
+        return FetchResponse(results=[FetchUrlResult(
+            url=url, ok=True, content="Synthetic India–UAE rice trade record: 120 tonnes."
+        ) for url in request.urls])
+
+    monkeypatch.setattr("app.trade_ai.ask.orchestrator.FetchProvider.fetch_batch", synthetic_fetch)
+    monkeypatch.setattr(get_settings(), "ASK_PUBLIC_WEB_ENABLED", True)
+    monkeypatch.setattr(get_settings(), "STAGING_OFFLINE_PROVIDERS", False)
     monkeypatch.delenv("AGROVERSE_DISABLE_OLLAMA", raising=False)
     calls = []
     def generate(provider, model, row, key, prompt, system, tokens, on_delta, images):
@@ -163,7 +170,8 @@ def test_ask_and_trade_research_use_approved_fallback(monkeypatch):
             conv = client.post("/api/ask/conversations", headers=owner, json={"title": "Synthetic"}).json()["id"]
             res = client.post(f"/api/ask/conversations/{conv}/messages", headers=owner, json={
                 "content": "Summarize the India UAE rice trade evidence", "mode": "research",
-                "extra_params": {"routing": {"profile": "auto", "allow_fallback": True}, "market_workspace": market}})
+                "extra_params": {"routing": {"profile": "auto", "allow_fallback": True}, "market_workspace": market,
+                                 "policy_mode": "auto_local_first", "web_consent": True}})
             assert res.status_code == 201, res.text
             job_id = uuid.UUID(res.json()["job"]["id"])
             with db_session_with_rls(user_id=user, org_id=org, role=role) as db:

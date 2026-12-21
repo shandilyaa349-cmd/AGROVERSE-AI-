@@ -151,11 +151,12 @@ def test_orchestrator_deep_research_decomposition_fetch_and_citation_audit(
 
     result = orch.run(
         ASKRunRequest(
-            goal="Research turmeric buyers in UAE",
+            goal="Research turmeric trade in UAE",
             mode=ASKMode.RESEARCH,
             depth=ASKDepth.STANDARD,
             agent_template="deep-research",
             ollama_model="llama3.2:3b",
+            policy_mode="auto_local_first", web_consent=True,
             budget=ASKBudgeConfig(max_fetch_urls=2, max_records=5),
         )
     )
