@@ -2436,7 +2436,7 @@ class ASKOrchestrator:
                     commodity_terms = re.findall(r"[a-z0-9]+", (plan["commodity"] or "").lower())
                     # The planner may identify basmati as a variety. General rice
                     # guidance can be relevant, but still needs applicability review.
-                    if commodity_terms == ["basmati"]:
+                    if commodity_terms in (["basmati"], ["basmati", "rice"]):
                         commodity_terms = ["rice"]
                     page_matches = bool(commodity_terms and all(term in page_title for term in commodity_terms))
                     page_count = 0
