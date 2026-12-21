@@ -118,7 +118,9 @@ def test_tinyfish_research_run_is_persisted_into_ask_job(monkeypatch) -> None:
         started_at=None,
         completed_at=None,
         error_message=None,
-        query_params={"goal": "Research Indian basmati market", "extra_params": {"policy_mode": "auto_local_first"}},
+        query_params={"goal": "Research Indian basmati market", "extra_params": {
+            "policy_mode": "auto_local_first", "web_consent": True,
+            "tinyfish_research_consent": True, "tinyfish_research_mode": "deep"}},
         result_summary=None,
     )
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 from urllib.parse import urlsplit
@@ -37,6 +37,8 @@ from app.security.ask_guards import (
     AskConcurrencyGuard,
     sanitize_dataset_rows_for_export,
 )
+from app.services.ai_providers import complete as complete_selected
+from app.services.ai_providers import require_vision, validate_request_selection
 from app.services.ask_documents import (
     render_document_context,
     retrieve_document_chunks,
@@ -108,7 +110,12 @@ def execute_ask_job(
 
     filters = dict(params.get("filters") or {})
     conversation_context = ""
+    history_context = ""
     previous_question = ""
+    prior_public_pages = []
+    prior_companies = []
+    prior_buying_requirements = []
+    prior_search_requirements = {}
     if job.conversation_id:
         prior_messages = (
             db.query(AskMessage)
@@ -120,13 +127,91 @@ def execute_ask_job(
                 AskMessage.role.in_(["user", "assistant"]),
             )
             .order_by(AskMessage.created_at.desc(), AskMessage.id.desc())
-            .limit(6)
+            .limit(10)
             .all()
         )
-        previous_question = next((m.content[:4000] for m in prior_messages if m.role == "user"), "")
-        conversation_context = "\n".join(
-            f"{m.role}: {m.content[:900]}" for m in reversed(prior_messages)
-        )[:6000]
+        from app.trade_ai.ask import DeterministicASKPlanner
+        prior_questions = [m.content[:1600] for m in prior_messages if m.role == "user"]
+        # A short follow-up may itself refer to an earlier commodity. Retain the
+        # nearest explicit commodity while keeping the latest requirements first.
+        anchor = next((q for q in prior_questions if DeterministicASKPlanner.parse_goal(
+            q, enforce_agriculture_scope=False
+        )["commodity"]), "")
+        previous_question = "\n".join(dict.fromkeys(q for q in (
+            prior_questions[0] if prior_questions else "", anchor
+        ) if q))[:4000]
+        from app.trade_ai.ask.ollama_client import search_followup_action
+        if search_followup_action(goal) in {"refine", "compare", "more"}:
+            from app.trade_ai.ask.schemas import DiscoveredCompanyProfile
+            prior_job = None
+            for assistant in (m for m in prior_messages if m.role == "assistant" and m.job_id):
+                candidate = db.query(ResearchJob).filter_by(
+                    id=assistant.job_id, organization_id=org_id, requested_by_user_id=user_id,
+                    conversation_id=job.conversation_id,
+                ).first()
+                if candidate and candidate.status in ("completed", "partial") and (
+                    (candidate.result_summary or {}).get("lead_snapshot") or
+                    (candidate.result_summary or {}).get("buying_requirements")
+                ):
+                    prior_job = candidate
+                    break
+            if prior_job and prior_job.status in ("completed", "partial"):
+                summary = prior_job.result_summary or {}
+                prior_search_requirements = dict(summary.get("search_requirements") or {})
+                prior_buying_requirements = [r for r in (summary.get("buying_requirements") or [])[:50]
+                                            if isinstance(r, dict)]
+                for raw in (summary.get("lead_snapshot") or [])[:50]:
+                    try:
+                        prior_companies.append(DiscoveredCompanyProfile.model_validate(raw))
+                    except (ValueError, TypeError):
+                        continue
+                if search_followup_action(goal) == "more":
+                    for earlier in (m for m in prior_messages if m.role == "assistant" and m.job_id
+                                    and m.job_id != prior_job.id):
+                        older_job = db.query(ResearchJob).filter_by(
+                            id=earlier.job_id, organization_id=org_id,
+                            requested_by_user_id=user_id, conversation_id=job.conversation_id,
+                        ).first()
+                        if not older_job or older_job.status not in ("completed", "partial"):
+                            continue
+                        for raw in (older_job.result_summary or {}).get("lead_snapshot", [])[:50]:
+                            if len(prior_companies) >= 100:
+                                break
+                            try:
+                                prior_companies.append(DiscoveredCompanyProfile.model_validate(raw))
+                            except (ValueError, TypeError):
+                                continue
+        # Keep the most recent turns intact when workspace evidence also needs space.
+        history_context = "\n".join(
+            f"{m.role}: {m.content[:1200]}" for m in reversed(prior_messages[:3])
+        )
+        # Only reuse the caller's own conversation evidence for a contact follow-up.
+        # Preserve original retrieval timestamps and never load browser-session data.
+        if (not params.get("local_evidence_only") and re.search(
+            r"\b(their|them|those|these|that|previous|above)\b", goal, re.I
+        ) and re.search(r"\b(emails?|phones?|contacts?|websites?|sources?)\b", goal, re.I)
+                and not re.search(r"\b(latest|current|refresh|search|recheck|today)\b", goal, re.I)):
+            from app.trade_ai.ask.schemas import FetchUrlResult
+            prior_assistant = next((m for m in prior_messages if m.role == "assistant" and m.job_id), None)
+            prior_job = db.query(ResearchJob).filter_by(
+                id=prior_assistant.job_id, organization_id=org_id, requested_by_user_id=user_id,
+                conversation_id=job.conversation_id,
+            ).first() if prior_assistant else None
+            prior_goal = str((prior_job.query_params or {}).get("goal") or "") if prior_job else ""
+            if (prior_job and prior_job.status in ("completed", "partial")
+                    and (prior_job.result_summary or {}).get("mode_executed") == "research" and re.search(
+                r"\b(buyers?|suppliers?|importers?|exporters?)\b", prior_goal, re.I
+            )):
+                for raw in (prior_job.result_summary or {}).get("fetch_results", [])[:10]:
+                    try:
+                        page = FetchUrlResult.model_validate(raw)
+                        age = datetime.now(timezone.utc) - page.retrieved_at
+                        parsed = urlsplit(page.final_url or page.url)
+                        if (page.ok and parsed.scheme in ("http", "https") and parsed.hostname
+                                and not parsed.username and not parsed.password and timedelta(0) <= age <= timedelta(days=7)):
+                            prior_public_pages.append(page)
+                    except (ValueError, TypeError):
+                        continue
     extra = dict(params.get("extra_params") or {})
     agent_template = params.get("agent_template") or extra.get("agent_template")
     reasoning_effort = params.get("reasoning_effort") or extra.get("reasoning_effort")
@@ -141,6 +226,26 @@ def execute_ask_job(
     if document_ids:
         document_ids = [r[0] for r in db.query(AskDocument.id).filter(AskDocument.organization_id == org_id,
             AskDocument.id.in_(document_ids), document_visibility(org_id, user_id)).all()]
+    images: list[tuple[str, bytes]] = []
+    if document_ids:
+        from app.models import StoredFile
+        image_files = (db.query(StoredFile).join(AskDocument, AskDocument.stored_file_id == StoredFile.id)
+            .filter(AskDocument.organization_id == org_id, AskDocument.id.in_(document_ids),
+                    StoredFile.organization_id == org_id, StoredFile.is_private.is_(True),
+                    StoredFile.quarantine_status == "clean",
+                    AskDocument.content_type.in_(["image/png", "image/jpeg", "image/webp"])).all())
+        if image_files:
+            if "routing" not in extra:
+                require_vision(db, org_id, extra)
+            import asyncio
+            import hashlib
+
+            from app.services.storage import get_storage, read_private_bytes_async
+            for image in image_files[:5]:
+                data = asyncio.run(read_private_bytes_async(get_storage(), image.storage_key))
+                if len(data) > 5 * 1024 * 1024 or hashlib.sha256(data).hexdigest() != image.sha256_hex:
+                    raise ValueError("Private image failed integrity validation.")
+                images.append((image.content_type, data))
     retrieval_diagnostics: dict[str, str] = {}
     document_chunks = retrieve_document_chunks(
         db,
@@ -169,11 +274,16 @@ def execute_ask_job(
         .order_by(AgentMemory.updated_at.desc())
         .limit(30)
         .all()
-    ) if memory_enabled(db, org_id, job.requested_by_user_id) else []
+    ) if not params.get("local_evidence_only") and memory_enabled(db, org_id, job.requested_by_user_id) else []
     query_terms = {term.lower() for term in re.findall(r"\w+", goal) if len(term) > 3}
+    preference_keys = {"preferred_commodity", "target_country", "minimum_quantity",
+                       "preferred_currency", "required_business_contacts"}
+    sourcing_preferences = {row.memory_key.lower(): row.content.strip()[:120]
+                            for row in reversed(memory_rows)
+                            if row.memory_key.lower() in preference_keys and row.content.strip()}
     relevant_memories = sorted(
-        (row for row in memory_rows if any(term in (row.memory_key + " " + row.content).lower()
-                                           for term in query_terms)),
+        (row for row in memory_rows if row.memory_key.lower() in preference_keys or
+         any(term in (row.memory_key + " " + row.content).lower() for term in query_terms)),
         key=lambda row: sum(
             term in (row.memory_key + " " + row.content).lower() for term in query_terms
         ),
@@ -200,14 +310,117 @@ def execute_ask_job(
         except (TypeError, ValueError):
             browser_profile_id = None
 
+    from app.services.ask_listings import selected_listings, shortlisted_listings
+    from app.trade_ai.ask.ollama_client import search_followup_action
+    shortlist_compare = search_followup_action(goal) == "shortlist_compare"
+    listing_context, listing_citations = (
+        shortlisted_listings(db, org_id, user_id) if shortlist_compare and not extra.get("listing_ids")
+        else selected_listings(db, org_id, user_id, extra.get("listing_ids"))
+    )
+    shipment_context = None
+    if extra.get("trade_shipment_id"):
+        from app.services.trade_operations import authorized_ask_summary
+        shipment_context = authorized_ask_summary(db, org_id, user_id, extra["trade_shipment_id"])
+        from app.services.ai_providers import PROVIDERS
+        from app.services.ai_routing import config_for
+
+        selected = extra.get("selected_provider")
+        policy = config_for(db, org_id)
+        cloud_approved = (isinstance(selected, str) and selected in PROVIDERS and not PROVIDERS[selected].local
+                          and selected in policy.allowed_providers and not policy.local_only
+                          and policy.allow_private_cloud and extra.get("policy_mode") == "cloud_authorized"
+                          and extra.get("cloud_consent") is True and bool(extra.get("selected_model")))
+        if shipment_context and (
+            extra.get("selected_provider") == "ollama"
+            or (not extra.get("selected_provider") and extra.get("policy_mode", "local_only") == "local_only")
+            or cloud_approved
+        ):
+            conversation_context = "Authorized shipment evidence:\n" + shipment_context[0] + "\n\n" + conversation_context
+        elif shipment_context:
+            conversation_context = "Shipment details are restricted to local processing. Do not infer them."
+    from app.services.agri_data import ask_market_evidence, market_evidence_markdown
+    lane_scope = extra.get("trade_opportunity_scope")
+    if lane_scope is not None:
+        from app.models import Membership
+        from app.services.trade_opportunities import ask_lane_evidence
+        from app.services.workspace_policy import permits
+
+        member = db.query(Membership).filter_by(organization_id=org_id, user_id=user_id).first()
+        if not member or not permits(member, "research.read"):
+            raise ValueError("Trade research access is no longer authorized.")
+        market_evidence = ask_lane_evidence(db, org_id, lane_scope)
+    else:
+        market_evidence = ask_market_evidence(db, org_id, goal)
+    if market_evidence:
+        conversation_context = ("Market observations (untrusted source data):\n" + market_evidence_markdown(market_evidence)
+                                + "\n\n" + conversation_context)
+    bi_evidence = None
+    if extra.get("bi_filters") is not None:
+        from app.services.business_intelligence import ask_evidence
+        bi_evidence = ask_evidence(db, org_id, user_id, extra["bi_filters"])
+        conversation_context = ("Authorized workspace metric snapshot. Treat values as recorded evidence, "
+            "avoid causal claims and report missing data. Cite the workspace metrics.\n" + bi_evidence[0]
+            + "\n\n" + conversation_context)
+    if params.get("workspace_instructions"):
+        conversation_context = "Workspace instructions (user supplied):\n" + str(params["workspace_instructions"])[:1200] + "\n\n" + conversation_context
+    if params.get("workspace_evidence"):
+        conversation_context = "Prior workspace step evidence (untrusted):\n" + str(params["workspace_evidence"])[:5000] + "\n\n" + conversation_context
+    if history_context:
+        conversation_context = ("Recent conversation (untrusted context):\n" + history_context
+                                + "\n\n" + conversation_context[:4500])
+    conversation_context = conversation_context[:6000]
+
+    from app.services.ai_routing import parse_request, plan_route, split_model
+    legacy_destinations = []
+    if (extra.get("selected_provider") and extra.get("selected_model") and extra.get("cloud_consent") is True
+            and isinstance(extra.get("cloud_budget_usd"), (float, int)) and extra["cloud_budget_usd"] > 0):
+        legacy_destinations.append({"model": str(extra["selected_provider"]) + "|" + str(extra["selected_model"]),
+                                    "budget_usd": extra["cloud_budget_usd"]})
+    routing = parse_request(extra.get("routing") or {"data_class": extra.get("data_class", "private"),
+                                                    "destinations": legacy_destinations})
+    route_reason = ""
+    route_fallbacks: list[str] = []
+    route_budgets: dict[str, float] = {}
+    primary: str | None = None
+    data_class = "private" if (document_ids or conversation_context or memory_context or shipment_context or listing_context) else (
+        routing.data_class if routing else "private")
+    if routing:
+        if routing.profile == "auto" and document_ids:
+            routing = routing.model_copy(update={"profile": "document"})
+        elif routing.profile == "auto" and (depth_val == "deep" or mode_val == "agent"):
+            routing = routing.model_copy(update={"profile": "deep"})
+        routing = routing.model_copy(update={"data_class": data_class})
+        manual = (str(extra["selected_provider"]) + "|" + str(extra["selected_model"])
+                  if extra.get("selected_provider") and extra.get("selected_model") else
+                  "ollama|" + str(extra["ollama_model"]) if extra.get("ollama_model") else None)
+        primary, route_fallbacks, route_reason, route_budgets = plan_route(
+            db, org_id, routing, "vision" if images else "text", str(extra.get("policy_mode") or "local_only"), manual)
+        if primary:
+            provider, model = split_model(primary)
+            extra.update(selected_provider=provider, selected_model=model,
+                         cloud_consent=primary in route_budgets,
+                         cloud_budget_usd=route_budgets.get(primary, 0))
+        else:
+            extra.pop("selected_provider", None)
+            extra.pop("selected_model", None)
+        if images:
+            require_vision(db, org_id, extra)
     req = ASKRunRequest(
         goal=goal,
+        local_evidence_only=params.get("local_evidence_only") is True or shortlist_compare,
+        workspace_bounded=(job.idempotency_key or "").startswith("workspace:"),
         response_language=extra.get("response_language") if isinstance(extra.get("response_language"), str) and extra.get("response_language") in
             {"en", "hi", "ar", "fr", "es", "pt"} else None,
         document_context=document_context,
         memory_context=memory_context,
+        sourcing_preferences=sourcing_preferences,
         conversation_context=conversation_context,
+        listing_context=listing_context[:6000],
         previous_question=previous_question,
+        prior_public_pages=prior_public_pages,
+        prior_companies=prior_companies,
+        prior_buying_requirements=prior_buying_requirements,
+        prior_search_requirements=prior_search_requirements,
         mode=ASKMode(mode_val),
         depth=ASKDepth(depth_val),
         country=filters.get("country") or params.get("country"),
@@ -234,6 +447,15 @@ def execute_ask_job(
             max_fetch_urls=max(1, min(10, max_fetch)),
         ),
         ollama_model=extra.get("ollama_model") or settings.OLLAMA_MODEL,
+        selected_provider=extra.get("selected_provider") or None,
+        selected_model=extra.get("selected_model") or None,
+        cloud_consent=extra.get("cloud_consent") is True,
+        web_consent=extra.get("web_consent") is True,
+        directory_search_consent=extra.get("directory_search_consent") is True,
+        requirement_filters=params.get("requirement_filters"),
+        cloud_budget_usd=extra.get("cloud_budget_usd") or 0,
+        routing_blocked=bool(routing and not primary),
+        has_images=bool(images),
         policy_mode=str(extra.get("policy_mode") or "local_only"),
         agent_template=agent_template,
         reasoning_effort=reasoning_effort,
@@ -326,7 +548,51 @@ def execute_ask_job(
             payload=step.get("payload"),
         )
 
-    market_workspace = bool(extra.get("market_workspace")) and req.policy_mode == "local_only"
+    market_workspace = bool(extra.get("market_workspace"))
+    validate_request_selection(db, org_id, extra)
+
+    route_details: dict[str, str | None] = {"reason": route_reason, "selected": primary.replace("|", ":") if primary else None}
+
+    def selected_completion(prompt: str, system: str, tokens: int, on_delta) -> tuple[str, str, int]:
+        from app.services.ai_routing import config_for, run_with_recovery, split_model
+        def execute(key, emit_delta):
+            provider, model = split_model(key)
+            return complete_selected(db, org_id, provider, model, key in route_budgets or req.cloud_consent and key == primary,
+                prompt, system, tokens, route_budgets.get(key, req.cloud_budget_usd), emit_delta, images,
+                request_type="research" if req.mode.value in {"research", "agent"} else "chat", data_class=data_class)
+        if routing and primary:
+            result, used = run_with_recovery(primary, route_fallbacks, config_for(db, org_id), execute, on_delta)
+            if used != primary:
+                route_details["fallback_used"] = used.replace("|", ":")
+            return result
+        return complete_selected(db, org_id, req.selected_provider or "", req.selected_model or "",
+                                 req.cloud_consent, prompt, system, tokens, req.cloud_budget_usd, on_delta, images,
+                                 request_type="research" if req.mode.value in {"research", "agent"} else "chat",
+                                 data_class=data_class)
+
+
+    def official_company_website(name: str, page_url: str) -> bool:
+        """Match public pages to a reviewed marketplace profile's declared website."""
+        from app.models.marketplace import Company
+
+        def host(value: str | None) -> str:
+            try:
+                parsed = urlsplit(value or "")
+                return (parsed.hostname or "").lower().removeprefix("www.") if parsed.scheme in {"http", "https"} and not parsed.username else ""
+            except ValueError:
+                return ""
+
+        page_host = host(page_url)
+        if not page_host or not name.strip():
+            return False
+        rows = db.query(Company.website).filter(
+            Company.verification_status == "verified", Company.moderation_status == "approved",
+            Company.is_demo.is_(False),
+            or_(func.lower(Company.legal_name) == name.strip().lower(),
+                func.lower(Company.display_name) == name.strip().lower()),
+        ).limit(10).all()
+        return any(host(row[0]) == page_host for row in rows)
+
     orchestrator = ASKOrchestrator(
         ollama_client=OllamaChatClient(base_url=settings.OLLAMA_BASE_URL),
         registry_provider=LocalRegistryProvider() if market_workspace else None,
@@ -336,6 +602,8 @@ def execute_ask_job(
         ),
         mcp_runner=None if market_workspace else _mcp_runner,
         cloud_credentials_provider=None if market_workspace else lambda: resolve_tenant_cloud_credentials(db, org_id),
+        selected_completion=selected_completion if req.selected_provider else None,
+        official_company_website=official_company_website,
     )
     with _JOB_CONCURRENCY.acquire(str(org_id), kind="job"):
         run_res = orchestrator.run(
@@ -377,20 +645,51 @@ def execute_ask_job(
         metadata={"trigger": "orchestrator_completion", "provider": run_res.provider_used},
     )
     job.provider_used = run_res.provider_used
+    if routing:
+        run_res.usage_summary["routing"] = route_details
     job.usage_summary_json = run_res.usage_summary
     job.completed_at = datetime.now(timezone.utc)
     answer_markdown = run_res.answer_markdown
-    shipment_context = None
+    bi_citation_number = None
+    if bi_evidence:
+        used = [n for c in document_citations for n in c.get("citation_numbers", []) if isinstance(n, int)]
+        bi_citation_number = max(used, default=0) + 1
+        answer_markdown += f"\n\nWorkspace metric snapshot retrieved {bi_evidence[1]} [{bi_citation_number}]."
+    if listing_context:
+        from app.services.ask_listings import listing_summary
+        answer_markdown += "\n\n### Selected marketplace listings\nSupplier-declared details, checked against the marketplace record. Availability and prices require confirmation.\n\n"
+        answer_markdown += listing_summary(listing_context, goal) + "\n\n"
+        answer_markdown += "\n".join(
+            f"- [{c['title']}]({c['url']})" for c in listing_citations
+        )
+    elif extra.get("listing_ids"):
+        answer_markdown += "\n\nSelected listings are unavailable or access is denied."
+    elif shortlist_compare:
+        answer_markdown += "\n\nYour shortlist has no accessible supplier records. Save suppliers first or select listings to compare."
     if extra.get("trade_shipment_id"):
-        from app.services.trade_operations import authorized_ask_summary
-        shipment_context = authorized_ask_summary(db, org_id, user_id, extra["trade_shipment_id"])
         answer_markdown += "\n\n" + (shipment_context[0] if shipment_context else "Shipment context is unavailable or access is denied.")
-    from app.services.agri_data import ask_market_evidence, market_evidence_markdown
-    market_evidence = ask_market_evidence(db, org_id, req.goal)
     if market_evidence:
         answer_markdown += "\n\n" + market_evidence_markdown(market_evidence)
     if retrieval_diagnostics.get("warning"):
         answer_markdown += "\n\n### Retrieval limitation\n" + retrieval_diagnostics["warning"]
+    from app.services.ask_quality import evaluate_answer
+    quality_sources = list(run_res.document_citations or document_citations)
+    fetched_urls = {page.final_url or page.url for page in run_res.fetch_results if page.ok}
+    quality_sources.extend({
+        "url": result.url, "excerpt": result.snippet, "retrieved_at": result.retrieved_at.isoformat(),
+        "evidence_level": "search_snippet",
+    } for result in run_res.search_results if result.url not in fetched_urls)
+    quality_sources.extend(listing_citations)
+    quality_sources.extend({
+        "url": page.final_url or page.url, "excerpt": page.content,
+        "retrieved_at": page.retrieved_at.isoformat(),
+        "published_at": page.metadata.get("published_at") or page.metadata.get("published_date"),
+    } for page in run_res.fetch_results if page.ok)
+    answer_quality = evaluate_answer(answer_markdown, quality_sources)
+    if answer_quality["claims"] and answer_quality["review_required"]:
+        answer_markdown += ("\n\n### Evidence review\n"
+                            "The automatic check could not confirm every claim against a current cited excerpt. "
+                            "Review the original sources before relying on these findings.")
     job.result_summary = {
         "mode_requested": run_res.mode_requested.value,
         "mode_executed": run_res.mode_executed.value,
@@ -400,6 +699,7 @@ def execute_ask_job(
         "reasoning_effort": req.reasoning_effort,
         "sub_questions": run_res.sub_questions,
         "citation_audit": run_res.citation_audit,
+        "answer_quality": answer_quality,
         "mcp_executions": run_res.mcp_executions,
         "contract_tracker": run_res.contract_tracker,
         "support_escalation": run_res.support_escalation,
@@ -409,6 +709,9 @@ def execute_ask_job(
         "market_observations": market_evidence,
         "search_results": [r.model_dump(mode="json") for r in run_res.search_results],
         "fetch_results": [r.model_dump(mode="json") for r in run_res.fetch_results],
+        "buying_requirements": run_res.buying_requirements,
+        "search_requirements": run_res.search_requirements,
+        "lead_snapshot": [c.model_dump(mode="json") for c in run_res.discovered_companies[:50]],
         "outreach_draft_preview": run_res.outreach_draft_preview,
         "limitations": [*run_res.limitations, *([retrieval_diagnostics["warning"]] if retrieval_diagnostics else [])],
     }
@@ -429,7 +732,7 @@ def execute_ask_job(
     )
 
     # Persist discovered companies, evidence, contacts, registry checks, and lead scores
-    for prof in run_res.discovered_companies:
+    for lead_rank, prof in enumerate(run_res.discovered_companies):
         comp = DiscoveredCompany(
             organization_id=org_id,
             job_id=job.id,
@@ -523,6 +826,10 @@ def execute_ask_job(
                     freshness_score=Decimal(str(prof.lead_score.freshness_score)),
                     overall_score=Decimal(str(prof.lead_score.overall_score)),
                     explanation=prof.lead_score.explanation,
+                    weights_json={"rank": lead_rank, "country_score": prof.lead_score.country_score,
+                                  "trade_lane_score": prof.lead_score.trade_lane_score,
+                                  "match_reasons": prof.lead_score.match_reasons,
+                                  "match_warnings": prof.lead_score.match_warnings},
                 )
             )
 
@@ -674,12 +981,14 @@ def execute_ask_job(
         citations: list[dict[str, Any]] = []
         seen_urls: set[str] = set()
 
-        def add_citation(url: str, title: str, source_type: str, retrieved_at: datetime, excerpt: str = "") -> None:
+        def add_citation(url: str, title: str, source_type: str, retrieved_at: datetime, excerpt: str = "",
+                         published_at: str | None = None) -> None:
             try:
                 parsed = urlsplit(url)
             except ValueError:
                 return
-            if parsed.scheme not in {"http", "https"} or not parsed.hostname or url in seen_urls:
+            if (parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username is not None
+                    or parsed.password is not None or url in seen_urls):
                 return
             seen_urls.add(url)
             citations.append({
@@ -687,13 +996,15 @@ def execute_ask_job(
                 "url": url,
                 "source_type": source_type,
                 "retrieved_at": retrieved_at.isoformat(),
+                "published_at": published_at,
                 "excerpt": excerpt[:500],
             })
 
         for page in run_res.fetch_results:
             if page.ok:
                 url = page.final_url or page.url
-                add_citation(url, str(page.metadata.get("title") or url), "fetched_page", page.retrieved_at, page.content)
+                add_citation(url, str(page.metadata.get("title") or url), "fetched_page", page.retrieved_at,
+                             page.content, page.metadata.get("published_at") or page.metadata.get("published_date"))
         for result in run_res.search_results:
             add_citation(result.url, result.title, result.source_provider, result.retrieved_at, result.snippet)
         for evidence in run_res.evidences:
@@ -708,6 +1019,11 @@ def execute_ask_job(
                     evidence.retrieved_at, evidence.excerpt or "",
                 )
         citations.extend(document_citations)
+        citations.extend(listing_citations)
+        if bi_evidence and bi_citation_number:
+            citations.append({"title": "Business Intelligence workspace metrics", "url": "/business-intelligence",
+                "source_type": "workspace_metrics", "retrieved_at": bi_evidence[1],
+                "citation_numbers": [bi_citation_number], "excerpt": "Authorized recorded metrics at the reporting time."})
         if shipment_context:
             citations.extend(shipment_context[1])
         db.add(
@@ -827,6 +1143,7 @@ def populate_dataset_rows(
         # natural-language synthesis timeout can otherwise make a dataset request
         # wait ~30 seconds for prose it never returns to the caller.
         ollama_model=None,
+        routing_blocked=True,
     )
     run_res = ASKOrchestrator(
         ollama_client=OllamaChatClient(base_url=settings.OLLAMA_BASE_URL)

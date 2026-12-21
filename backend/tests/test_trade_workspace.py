@@ -2,9 +2,7 @@
 
 import secrets
 from datetime import date, timedelta
-from types import SimpleNamespace
 
-import httpx
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -42,13 +40,13 @@ def test_trade_workspace_lifecycle(monkeypatch):
         suggestion = call("POST", "/rfq-assistance/description", buyer, {"title": "Milling wheat"})
         assert suggestion["provider"] == "template" and "Milling wheat" in suggestion["description"]
         with monkeypatch.context() as patch:
-            patch.setattr("app.api.v1.rfqs.get_settings", lambda: SimpleNamespace(
-                AI_PROVIDER="ollama", OLLAMA_BASE_URL="http://127.0.0.1:11434", OLLAMA_MODEL="test"))
-            patch.setattr("app.api.v1.rfqs.OllamaAIAdapter.complete", lambda *a, **kw: "Review this wheat request.")
-            assert call("POST", "/rfq-assistance/description", buyer, {"title": "Wheat"})["provider"] == "local_ollama"
+            patch.setattr("app.api.v1.rfqs.ScopedTradeAIManager.generate_safe",
+                          lambda *a, **kw: ("Review this wheat request.", "ollama:test"))
+            assert call("POST", "/rfq-assistance/description", buyer, {"title": "Wheat"})["provider"] == "ollama:test"
             def unavailable(*args, **kwargs):
-                raise httpx.ConnectError("offline")
-            patch.setattr("app.api.v1.rfqs.OllamaAIAdapter.complete", unavailable)
+                from app.trade_ai.ai_adapter import AIProviderUnavailableError
+                raise AIProviderUnavailableError("offline")
+            patch.setattr("app.api.v1.rfqs.ScopedTradeAIManager.generate_safe", unavailable)
             assert call("POST", "/rfq-assistance/description", buyer, {"title": "Wheat"})["provider"] == "template"
 
         draft = call("POST", "/rfq-drafts", buyer, {"title": "Wheat request"}, 201)

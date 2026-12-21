@@ -49,6 +49,97 @@ def _register(client: TestClient, *, org_type: str = "buyer", country: str = "AE
     return resp.json()
 
 
+def test_rename_conversation_is_private_and_validated(client: TestClient) -> None:
+    owner = _register(client)
+    other = _register(client, country="US")
+    owner_headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    other_headers = {"Authorization": f"Bearer {other['access_token']}"}
+    created = client.post("/api/ask/conversations", headers=owner_headers, json={"title": "Rice"})
+    assert created.status_code == 201
+    url = f"/api/ask/conversations/{created.json()['id']}"
+    assert client.patch(url, json={"title": "Changed"}).status_code == 401
+    assert client.patch(url, headers=other_headers, json={"title": "Changed"}).status_code == 404
+    assert client.patch(url, headers=owner_headers, json={"title": "   "}).status_code == 422
+    renamed = client.patch(url, headers=owner_headers, json={"title": "UAE rice research  "})
+    assert renamed.status_code == 200
+    assert renamed.json()["title"] == "UAE rice research"
+
+
+def test_saved_lead_ranking_and_notice_freshness_are_preserved(client: TestClient) -> None:
+    import json
+    from datetime import timedelta
+
+    from app.models.ask import LeadScore
+
+    owner = _register(client)
+    other = _register(client)
+    org_id, user_id = UUID(owner["org"]["id"]), UUID(owner["user"]["id"])
+    now = datetime.now(timezone.utc)
+    with get_admin_session() as db:
+        job = ResearchJob(organization_id=org_id, requested_by_user_id=user_id,
+                          job_type="ask_research", status="completed")
+        db.add(job)
+        db.flush()
+        for rank in (1, 0):
+            company = DiscoveredCompany(organization_id=org_id, job_id=job.id,
+                legal_name=f"Synthetic Buyer {rank}", country_code="AE",
+                buyer_activity_status="active" if rank == 0 else "potential")
+            db.add(company)
+            db.flush()
+            db.add(LeadScore(organization_id=org_id, discovered_company_id=company.id,
+                identity_score=0.5, product_relevance_score=1, contact_availability_score=0,
+                activity_score=1 if rank == 0 else 0.45, freshness_score=0.6,
+                overall_score=0.9 if rank == 0 else 0.7,
+                weights_json={"rank": rank, "country_score": 1, "match_reasons": [
+                    "An open original purchasing notice was checked within 24 hours."
+                ] if rank == 0 else ["Country matches the requested market."], "match_warnings": []}))
+            if rank == 0:
+                notice = {"published_at": (now.date() - timedelta(days=2)).isoformat(),
+                    "closing_date": (now.date() + timedelta(days=3)).isoformat(),
+                    "checked_at": (now - timedelta(days=2)).isoformat(),
+                    "original_page_checked": True, "publication_state": "open"}
+                db.add(EvidenceObservation(organization_id=org_id, job_id=job.id,
+                    discovered_company_id=company.id, field_name="buyer_requirement",
+                    field_value=json.dumps(notice), source_url="https://buyer.example/rfq/1",
+                    source_type="public_web", provider_name="fixture"))
+        db.commit()
+        job_id = job.id
+    url = f"/api/ask/jobs/{job_id}/results"
+    response = client.get(url, headers={"Authorization": f"Bearer {owner['access_token']}"})
+    assert response.status_code == 200
+    companies = response.json()["discovered_companies"]
+    assert [c["legal_name"] for c in companies] == ["Synthetic Buyer 0", "Synthetic Buyer 1"]
+    assert companies[0]["buyer_activity_status"] == "potential"
+    assert "fresh check" in companies[0]["lead_score"]["explanation"]
+    assert client.get(url, headers={"Authorization": f"Bearer {other['access_token']}"}).status_code == 404
+
+
+def test_saved_answer_exposes_only_its_recorded_runtime(client: TestClient) -> None:
+    from app.models.ask import AskMessage
+
+    owner = _register(client)
+    other = _register(client, country="US")
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    created = client.post("/api/ask/conversations", headers=headers, json={"title": "Synthetic runtime"})
+    assert created.status_code == 201
+    conversation_id = UUID(created.json()["id"])
+    with get_admin_session() as db:
+        job = ResearchJob(
+            organization_id=UUID(owner["org"]["id"]), requested_by_user_id=UUID(owner["user"]["id"]),
+            conversation_id=conversation_id, job_type="ask_auto", status="completed", provider_used="ollama:test-model",
+        )
+        db.add(job)
+        db.flush()
+        db.add(AskMessage(organization_id=UUID(owner["org"]["id"]), conversation_id=conversation_id,
+                          role="assistant", content="Synthetic answer", job_id=job.id))
+        db.commit()
+    url = f"/api/ask/conversations/{conversation_id}/messages"
+    response = client.get(url, headers=headers)
+    assert response.status_code == 200
+    assert response.json()[0]["provider_used"] == "ollama:test-model"
+    assert client.get(url, headers={"Authorization": f"Bearer {other['access_token']}"}).status_code == 404
+
+
 def test_ask_conversation_job_sse_and_tenant_isolation(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     u1 = _register(client, org_type="buyer", country="AE")
     u2 = _register(client, org_type="buyer", country="US")

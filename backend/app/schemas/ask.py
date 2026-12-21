@@ -32,6 +32,10 @@ class ConversationOut(BaseModel):
     updated_at: datetime
 
 
+class ConversationRename(BaseModel):
+    title: str = Field(min_length=1, max_length=220, pattern=r"\S")
+
+
 class AskMessageCreate(BaseModel):
     content: str = Field(min_length=1, max_length=4000)
     mode: str = Field(
@@ -61,6 +65,7 @@ class AskMessageOut(BaseModel):
     attachments_json: list[dict[str, Any]] = Field(default_factory=list)
     citations_json: list[dict[str, Any]] = Field(default_factory=list)
     job_id: Optional[uuid.UUID] = None
+    provider_used: Optional[str] = None
     created_at: datetime
 
 

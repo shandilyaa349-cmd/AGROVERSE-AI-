@@ -73,6 +73,7 @@ def test_authority_classification_prioritizes_primary_over_aggregators() -> None
 
 def test_orchestrator_deep_research_decomposition_fetch_and_citation_audit(
     monkeypatch: pytest.MonkeyPatch,
+    mocked_public_web: None,
 ) -> None:
     monkeypatch.delenv("AGROVERSE_DISABLE_OLLAMA", raising=False)
 
@@ -150,11 +151,12 @@ def test_orchestrator_deep_research_decomposition_fetch_and_citation_audit(
 
     result = orch.run(
         ASKRunRequest(
-            goal="Research turmeric buyers in UAE",
+            goal="Research turmeric trade in UAE",
             mode=ASKMode.RESEARCH,
             depth=ASKDepth.STANDARD,
             agent_template="deep-research",
             ollama_model="llama3.2:3b",
+            policy_mode="auto_local_first", web_consent=True,
             budget=ASKBudgeConfig(max_fetch_urls=2, max_records=5),
         )
     )
@@ -182,6 +184,7 @@ def test_orchestrator_deep_research_decomposition_fetch_and_citation_audit(
 
 def test_support_agent_profile_disables_web_tools_and_escalates(
     monkeypatch: pytest.MonkeyPatch,
+    mocked_public_web: None,
 ) -> None:
     monkeypatch.setenv("AGROVERSE_DISABLE_OLLAMA", "1")
     profile = get_agent_profile("support-agent")
@@ -227,6 +230,7 @@ def test_support_agent_profile_disables_web_tools_and_escalates(
 
 def test_contract_tracker_profile_disables_web_tools_and_flags_missing_context(
     monkeypatch: pytest.MonkeyPatch,
+    mocked_public_web: None,
 ) -> None:
     monkeypatch.setenv("AGROVERSE_DISABLE_OLLAMA", "1")
     profile = get_agent_profile("contract-clause-extraction")
@@ -612,5 +616,3 @@ def test_orchestrator_mcp_support_escalation_and_contract_tracker_structured(
     assert support_res.support_escalation["slack_status"] == "pending_confirmation"
     assert any(c["server"] == "notion" for c in mcp_calls)
     assert any(c["server"] == "slack" for c in mcp_calls)
-
-

@@ -70,3 +70,57 @@ The staging configuration still contains placeholder Hyperdrive IDs. Validate ac
 - Backend: `app/core/{config,database}.py`, `app/api/ask.py`, `app/api/v1/{admin,catalog}.py`, `app/models/{ask,marketplace}.py`, `app/security/middleware.py`, `app/services/{ask_dispatch,scheduler_tick,performance_metrics,public_catalog_cache}.py`, `alembic/versions/a7b8c9d0e1f2_ask_message_cursor.py` and `tests/test_performance_optimizations.py`.
 - Frontend: `src/app/{page.tsx,globals.css,ask/page.tsx}`, `src/components/{CommodityImage,WorkspaceSidebar}.tsx`, `src/components/ask/AskSidebar.tsx`, `src/lib/{api,ask-api}.ts`, `public/sw.js` and `public/thumbs/`.
 - Verification: `scripts/{perf_local_database,perf_scheduler_local,run_isolated_qa,run_browser_qa,check_worker_dry_run,optimize_catalog_images}.py`, `tests/e2e/perf-*.cjs`, `docs/PERFORMANCE_REPORT.md` and local `artifacts/performance/` outputs. Paths above are relative to their respective project directories.
+
+## Premium refinement review, 19 December 2026
+
+The homepage comparison used Edge and Playwright with local production build files intercepted in the browser, synthetic empty API responses, and original local images served without Next image optimization. It compares the existing `.next` build with `.next-premium-check`. These single-run snapshot timings are not field Core Web Vitals or a live API benchmark.
+
+| Width | LCP before / after | CLS before / after |
+| --- | --- | --- |
+| 375 | 868 / 1096 ms | 0.001 / 0 |
+| 390 | 344 / 472 ms | 0 / 0 |
+| 430 | 488 / 368 ms | 0 / 0.001 |
+| 768 | 676 / 428 ms | 0 / 0 |
+| 1024 | 612 / 316 ms | 0 / 0 |
+| 1440 | 548 / 524 ms | 0 / 0 |
+
+No horizontal overflow or page exceptions occurred in these snapshots. Uncompressed JavaScript served was 626,284 bytes before and 628,570 bytes after. The increase is 2,286 bytes. Timing variation prevents a general loading-speed claim. The workspace navigation now avoids automatic prefetch and repeated recent-history requests on each route change. Repeat with representative data and network throttling before setting performance targets.
+
+Run `node scripts/measure_premium_snapshots.mjs` with Playwright and Edge installed to repeat the snapshot comparison. Set `PREMIUM_BASELINE_BUILD` and `PREMIUM_CANDIDATE_BUILD` to other local Next build directory names if needed. Screenshots are written to `tmp/premium-qa/`.
+
+### Refinement verification
+
+- Frontend ESLint, TypeScript, authentication tests and the production build passed. The build used a loopback placeholder API URL.
+- The isolated PostgreSQL migration to head passed. The backend pytest run reported 463 passed, 2 skipped and 4 integration tests deselected. External network access was blocked and paid providers were disabled. Ruff passed.
+- `node scripts/check_premium_quality.mjs` passed 36 static-build route and viewport checks at 390, 768 and 1440px using synthetic API responses. Three product-detail checks were skipped because the route had no prerendered HTML. These checks do not establish authenticated live workflow behavior.
+- The local security checks cover synthetic authorization and document visibility. Live providers, physical devices, full assistive-technology testing and production measurements remain unverified.
+
+### Refinement file inventory
+
+Paths below are relative to the repository root. The working tree already contained unrelated changes, including changes in some of these files.
+
+- Navigation and homepage `frontend/src/components/{WorkspaceSidebar,HomePageContent,HomeSourcingSearch,ProductCard,CommodityImage}.tsx`, `frontend/src/components/commodity-image-match{.ts,.test.ts}`, `frontend/src/app/{globals.css,dashboard/page.tsx}`.
+- Marketplace `frontend/src/app/products/{page.tsx,[id]/page.tsx}`.
+- ASK `frontend/src/app/ask/{page.tsx,ask-workspace.module.css}`, `frontend/src/components/ask/{AskComposer.tsx,AskMessageContent.tsx,ask-answer-blocks.ts,ask-answer-blocks.test.mjs}`.
+- Trade `frontend/src/app/{trade-intelligence/page.tsx,rfqs/page.tsx,rfqs/[id]/page.tsx,orders/page.tsx,orders/[id]/page.tsx}`, `frontend/src/components/{TradeIntelTools,OrderWorkflowPanel,TradeOperationsWorkspace}.tsx`, `frontend/src/components/trade/{RfqWizard.tsx,TradeMessageComposer.tsx,useTradeSubmission.ts}`, `frontend/src/lib/{trade-submission,trade-validation,trade-workflow.test}.ts`.
+- Backend `backend/app/{main.py,models/__init__.py,api/ask.py,api/v1/enterprise.py,services/workspace_documents.py}`.
+- Tests `backend/tests/{conftest.py,run_security_coverage.py,test_backend_security_synthetic.py,test_ask_deep_research_profile.py,test_ask_engine.py,test_agent_research_acceptance.py,test_research_reports.py,test_trade_opportunities.py}`.
+- Documentation and browser checks `DESIGN.md`, `docs/PERFORMANCE_REPORT.md`, `scripts/{check_premium_quality,measure_premium_snapshots}.mjs`.
+
+### Local performance pass
+
+The ASK task monitor now uses event activity to trigger status checks, with a 15-second heartbeat and no overlapping polls. Hidden tabs pause polling. Message rendering and closed event panels avoid repeated work. The homepage uses responsive WebP assets. Marketplace count queries no longer carry the result ordering.
+
+Local production-build snapshots used Playwright with Edge, DPR 1, three runs per width, synthetic API responses and no network throttling. Median homepage LCP was 280 → 268 ms at 390px and 380 → 300 ms at 1440px. Image bytes were 339,443 → 132,651 and 529,099 → 229,057 respectively. The snapshot harness serves original images for the baseline Next image endpoint, so these byte savings can overstate savings with the deployed image optimizer. Uncompressed JavaScript was 640,131 → 640,348 bytes. These are local measurements with timing variability and do not establish field Core Web Vitals.
+
+A 12-second synthetic ASK job produced 8 → 4 polling requests. Longer jobs still use the heartbeat. A local PostgreSQL synthetic 60,000-row count benchmark measured median 11.494 → 8.813 ms across five runs. Actual marketplace query plans depend on data and indexes.
+
+Frontend lint, TypeScript, auth tests and production build passed. The isolated marketplace backend tests passed (16), and catalog Ruff passed. Browser checks passed for home, products and ASK at 390, 768 and 1440px with synthetic responses. Physical devices, real provider latency, slow-network behavior and field metrics remain unverified.
+
+### Follow-up performance pass
+
+Anonymous marketplace reads use a bounded, 15-second browser-memory cache for explicitly allowed public endpoints. Requests omit credentials, cache entries are separated by locale, and successful mutations invalidate the cache. Private session reads never use it. ASK and Trade Intelligence batch event state updates per decoded burst. Native ASK virtualizes messages and pauses job polling in the background, with bounded retry delays.
+
+In a synthetic 1,000-event benchmark with 40 bursts, state updates fell from 1,000 to 40 and median merge time from 6.16 to 1.38 ms across seven runs. A local Playwright test with mocked API responses confirmed one matching product request across two visits. Three-run local homepage LCP medians were 248 → 248 ms at 390px and 308 → 300 ms at 1440px. Uncompressed JavaScript increased from 640,348 to 641,270 bytes. The snapshot test used local builds, unthrottled networking and synthetic APIs. These timings do not establish field performance.
+
+Frontend production build, type checking, auth tests and browser checks for ASK and products passed. Native type checking and 16 tests passed. Native device performance, slow networks, real provider streaming and field metrics remain unverified. Reproduce with `node --experimental-strip-types scripts/measure_ask_event_batch.mjs` and `node scripts/check_public_cache.mjs` after building `.next-perf-round2`.

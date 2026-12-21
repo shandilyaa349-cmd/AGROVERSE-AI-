@@ -4,11 +4,22 @@ param(
     [int]$PgPort = 5439,
     [string]$BackendHost = "127.0.0.1",
     [int]$BackendPort = 8001,
+    [int]$FrontendPort = 3001,
     [switch]$PrepareOnly,
+    [switch]$ApiOnly,
     [switch]$SkipWorker
 )
 
 $ErrorActionPreference = "Stop"
+if ($SkipWorker -or $BackendHost -ne '127.0.0.1') { $ApiOnly = $true }
+
+# The normal entry point starts the complete local workspace. Preparation and
+# API-only modes remain available to existing scripts.
+if (-not $PrepareOnly -and -not $ApiOnly) {
+    & (Join-Path $PSScriptRoot 'start_preview.ps1') -BackendPort $BackendPort -FrontendPort $FrontendPort `
+        -PgBin $PgBin -PgData $PgData -PgPort $PgPort
+    return
+}
 
 $pgCtl = Join-Path $PgBin "pg_ctl.exe"
 $pgIsReady = Join-Path $PgBin "pg_isready.exe"
@@ -47,6 +58,8 @@ try {
     # Use the development defaults when .env is absent. Never migrate a remote DB here.
     & ".\.venv\Scripts\python.exe" -c "from app.core.config import get_settings; from sqlalchemy.engine import make_url; s=get_settings(); urls=[make_url(x) for x in (s.DATABASE_URL,s.DATABASE_ADMIN_URL) if x]; raise SystemExit(0 if urls and all(u.host in ('127.0.0.1','localhost') and u.port == $PgPort for u in urls) else 1)"
     if ($LASTEXITCODE -ne 0) { throw "Check the local database configuration for port $PgPort." }
+    & ".\.venv\Scripts\python.exe" ..\scripts\setup_local_vault.py $PgPort
+    if ($LASTEXITCODE -ne 0) { throw 'Local vault setup failed. Check backend/.env permissions.' }
     & ".\.venv\Scripts\alembic.exe" upgrade head
     if ($LASTEXITCODE -ne 0) { throw "Alembic migrations failed." }
     if ($PrepareOnly) { return }

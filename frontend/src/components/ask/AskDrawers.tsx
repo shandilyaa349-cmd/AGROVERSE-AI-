@@ -13,8 +13,9 @@ import {
   AlertCircle,
   X,
 } from "lucide-react";
-import { askApi } from "@/lib/ask-api";
+import { ASK_API_BASE, askApi } from "@/lib/ask-api";
 import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { AskDocumentLibrary, AskMemoryPreference } from "@/components/ask/AskKnowledgeControls";
 import type {
   AgentMemoryItem,
@@ -53,6 +54,10 @@ export function AskDrawers({
   instances,
   policyMode,
   setPolicyMode,
+  webConsent,
+  setWebConsent,
+  directoryConsent,
+  setDirectoryConsent,
   onOpenGmailConnect,
   onRefreshAll,
   onNotice,
@@ -76,12 +81,19 @@ export function AskDrawers({
   instances: IntegrationInstance[];
   policyMode: string;
   setPolicyMode: (v: string) => void;
+  webConsent: boolean;
+  setWebConsent: (v: boolean) => void;
+  directoryConsent: boolean;
+  setDirectoryConsent: (v: boolean) => void;
   onOpenGmailConnect?: () => void;
   onRefreshAll: () => void;
   onNotice: (msg: string) => void;
   onError: (err: unknown) => void;
 }) {
+  const { role } = useAuth();
   const [vaultName, setVaultName] = useState("");
+  const [testingTinyFish, setTestingTinyFish] = useState(false);
+  const [tinyFishTest, setTinyFishTest] = useState<{ status: string; checked: string } | null>(null);
   const [vaultScope, setVaultScope] = useState("");
   const [vaultSecret, setVaultSecret] = useState("");
 
@@ -394,6 +406,9 @@ export function AskDrawers({
           <p className="text-muted">
             Save durable sourcing preferences, HS code focuses, and target markets scoped strictly to your account &amp; organization.
           </p>
+          <p className="text-muted">
+            Search preferences use these keys: <code>preferred_commodity</code>, <code>target_country</code>, <code>minimum_quantity</code>, <code>preferred_currency</code>, and <code>required_business_contacts</code>. For example, set <code>minimum_quantity</code> to <code>10 metric tonnes</code> or <code>required_business_contacts</code> to <code>email and phone</code>.
+          </p>
           <AskMemoryPreference onChange={setMemoryEnabled} onError={onError} />
           <form onSubmit={handleSaveMemory} className="grid gap-2.5 rounded-lg border border-line bg-canvas p-3 md:grid-cols-[1fr_2fr_auto]">
             <input
@@ -401,7 +416,7 @@ export function AskDrawers({
               required
               disabled={editingMemory}
               aria-label="Memory key"
-              placeholder="Key (e.g. target_corridor)"
+              placeholder="Key (e.g. target_country)"
               value={memKey}
               onChange={(e) => setMemKey(e.target.value)}
               className="input-dark text-xs"
@@ -519,8 +534,11 @@ export function AskDrawers({
               <p className="mt-0.5 text-[11px] text-muted">
                 TinyFish:{" "}
                 <strong>
-                  {providerStatus?.local_runtime?.tinyfish?.status === "connected"
+                  {tinyFishTest ? (tinyFishTest.status === "connected" ? "Search test passed" : "Search test failed")
+                    : providerStatus?.local_runtime?.tinyfish?.status === "connected"
                     ? "Connected"
+                    : providerStatus?.local_runtime?.tinyfish?.status === "configured_unverified"
+                      ? "Configured · unverified"
                     : providerStatus?.local_runtime?.tinyfish?.status === "not_configured"
                       ? "Not Configured"
                       : "Disabled"}
@@ -532,6 +550,24 @@ export function AskDrawers({
                   {providerStatus.local_runtime.tinyfish.message}
                 </p>
               )}
+              {role === "admin" && providerStatus?.local_runtime?.tinyfish?.configured && (
+                <button type="button" className="btn-secondary mt-2 px-2.5 py-1 text-[11px]"
+                  disabled={testingTinyFish} onClick={() => {
+                    if (!window.confirm("Run one public TinyFish search? This sends a request to TinyFish and may incur usage charges.")) return;
+                    setTestingTinyFish(true);
+                    void apiFetch<{ status: string; error_category?: string }>(`${ASK_API_BASE}/providers/tinyfish/test-connection`, {
+                      method: "POST", body: JSON.stringify({ confirm_external_request: true }),
+                    }).then(result => {
+                      setTinyFishTest({ status: result.status, checked: new Date().toLocaleString() });
+                      onNotice(result.status === "connected" ? "TinyFish public search succeeded." :
+                        `TinyFish test failed: ${result.error_category || "provider error"}.`);
+                    }).catch(err => {
+                      setTinyFishTest({ status: "failed", checked: new Date().toLocaleString() });
+                      onError(err);
+                    }).finally(() => setTestingTinyFish(false));
+                  }}>{testingTinyFish ? "Testing…" : "Test TinyFish connection"}</button>
+              )}
+              {tinyFishTest && <p role="status" className="mt-1 text-[10px] text-muted">Last test in this session · {tinyFishTest.checked}</p>}
             </div>
             <div className="rounded-lg border border-line bg-canvas p-3">
               <p className="font-semibold text-ink">Extension Feature Flags</p>
@@ -587,6 +623,14 @@ export function AskDrawers({
               <option value="plugin_mcp">Plugin / MCP Enabled Tools</option>
               <option value="cloud_authorized">Cloud Authorized (Anthropic / NVIDIA NIM)</option>
             </select>
+            <label className="mt-3 flex items-start gap-2 text-[11px] text-muted">
+              <input type="checkbox" checked={webConsent} onChange={e => setWebConsent(e.target.checked)} />
+              Allow public web search and page retrieval through configured external providers for this session. Usage may incur charges. Local Only keeps external providers disabled.
+            </label>
+            {webConsent && <label className="mt-3 flex items-start gap-2 text-[11px] text-muted">
+              <input type="checkbox" checked={directoryConsent} onChange={e => setDirectoryConsent(e.target.checked)} />
+              Allow additional TinyFish searches of operator-approved directories for this session. These searches may incur charges.
+            </label>}
             {onOpenGmailConnect && (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5">
                 <span className="text-[11px] text-muted">

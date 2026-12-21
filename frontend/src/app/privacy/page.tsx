@@ -151,7 +151,7 @@ export default function PrivacyPage() {
           Lawful Retention & Deletion Scope
         </h2>
         <p className="mt-1 text-xs leading-relaxed text-muted">
-          Deletion deactivates the account and removes its active profile identifiers. Trade records and audit logs may be retained for legal obligations. Other stored records and backups follow their applicable retention processes.
+          Deletion deactivates the account, removes active profile identifiers and deletes personal ASK conversations and saved agent memories. Trade records and audit logs may be retained for legal obligations. Other stored records and backups follow their applicable retention processes.
         </p>
       </section>
 

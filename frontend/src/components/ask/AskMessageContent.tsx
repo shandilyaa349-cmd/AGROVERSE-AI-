@@ -1,28 +1,45 @@
 "use client";
 
-import React from "react";
-import { Download, FileText, Link2 } from "lucide-react";
+import React, { memo, useState } from "react";
+import Link from "next/link";
+import { Copy, Download, FileText, Link2 } from "lucide-react";
 import type { AskCitation, AskMessage } from "@/lib/ask-types";
+import { AskAnswerFeedback } from "./AskAnswerFeedback";
+import { parseAskAnswer } from "./ask-answer-blocks";
 
 function safeUrl(value?: string): string | null {
   if (!value) return null;
+  if (value === "/business-intelligence") return value;
+  if (/^\/products\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) return value;
   if (/^\/trade-operations\?shipment=[0-9a-f-]{36}#timeline$/i.test(value)) return value;
-  try { const url = new URL(value); return ["https:", "http:"].includes(url.protocol) ? url.href : null; }
+  try { const url = new URL(value); return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password ? url.href : null; }
   catch { return null; }
 }
 
 function inline(text: string, citations: AskCitation[], onInspect: (citation: AskCitation) => void): React.ReactNode[] {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\[\d+\]|https?:\/\/[^\s<>]+)/g);
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\((?:https?:\/\/[^\s)]+|(?:mailto|tel):[^\s)]+|\/products\/[0-9a-f-]+)\)|\[\d+\]|https?:\/\/[^\s<>]+)/g);
   return parts.map((part, index) => {
     if (part.startsWith("**") && part.endsWith("**")) return <strong key={index}>{part.slice(2, -2)}</strong>;
     if (part.startsWith("`") && part.endsWith("`")) return <code key={index}>{part.slice(1, -1)}</code>;
     const number = part.match(/^\[(\d+)\]$/);
     if (number) {
-      const citation = citations.find((item) => item.source_type === "uploaded_document" && item.citation_numbers?.includes(Number(number[1])));
-      if (citation) return <button key={index} type="button" className="ask-inline-citation" onClick={() => onInspect(citation)}
+      const citation = citations.find((item) => item.citation_numbers?.includes(Number(number[1])));
+      if (citation?.source_type === "uploaded_document") return <button key={index} type="button" className="ask-inline-citation" onClick={() => onInspect(citation)}
         aria-label={`Inspect ${citation.title || "document"} citation ${number[1]}`}>{part}</button>;
+      const url = safeUrl(citation?.url);
+      if (url) return <a key={index} className="ask-inline-citation" href={url} target="_blank" rel="noopener noreferrer"
+        aria-label={`Open ${citation?.title || "source"} citation ${number[1]}`}>{part}</a>;
     }
-    const link = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
+    const contactLink = part.match(/^\[([^\]]+)\]\((mailto:|tel:)([^\s)]+)\)$/i);
+    if (contactLink) {
+      const [, label, scheme, value] = contactLink;
+      const valid = scheme.toLowerCase() === "mailto:"
+        ? /^(?:info|sales|exports?|imports?|buying|procurement|purchasing|purchase|trade|contact|enquiries|inquiries|office)(?:[._-](?:sales|exports?|imports?|trade|office|department|dept))?@[a-z0-9.-]+\.[a-z]{2,}$/i.test(value)
+        : /^\+?\d{8,15}$/.test(value);
+      return valid && label.toLowerCase() === value.toLowerCase()
+        ? <a key={index} href={scheme.toLowerCase() + value}>{label}</a> : <span key={index}>{label}</span>;
+    }
+    const link = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/products\/[0-9a-f-]+)\)$/);
     if (link) {
       const url = safeUrl(link[2]);
       if (url && citations.some((citation) => safeUrl(citation.url) === url)) {
@@ -38,52 +55,42 @@ function inline(text: string, citations: AskCitation[], onInspect: (citation: As
   });
 }
 
-function richBlocks(lines: string[], citations: AskCitation[], onInspect: (citation: AskCitation) => void): React.ReactNode[] {
-  const blocks: React.ReactNode[] = [];
-  const cells = (line: string) => line.trim().replace(/^\||\|$/g, "").split("|").map((cell) => cell.trim());
-  const separator = (line: string) => cells(line).every((cell) => /^:?-{3,}:?$/.test(cell));
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index];
-    if (!line.trim()) continue;
-    if (line.includes("|") && index + 1 < lines.length && separator(lines[index + 1])) {
-      const start = index;
-      const headers = cells(line);
-      const rows: string[][] = [];
-      index += 2;
-      while (index < lines.length && lines[index].includes("|") && lines[index].trim()) {
-        rows.push(cells(lines[index])); index++;
+function richBlocks(content: string, citations: AskCitation[], onInspect: (citation: AskCitation) => void): React.ReactNode[] {
+  const render = (text: string) => inline(text, citations, onInspect);
+  return parseAskAnswer(content).map((block, index) => {
+    switch (block.kind) {
+      case "heading": return <h3 key={index}>{render(block.text)}</h3>;
+      case "paragraph": return <p key={index}>{render(block.text)}</p>;
+      case "code": return <pre key={index}><code>{block.text}</code></pre>;
+      case "rule": return <hr key={index} />;
+      case "list": {
+        const items = block.items.map((item, i) => <li key={i}>{render(item)}</li>);
+        return block.ordered ? <ol key={index} start={block.start}>{items}</ol> : <ul key={index}>{items}</ul>;
       }
-      index--;
-      blocks.push(<div key={start} className="ask-table-scroll" tabIndex={0} aria-label="Research findings table">
-        <table><thead><tr>{headers.map((header, i) => <th key={i} scope="col">{inline(header, citations, onInspect)}</th>)}</tr></thead>
-          <tbody>{rows.map((row, r) => <tr key={r}>{headers.map((_, c) => <td key={c}>{inline(row[c] || "", citations, onInspect)}</td>)}</tr>)}</tbody>
+      case "table": return <div key={index} className="ask-table-scroll" tabIndex={0} role="region" aria-label="Research findings table">
+        <table><thead><tr>{block.headers.map((header, i) => <th key={i} scope="col">{render(header)}</th>)}</tr></thead>
+          <tbody>{block.rows.map((row, r) => <tr key={r}>{block.headers.map((_, c) => <td key={c}>{render(row[c] || "")}</td>)}</tr>)}</tbody>
         </table>
-      </div>);
-      continue;
+      </div>;
     }
-    const heading = line.match(/^#{1,6}\s+(.+)$/);
-    if (heading) { blocks.push(<h3 key={index}>{inline(heading[1], citations, onInspect)}</h3>); continue; }
-    const bullet = line.match(/^\s*(?:[-*]|\d+\.)\s+(.+)$/);
-    if (bullet) { blocks.push(<p key={index} className="ask-rich-bullet"><span aria-hidden="true">•</span><span>{inline(bullet[1], citations, onInspect)}</span></p>); continue; }
-    if (/^\s*---+\s*$/.test(line)) { blocks.push(<hr key={index} />); continue; }
-    blocks.push(<p key={index}>{inline(line, citations, onInspect)}</p>);
-  }
-  return blocks;
+  });
 }
 
-export function AskMessageContent({ message, onInspect, onDownload }: {
+export const AskMessageContent = memo(function AskMessageContent({ message, onInspect, onDownload }: {
   message: AskMessage;
   onInspect: (citation: AskCitation) => void;
   onDownload: (id: string) => void;
 }) {
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const citations = message.citations_json ?? [];
-  const lines = message.content.split(/\r?\n/);
   return (
     <article className={`ask-message ${message.role === "user" ? "is-user" : "is-assistant"}`}>
-      <div className="ask-message-label">{message.role === "user" ? "You" : message.role === "assistant" ? "ASK AI" : message.role}</div>
+      <div className="ask-message-label">{message.role === "user" ? "You" : message.role === "assistant" ? "ASK AI" : message.role}
+        {message.role === "assistant" && message.provider_used && <span> · {message.provider_used}</span>}
+      </div>
       {message.role === "user" ? <p className="whitespace-pre-wrap">{message.content}</p> : (
         <div className="ask-rich-text">
-          {richBlocks(lines, citations, onInspect)}
+          {richBlocks(message.content, citations, onInspect)}
         </div>
       )}
       {message.attachments_json?.length ? <p className="ask-message-attachments">Attached {message.attachments_json.map((a) => a.name || "document").join(", ")}</p> : null}
@@ -94,18 +101,40 @@ export function AskMessageContent({ message, onInspect, onDownload }: {
           const url = safeUrl(citation.url);
           const date = citation.retrieved_at && !Number.isNaN(Date.parse(citation.retrieved_at))
             ? new Date(citation.retrieved_at).toLocaleDateString() : null;
+          const published = citation.published_at && !Number.isNaN(Date.parse(citation.published_at))
+            ? new Date(citation.published_at) : null;
+          const sourceKind = citation.source_type === "uploaded_document" ? "Private document"
+            : citation.source_type === "fetched_page" || citation.source_type === "public_web" ? "Retrieved page"
+            : "Search or reference · unverified";
           return <div key={index} className="ask-source-item">
             {citation.source_type === "uploaded_document" ? (
               <button type="button" onClick={() => onInspect(citation)}><FileText size={15} aria-hidden="true" /> {title}</button>
             ) : url ? <a href={url} target="_blank" rel="noopener noreferrer"><Link2 size={15} aria-hidden="true" /> {title}</a> : <span>{title}</span>}
             {url && citation.source_type !== "uploaded_document" && <small>{url}</small>}
+            <small>{sourceKind}</small>
             {date && <small>Retrieved {date}</small>}
+            {published ? <small>Published {published.toLocaleDateString()}
+              {Date.now() - published.getTime() > 365 * 86400000 ? " · Older evidence" : ""}</small>
+              : <small>Publication date unavailable</small>}
           </div>;
         })}
       </details>}
-      {message.role === "assistant" && message.job_id && <button type="button" className="ask-report-button" onClick={() => onDownload(message.job_id!)}>
-        <Download size={16} aria-hidden="true" /> Download report PDF
-      </button>}
+      {message.role === "assistant" && message.job_id && <>
+        <button type="button" className="ask-report-button" onClick={() => onDownload(message.job_id!)}>
+          <Download size={16} aria-hidden="true" /> Download report PDF
+        </button>
+        <Link className="ask-report-button" href={`/research-reports?job=${encodeURIComponent(message.job_id)}`}>
+          <FileText size={16} aria-hidden="true" /> Build editable report
+        </Link>
+      </>}
+      {message.role === "assistant" && <div className="ask-answer-actions">
+        <button type="button" onClick={async () => {
+          try { await navigator.clipboard.writeText(message.content); setCopyState("copied"); }
+          catch { setCopyState("failed"); }
+        }}><Copy size={15} aria-hidden="true" /> {copyState === "copied" ? "Copied" : "Copy answer"}</button>
+        {copyState === "failed" && <span role="status">Copy unavailable. Select the answer text to copy it.</span>}
+      </div>}
+      {message.role === "assistant" && <AskAnswerFeedback messageId={message.id} />}
     </article>
   );
-}
+});

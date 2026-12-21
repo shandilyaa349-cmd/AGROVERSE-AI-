@@ -3,7 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { CommodityImage } from "./CommodityImage";
-import { MapPin, Package, Bookmark } from "lucide-react";
+import { MapPin, Package, Bookmark, ArrowRight } from "lucide-react";
 import type { ProductOut } from "@/lib/types";
 import { getCountryName } from "@/lib/constants";
 import { DemoBadge, StatusPill, VerificationBadge } from "./StatusBadges";
@@ -32,7 +32,7 @@ export function ProductCard({
       </Link>
       <div className="product-card-content flex flex-1 flex-col">
       <div className="flex-1">
-        <h3 className="product-card-title">
+        <h3 className="product-card-title break-words">
           <Link prefetch={false} href={`/products/${product.id}`} className="hover:underline">
             {product.title}
           </Link>
@@ -40,7 +40,7 @@ export function ProductCard({
         <div className="mt-2 flex flex-wrap items-start justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <StatusPill label={categoryName(product.category_slug, locale)} tone="emerald" />
-            <span dir="ltr" className="border-l border-[#f59e0b]/60 pl-2 font-mono text-xs text-ink">
+            <span dir="ltr" className="font-mono text-xs text-muted">
               HS {product.hs_code}
             </span>
             <DemoBadge isDemo={product.is_demo} />
@@ -70,13 +70,13 @@ export function ProductCard({
                 : t("Quote on RFQ")}
             </dd>
           </div>
-          <div className="flex items-center gap-1 text-muted">
-            <MapPin className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
-            <span>{t("Origin")}: {getCountryName(product.origin_country)}</span>
+          <div>
+            <dt className="flex items-center gap-1 text-muted"><MapPin className="h-3.5 w-3.5" aria-hidden="true" />{t("Origin")}</dt>
+            <dd className="font-semibold text-ink">{getCountryName(product.origin_country)}</dd>
           </div>
-          <div className="flex items-center gap-1 text-muted">
-            <Package className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-            <span className="capitalize">{product.availability_status.replaceAll("_", " ")}</span>
+          <div>
+            <dt className="flex items-center gap-1 text-muted"><Package className="h-3.5 w-3.5" aria-hidden="true" />Availability</dt>
+            <dd className="font-semibold capitalize text-ink">{product.availability_status.replaceAll("_", " ")}</dd>
           </div>
         </dl>
       </div>
@@ -89,7 +89,7 @@ export function ProductCard({
           {companyName ? (
             <Link
               href={`/companies/${product.company_id}`}
-              className="max-w-[140px] truncate text-xs text-muted hover:text-brand hover:underline"
+              className="break-words text-xs text-muted hover:text-brand hover:underline"
             >
               {companyName}
             </Link>
@@ -100,6 +100,8 @@ export function ProductCard({
             <button
               type="button"
               onClick={() => onSaveLead(product)}
+              aria-pressed={saved}
+              aria-label={saved ? `Remove ${product.title} from shortlist` : `Save ${product.title} to shortlist`}
               title={saved ? "Remove from shortlist" : "Save product to shortlist"}
               className={`inline-flex min-h-[44px] sm:min-h-[34px] items-center gap-1 rounded-lg border px-3 py-1 text-xs font-medium transition-colors ${
                 saved
@@ -113,9 +115,9 @@ export function ProductCard({
           )}
           <Link
             href={`/products/${product.id}`}
-            className="btn-primary min-h-[44px] sm:min-h-[34px] px-3 py-1 text-xs"
+            className="btn-primary inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 px-3 py-1 text-xs"
           >
-            {t("View Product")}
+            {t("View Product")} <ArrowRight size={14} aria-hidden="true" />
           </Link>
         </div>
       </div>

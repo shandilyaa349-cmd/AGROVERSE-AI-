@@ -22,17 +22,18 @@ from fastapi import (
     status,
 )
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
-from sqlalchemy import asc, desc, or_, select, text, tuple_
+from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy import Integer, asc, cast, desc, func, or_, select, text, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import set_rls_context
-from app.core.security import AuthContext, get_current_auth, get_rls_db
+from app.core.security import AuthContext, get_current_auth, get_rls_db, require_roles
 from app.core.state_machine import TransitionViolation, apply_state_transition
 from app.models import (
     AgentEvent,
     ApprovalEvent,
+    AskAnswerFeedback,
     AskConversation,
     AskDocument,
     AskDocumentChunk,
@@ -53,6 +54,7 @@ from app.models import (
     ResearchJob,
     ResearchTask,
     StoredFile,
+    UsageRecord,
 )
 from app.schemas.ask import (
     AskDocumentOut,
@@ -66,6 +68,7 @@ from app.schemas.ask import (
     BrowserSessionCreate,
     ConversationCreate,
     ConversationOut,
+    ConversationRename,
     DatasetCreate,
     DatasetOut,
     DatasetRowOut,
@@ -77,6 +80,7 @@ from app.schemas.ask import (
     VaultSecretCreate,
 )
 from app.security.sanitization import AllowedUploadPolicy, UploadValidationError, validate_upload
+from app.services.ai_providers import ProviderError, require_vision, validate_request_selection
 from app.services.ask_documents import DocumentExtractionError, chunk_extracted_pages, extract_document
 from app.services.ask_embeddings import EmbeddingProviderError, embed_texts, embedding_fingerprint
 from app.services.ask_mcp_bridge import execute_tenant_mcp_step
@@ -100,16 +104,112 @@ from app.services.storage import (
     save_private_upload_async,
 )
 from app.services.tinyfish_research import poll_tinyfish_research_job
+from app.services.trade_ai_routing import ScopedTradeAIManager
 from app.services.vault import serialize_vault_meta, store_vault_secret
-from app.trade_ai.ai_adapter import AIAdapterManager
 from app.trade_ai.ask import OllamaChatClient
 from app.trade_ai.ask.integrations import integrations_feature_enabled
 from app.trade_ai.ask.mcp_client import mcp_client_enabled
 from app.trade_ai.ask.mcp_server import mcp_server_enabled
-from app.trade_ai.ask.tinyfish_client import TinyFishClient
+from app.trade_ai.ask.schemas import RequirementFilters, SearchRequest
+from app.trade_ai.ask.sourcing_sources import current_requirement_status, directory_references
+from app.trade_ai.ask.tinyfish_client import TinyFishClient, TinyFishProviderError
 
 router = APIRouter(prefix="/api/ask", tags=["ask"])
 logger = logging.getLogger("agroverse.ask")
+
+
+class AnswerFeedbackIn(BaseModel):
+    rating: str = Field(pattern="^(helpful|unhelpful|incorrect_citation)$")
+    comment: str | None = Field(default=None, max_length=1000)
+
+
+@router.get("/messages/{message_id}/feedback")
+def get_answer_feedback(message_id: uuid.UUID, auth: AuthContext = Depends(get_current_auth),
+                        db: Session = Depends(get_rls_db)):
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    message = db.query(AskMessage).join(AskConversation).filter(
+        AskMessage.id == message_id, AskMessage.organization_id == auth.org_id,
+        AskConversation.organization_id == auth.org_id, AskConversation.user_id == auth.user_id,
+        AskMessage.role == "assistant",
+    ).first()
+    if not message:
+        raise HTTPException(404, "Answer not found.")
+    feedback = db.query(AskAnswerFeedback).filter_by(
+        message_id=message_id, organization_id=auth.org_id, user_id=auth.user_id).first()
+    job = db.get(ResearchJob, message.job_id) if message.job_id else None
+    quality = (job.result_summary or {}).get("answer_quality") if job and job.organization_id == auth.org_id \
+        and job.requested_by_user_id == auth.user_id else None
+    return {"rating": feedback.rating if feedback else None, "comment": feedback.comment if feedback else None,
+            "quality": quality}
+
+
+@router.put("/messages/{message_id}/feedback")
+def save_answer_feedback(message_id: uuid.UUID, payload: AnswerFeedbackIn,
+                         auth: AuthContext = Depends(get_current_auth), db: Session = Depends(get_rls_db)):
+    from sqlalchemy.dialects.postgresql import insert
+
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    message = db.query(AskMessage).join(AskConversation).filter(
+        AskMessage.id == message_id, AskMessage.organization_id == auth.org_id,
+        AskConversation.organization_id == auth.org_id, AskConversation.user_id == auth.user_id,
+        AskMessage.role == "assistant",
+    ).first()
+    if not message:
+        raise HTTPException(404, "Answer not found.")
+    statement = insert(AskAnswerFeedback).values(
+        organization_id=auth.org_id, user_id=auth.user_id, message_id=message_id,
+        rating=payload.rating, comment=(payload.comment or "").strip() or None,
+    ).on_conflict_do_update(
+        constraint="uq_ask_answer_feedback_user",
+        set_={"rating": payload.rating, "comment": (payload.comment or "").strip() or None},
+    )
+    db.execute(statement)
+    db.commit()
+    return {"saved": True}
+
+
+@router.get("/quality/overview")
+def quality_overview(days: int = Query(default=30, ge=1, le=90),
+                     auth: AuthContext = Depends(require_roles("admin")), db: Session = Depends(get_rls_db)):
+    # Platform administrators receive aggregate counts only, never private answer content.
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=True)
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    quality = ResearchJob.result_summary["answer_quality"]
+    rows = db.execute(select(
+        ResearchJob.status, func.count(),
+        func.avg(func.extract("epoch", ResearchJob.completed_at - ResearchJob.started_at)),
+        func.coalesce(func.sum(cast(quality["claims"].as_string(), Integer)), 0),
+        func.coalesce(func.sum(cast(quality["cited"].as_string(), Integer)), 0),
+        func.coalesce(func.sum(cast(quality["supported"].as_string(), Integer)), 0),
+        func.count(quality.astext),
+    ).where(ResearchJob.job_type.like("ask_%"), ResearchJob.created_at >= since)
+      .group_by(ResearchJob.status)).all()
+    feedback = db.execute(select(AskAnswerFeedback.rating, func.count()).where(
+        AskAnswerFeedback.created_at >= since).group_by(AskAnswerFeedback.rating)).all()
+    quality_passes, quality_failures = db.execute(select(
+        func.count().filter(quality["review_required"].as_boolean().is_(False)),
+        func.count().filter(quality["review_required"].as_boolean().is_(True)),
+    ).where(ResearchJob.job_type.like("ask_%"), ResearchJob.created_at >= since)).one()
+    estimated_cost, cost_records = db.execute(select(
+        func.sum(UsageRecord.estimated_cost_usd), func.count(UsageRecord.id),
+    ).join(ResearchJob, ResearchJob.id == UsageRecord.job_id).where(
+        ResearchJob.job_type.like("ask_%"), UsageRecord.created_at >= since,
+        UsageRecord.is_estimated.is_(True),
+    )).one()
+    usage = ResearchJob.usage_summary_json
+    attempts, failures, tokens = db.execute(select(
+        func.coalesce(func.sum(cast(usage["ai_provider_attempts"].as_string(), Integer)), 0),
+        func.coalesce(func.sum(cast(usage["ai_provider_failures"].as_string(), Integer)), 0),
+        func.coalesce(func.sum(cast(usage["llm_tokens_used"].as_string(), Integer)), 0),
+    ).where(ResearchJob.job_type.like("ask_%"), ResearchJob.created_at >= since)).one()
+    return {"checked_at": datetime.now(timezone.utc), "days": days,
+            "statuses": [{"status": s, "count": n, "mean_seconds": float(str(t)) if t is not None else None,
+                          "claims": c, "cited": ci, "supported": su, "evaluated": e}
+                         for s, n, t, c, ci, su, e in rows],
+            "feedback": {rating: count for rating, count in feedback},
+            "provider_attempts": attempts, "provider_failures": failures, "reported_tokens": tokens,
+            "quality_passes": quality_passes, "quality_failures": quality_failures,
+            "estimated_cost_usd": str(estimated_cost) if cost_records else None, "actual_cost_usd": None}
 
 
 def _lock_ask_idempotency(db: Session, org_id: uuid.UUID, key: str) -> None:
@@ -126,6 +226,8 @@ def _validate_ask_attachments(
     db: Session, *, attachments: list[dict], org_id: uuid.UUID, user_id: uuid.UUID
 ) -> tuple[list[dict], list[uuid.UUID]]:
     """Resolve uploaded document references from authoritative tenant-owned rows."""
+    if len(attachments) > 5:
+        raise HTTPException(422, "Attach at most five files or links.")
     document_ids: list[uuid.UUID] = []
     urls: list[dict] = []
     for item in attachments:
@@ -214,12 +316,17 @@ async def _index_private_ask_document(
             data=data,
             policy=AllowedUploadPolicy(
                 max_bytes=settings.MAX_UPLOAD_BYTES,
-                allowed_extensions=frozenset({".pdf", ".docx", ".csv", ".xlsx", ".txt"}),
+    allowed_extensions=frozenset({".pdf", ".docx", ".csv", ".xlsx", ".txt", ".png", ".jpg", ".jpeg", ".webp"}),
             ),
         )
-        extracted_pages = extract_document(validated.safe_filename, validated.content_type, data)
-        chunks = chunk_extracted_pages(extracted_pages)
-        vectors = embed_texts([chunk["content"] for chunk in chunks])
+        if validated.content_type.startswith("image/"):
+            if len(data) > 5 * 1024 * 1024:
+                raise HTTPException(413, "Images must be 5 MB or smaller.")
+            chunks, vectors = [], None
+        else:
+            extracted_pages = extract_document(validated.safe_filename, validated.content_type, data)
+            chunks = chunk_extracted_pages(extracted_pages)
+            vectors = embed_texts([chunk["content"] for chunk in chunks])
     except UploadValidationError as exc:
         code = (
             status.HTTP_413_CONTENT_TOO_LARGE
@@ -403,6 +510,13 @@ def update_document_locale(document_id: uuid.UUID, payload: DocumentLocaleMetada
         AskDocument.organization_id == auth.org_id).with_for_update().first()
     if not doc or (doc.uploaded_by_user_id != auth.user_id and auth.role != "admin"):
         raise HTTPException(404, "ASK document not found.")
+    from app.models.document_intelligence import IntelligenceDocument
+
+    private_owner = db.query(IntelligenceDocument.owner_id).filter_by(
+        organization_id=auth.org_id, ask_document_id=doc.id
+    ).first()
+    if private_owner and private_owner[0] != auth.user_id:
+        raise HTTPException(404, "ASK document not found.")
     titles = dict(doc.localized_titles or {})
     if payload.title.strip():
         titles[payload.locale] = payload.title.strip()
@@ -481,6 +595,22 @@ def create_conversation(
     return ConversationOut.model_validate(conv)
 
 
+@router.patch("/conversations/{conversation_id}", response_model=ConversationOut)
+def rename_conversation(
+    conversation_id: uuid.UUID,
+    payload: ConversationRename,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
+) -> ConversationOut:
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    conv = db.get(AskConversation, conversation_id)
+    if not conv or conv.organization_id != auth.org_id or conv.user_id != auth.user_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
+    conv.title = payload.title.strip()
+    db.commit()
+    return ConversationOut.model_validate(conv)
+
+
 @router.delete("/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_conversation(
     conversation_id: uuid.UUID,
@@ -522,7 +652,22 @@ def list_conversation_messages(
     else:
         # Preserve the original unpaginated API for existing clients.
         msgs = query.order_by(asc(AskMessage.created_at), asc(AskMessage.id)).all()
-    return [AskMessageOut.model_validate(m) for m in msgs]
+    job_ids = {m.job_id for m in msgs if m.role == "assistant" and m.job_id}
+    providers = dict(db.query(ResearchJob.id, ResearchJob.provider_used).filter(
+        ResearchJob.id.in_(job_ids), ResearchJob.organization_id == auth.org_id,
+        ResearchJob.requested_by_user_id == auth.user_id,
+        ResearchJob.conversation_id == conversation_id,
+    ).all()) if job_ids else {}
+    return [AskMessageOut.model_validate(m).model_copy(update={
+        "provider_used": providers.get(m.job_id) if m.role == "assistant" and m.job_id is not None else None,
+    }) for m in msgs]
+
+
+def _validate_model_selection(db: Session, org_id: uuid.UUID, extra: dict) -> None:
+    try:
+        validate_request_selection(db, org_id, extra)
+    except ProviderError as exc:
+        raise HTTPException(status_code=422, detail=f"AI model selection: {exc}") from exc
 
 
 @router.post("/conversations/{conversation_id}/messages", status_code=status.HTTP_201_CREATED)
@@ -538,6 +683,16 @@ def send_conversation_message(
     conv = db.get(AskConversation, conversation_id)
     if not conv or conv.organization_id != auth.org_id or conv.user_id != auth.user_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
+    _validate_model_selection(db, auth.org_id, payload.extra_params)
+    if payload.extra_params.get("bi_filters") is not None:
+        from pydantic import ValidationError
+
+        from app.services.business_intelligence import Filters, access
+        access(auth.membership)
+        try:
+            Filters.model_validate(payload.extra_params["bi_filters"])
+        except ValidationError:
+            raise HTTPException(422, "Invalid business intelligence filters.") from None
 
     if idempotency_key:
         _lock_ask_idempotency(db, auth.org_id, idempotency_key)
@@ -585,6 +740,14 @@ def send_conversation_message(
     normalized_attachments, document_ids = _validate_ask_attachments(
         db, attachments=attachments, org_id=auth.org_id, user_id=auth.user_id
     )
+    if document_ids and db.query(AskDocument.id).filter(
+        AskDocument.organization_id == auth.org_id, AskDocument.id.in_(document_ids),
+        AskDocument.content_type.in_(["image/png", "image/jpeg", "image/webp"])
+    ).first():
+        try:
+            require_vision(db, auth.org_id, payload.extra_params)
+        except ProviderError as exc:
+            raise HTTPException(422, f"Image attachment: {exc}") from exc
 
     user_msg = AskMessage(
         conversation_id=conv.id,
@@ -676,6 +839,12 @@ def launch_ask_job(
     ):
         raise HTTPException(status_code=422, detail="Reserved scheduler parameters are not accepted.")
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    _validate_model_selection(db, auth.org_id, payload.input_params.get("extra_params") or {})
+    if payload.input_params.get("requirement_filters") is not None:
+        try:
+            RequirementFilters.model_validate(payload.input_params["requirement_filters"])
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail="Invalid buying requirement filters.") from exc
 
     if payload.conversation_id:
         conv = db.get(AskConversation, payload.conversation_id)
@@ -920,6 +1089,44 @@ def retry_ask_job(
     return AskJobOut.model_validate(job)
 
 
+def _current_lead_activity(company: DiscoveredCompany, evidence: list[EvidenceObservation]) -> str:
+    """Recheck saved active notices when a result is reopened."""
+    if company.buyer_activity_status != "active":
+        return company.buyer_activity_status
+    for item in evidence:
+        if item.discovered_company_id != company.id or item.field_name != "buyer_requirement":
+            continue
+        try:
+            notice = json.loads(item.field_value or "")
+        except (ValueError, TypeError):
+            continue
+        if isinstance(notice, dict) and current_requirement_status(notice) == "active":
+            return "active"
+    return "potential"
+
+
+def _lead_score_details(score: LeadScore, activity: str) -> dict:
+    details = score.weights_json or {}
+    reasons = list(details.get("match_reasons", []))
+    warnings = list(details.get("match_warnings", []))
+    if activity != "active" and any("open original purchasing notice" in r for r in reasons):
+        reasons = [r for r in reasons if "open original purchasing notice" not in r]
+        warnings.append("The saved purchasing notice needs a fresh check; rerun research to update the ranking.")
+    return {
+        "identity_score": float(score.identity_score),
+        "product_relevance_score": float(score.product_relevance_score),
+        "contact_availability_score": float(score.contact_availability_score),
+        "activity_score": float(score.activity_score),
+        "freshness_score": float(score.freshness_score),
+        "overall_score": float(score.overall_score),
+        "explanation": " ".join([*reasons, *warnings]) if reasons or warnings else score.explanation,
+        "country_score": details.get("country_score", 0),
+        "trade_lane_score": details.get("trade_lane_score", 0),
+        "match_reasons": reasons,
+        "match_warnings": warnings,
+    }
+
+
 @router.get("/jobs/{job_id}/results")
 def get_ask_job_results(
     job_id: uuid.UUID,
@@ -950,6 +1157,12 @@ def get_ask_job_results(
     )
 
     score_map = {s.discovered_company_id: s for s in scores}
+    activity_map = {c.id: _current_lead_activity(c, evidences) for c in companies}
+    companies.sort(key=lambda c: (
+        (score_map[c.id].weights_json or {}).get("rank", 10**9) if c.id in score_map else 10**9,
+        -float(score_map[c.id].overall_score) if c.id in score_map else 0,
+        str(c.id),
+    ))
     summary = dict(job.result_summary or {})
     document_citations = list(summary.get("document_citations") or [])
     if not document_citations and job.conversation_id is not None:
@@ -969,14 +1182,18 @@ def get_ask_job_results(
         "reasoning_effort": summary.get("reasoning_effort") or (job.query_params or {}).get("reasoning_effort"),
         "sub_questions": summary.get("sub_questions", []),
         "citation_audit": summary.get("citation_audit"),
+        "answer_quality": summary.get("answer_quality"),
         "mcp_executions": summary.get("mcp_executions", []),
         "contract_tracker": summary.get("contract_tracker"),
         "support_escalation": summary.get("support_escalation"),
         "document_citations": document_citations,
         "answer_markdown": summary.get("answer_markdown", ""),
         "plan_steps": summary.get("plan_steps", []),
+        "search_requirements": summary.get("search_requirements", {}),
         "search_results": summary.get("search_results", []),
         "fetch_results": summary.get("fetch_results", []),
+        "buying_requirements": [{**r, "status": current_requirement_status(r)}
+                                for r in summary.get("buying_requirements", []) if isinstance(r, dict)],
         "citations": summary.get("citations", []),
         "discovered_companies": [
             {
@@ -988,7 +1205,7 @@ def get_ask_job_results(
                 "state_region": c.state_region,
                 "country_code": c.country_code,
                 "company_type": c.company_type,
-                "buyer_activity_status": c.buyer_activity_status,
+                "buyer_activity_status": activity_map[c.id],
                 "categories_json": c.categories_json,
                 "hs_codes_json": c.hs_codes_json,
                 "verification_state": c.verification_state,
@@ -996,6 +1213,7 @@ def get_ask_job_results(
                 "evidence": [
                     {"field_name": e.field_name, "field_value": e.field_value, "source_url": e.source_url,
                      "source_type": e.source_type, "provider_name": e.provider_name, "excerpt": e.excerpt,
+                     "record_period": e.record_period,
                      "verification_status": e.verification_status, "is_conflicting": e.is_conflicting,
                      "freshness": evidence_freshness(e.retrieved_at, e.is_conflicting),
                      "retrieved_at": e.retrieved_at.isoformat()}
@@ -1033,19 +1251,7 @@ def get_ask_job_results(
                     for rc in checks
                     if rc.discovered_company_id == c.id
                 ],
-                "lead_score": (
-                    {
-                        "identity_score": float(score_map[c.id].identity_score),
-                        "product_relevance_score": float(score_map[c.id].product_relevance_score),
-                        "contact_availability_score": float(score_map[c.id].contact_availability_score),
-                        "activity_score": float(score_map[c.id].activity_score),
-                        "freshness_score": float(score_map[c.id].freshness_score),
-                        "overall_score": float(score_map[c.id].overall_score),
-                        "explanation": score_map[c.id].explanation,
-                    }
-                    if c.id in score_map
-                    else None
-                ),
+                "lead_score": _lead_score_details(score_map[c.id], activity_map[c.id]) if c.id in score_map else None,
             }
             for c in companies
         ],
@@ -1206,6 +1412,12 @@ async def delete_ask_document(document_id: uuid.UUID, request: Request,
                                        AskDocument.organization_id == auth.org_id).with_for_update().first()
     if not doc or (doc.uploaded_by_user_id != auth.user_id and auth.role != "admin"):
         raise HTTPException(status_code=404, detail="ASK document not found.")
+    from app.models.document_intelligence import IntelligenceDocument
+    private_owner = db.query(IntelligenceDocument.owner_id).filter_by(
+        organization_id=auth.org_id, ask_document_id=doc.id
+    ).first()
+    if private_owner and private_owner[0] != auth.user_id:
+        raise HTTPException(status_code=404, detail="ASK document not found.")
     stored = db.query(StoredFile).filter(StoredFile.id == doc.stored_file_id,
                                          StoredFile.organization_id == auth.org_id,
                                          StoredFile.purpose == "ask_document").first()
@@ -1234,6 +1446,15 @@ def reindex_ask_document(document_id: uuid.UUID, request: Request,
                                        AskDocument.organization_id == auth.org_id).with_for_update().first()
     if not doc or (doc.uploaded_by_user_id != auth.user_id and auth.role != "admin"):
         raise HTTPException(status_code=404, detail="ASK document not found.")
+    from app.models.document_intelligence import IntelligenceDocument
+    from app.services.document_intelligence import local_embeddings_allowed
+    intelligence_document = db.query(IntelligenceDocument.owner_id).filter_by(
+        organization_id=auth.org_id, ask_document_id=doc.id
+    ).first()
+    if intelligence_document and intelligence_document[0] != auth.user_id:
+        raise HTTPException(status_code=404, detail="ASK document not found.")
+    if intelligence_document and not local_embeddings_allowed():
+        raise HTTPException(status_code=403, detail="This document requires a local embedding provider.")
     chunks = db.query(AskDocumentChunk).filter(AskDocumentChunk.document_id == doc.id,
         AskDocumentChunk.organization_id == auth.org_id).order_by(AskDocumentChunk.chunk_index).all()
     try:
@@ -1582,12 +1803,19 @@ def shortlist_research_company(company_id: uuid.UUID, auth: AuthContext = Depend
     dataset = (db.query(DatasetDefinition).filter_by(organization_id=auth.org_id, user_id=auth.user_id)
                .filter(DatasetDefinition.filters_json["kind"].as_string() == "agent_shortlist").first())
     if dataset is None:
-        fields = ["legal_name", "country_code", "company_type", "categories", "hs_codes", "website", "verification_state", "sources"]
+        fields = ["legal_name", "country_code", "company_type", "categories", "hs_codes", "website",
+                  "verification_state", "public_email", "public_phone", "public_whatsapp", "sources"]
         dataset = DatasetDefinition(organization_id=auth.org_id, user_id=auth.user_id, name="Agent research shortlist",
             prompt="User-selected research companies", schema_json=[{"name": f, "type": "string"} for f in fields],
             filters_json={"kind": "agent_shortlist"}, target_count=50, status="completed")
         db.add(dataset)
         db.flush()
+    else:
+        existing_fields = list(dataset.schema_json or [])
+        for name in ("public_email", "public_phone", "public_whatsapp"):
+            if not any(field.get("name") == name for field in existing_fields if isinstance(field, dict)):
+                existing_fields.append({"name": name, "type": "string"})
+        dataset.schema_json = existing_fields
     key = str(company.id)
     existing = db.query(DatasetRow).filter_by(dataset_id=dataset.id, dedupe_key=key).first()
     if not existing:
@@ -1595,12 +1823,67 @@ def shortlist_research_company(company_id: uuid.UUID, auth: AuthContext = Depend
                     discovered_company_id=company.id).order_by(EvidenceObservation.retrieved_at.desc()).limit(30).all())
         sources = [{"url": e.source_url, "field": e.field_name, "status": e.verification_status,
                     "retrieved_at": e.retrieved_at.isoformat()} for e in evidence]
+        observed_contacts = (db.query(ContactObservation).filter_by(organization_id=auth.org_id,
+                    discovered_company_id=company.id).limit(30).all())
+        from app.trade_ai.ask.orchestrator import supported_business_contact
+        contacts = [
+            c for c in observed_contacts if supported_business_contact(c, evidence)
+        ]
+        for contact in contacts:
+            sources.append({"url": contact.source_url, "field": f"public_{contact.contact_type}",
+                            "status": "observed_unverified", "retrieved_at": contact.retrieved_at.isoformat()})
+        def contact_values(kind: str) -> str:
+            return ", ".join(dict.fromkeys(c.normalized_value for c in contacts
+                if c.contact_type == kind and c.opt_out_status != "opted_out"))
         data = {"legal_name": company.legal_name, "country_code": company.country_code,
                 "company_type": company.company_type, "categories": ", ".join(company.categories_json or []),
                 "hs_codes": ", ".join(company.hs_codes_json or []), "website": company.website,
+                "public_email": contact_values("email"), "public_phone": contact_values("phone"),
+                "public_whatsapp": contact_values("whatsapp"),
                 "verification_state": company.verification_state, "sources": sources}
         db.add(DatasetRow(dataset_id=dataset.id, organization_id=auth.org_id, discovered_company_id=company.id,
                           row_data_json=data, cell_provenance_json={"sources": sources}, dedupe_key=key,
+                          approval_status="private"))
+    db.commit()
+    return {"dataset_id": str(dataset.id), "saved": True}
+
+
+@router.post("/jobs/{job_id}/requirements/{requirement_id}/shortlist")
+def shortlist_buying_requirement(
+    job_id: uuid.UUID, requirement_id: str,
+    auth: AuthContext = Depends(get_current_auth), db: Session = Depends(get_rls_db),
+) -> dict:
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    job = db.query(ResearchJob).filter_by(id=job_id, organization_id=auth.org_id,
+                                          requested_by_user_id=auth.user_id).first()
+    rows = (job.result_summary or {}).get("buying_requirements", []) if job else []
+    item = next((r for r in rows if isinstance(r, dict) and r.get("id") == requirement_id), None)
+    if not item:
+        raise HTTPException(status_code=404, detail="Research requirement not found.")
+    item = {**item, "status": current_requirement_status(item)}
+    db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+               {"key": f"agent-shortlist:{auth.org_id}:{auth.user_id}"})
+    dataset = (db.query(DatasetDefinition).filter_by(organization_id=auth.org_id, user_id=auth.user_id)
+               .filter(DatasetDefinition.filters_json["kind"].as_string() == "agent_shortlist").first())
+    fields = ["title", "buyer", "commodity", "specifications", "quantity", "unit", "buyer_country",
+              "destination_country", "published_at", "closing_date", "status", "source_url", "checked_at"]
+    if dataset is None:
+        dataset = DatasetDefinition(organization_id=auth.org_id, user_id=auth.user_id,
+            name="Agent research shortlist", prompt="User-selected research records",
+            schema_json=[{"name": f, "type": "string"} for f in fields],
+            filters_json={"kind": "agent_shortlist"}, target_count=50, status="completed")
+        db.add(dataset)
+        db.flush()
+    else:
+        schema = list(dataset.schema_json or [])
+        names = {f.get("name") for f in schema if isinstance(f, dict)}
+        dataset.schema_json = [*schema, *({"name": f, "type": "string"} for f in fields if f not in names)]
+    key = "requirement:" + requirement_id
+    if not db.query(DatasetRow).filter_by(dataset_id=dataset.id, dedupe_key=key).first():
+        data = {f: item.get(f) for f in fields}
+        data["sources"] = [{"url": item.get("source_url"), "checked_at": item.get("checked_at")}]
+        db.add(DatasetRow(dataset_id=dataset.id, organization_id=auth.org_id, row_data_json=data,
+                          cell_provenance_json={"sources": data["sources"]}, dedupe_key=key,
                           approval_status="private"))
     db.commit()
     return {"dataset_id": str(dataset.id), "saved": True}
@@ -1986,7 +2269,7 @@ def get_ask_providers_status(
     auth: AuthContext = Depends(get_current_auth),
 ) -> dict:
     settings = get_settings()
-    ai_status = AIAdapterManager().get_status()
+    ai_status = ScopedTradeAIManager().get_status(organization_id=str(auth.org_id))
     ollama_models: list[str] = []
     ollama_status = "not_configured"
     ollama_available = False
@@ -2052,6 +2335,7 @@ def get_ask_providers_status(
     }
 
     return {
+        "sourcing_directories": directory_references(),
         "active_provider": ai_status.active_provider,
         "ai": ai_status.model_dump(mode="json"),
         "ollama_available": ollama_available,
@@ -2090,3 +2374,37 @@ def get_ask_providers_status(
         },
         "feature_flags": flags_payload,
     }
+
+
+class TinyFishConnectionTestRequest(BaseModel):
+    confirm_external_request: bool = False
+
+
+@router.post("/providers/tinyfish/test-connection")
+def test_tinyfish_connection(
+    body: TinyFishConnectionTestRequest,
+    request: Request,
+    auth: AuthContext = Depends(require_roles("admin")),
+    db: Session = Depends(get_rls_db),
+) -> dict:
+    """Explicitly authorized, metered public search. Never sends private content."""
+    settings = get_settings()
+    if not body.confirm_external_request:
+        raise HTTPException(400, "Confirm the external request and potential cost first.")
+    if settings.STAGING_OFFLINE_PROVIDERS or not settings.ASK_ALLOW_PAID_PROVIDERS:
+        raise HTTPException(403, "External provider requests are disabled by server policy.")
+    client = TinyFishClient()
+    if not client.configured:
+        raise HTTPException(503, "TinyFish is not configured on the server.")
+    operation = f"tinyfish-connection-test:{uuid.uuid4()}"
+    reserve_research(db, auth.org_id, operation)
+    record_audit_log(db, action="ask.tinyfish_connection_test", resource_type="provider",
+                     resource_id="tinyfish", actor_user_id=auth.user_id, actor_org_id=auth.org_id, request=request)
+    db.commit()
+    try:
+        client.search(SearchRequest(query="agricultural trade public information", limit=1))
+    except TinyFishProviderError as exc:
+        code = {401: "invalid_credentials", 403: "access_denied", 402: "budget_unavailable",
+                429: "rate_limited"}.get(exc.status_code or 0, "network_or_provider_error")
+        return {"status": "failed", "error_category": code}
+    return {"status": "connected", "test_type": "public_search"}

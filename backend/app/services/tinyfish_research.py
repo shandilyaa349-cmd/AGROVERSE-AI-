@@ -79,8 +79,18 @@ def start_tinyfish_research_job(
     if (job.mode or "").lower() != "research":
         return False
     params = dict(job.query_params or {})
-    policy = (params.get("extra_params") or {}).get("policy_mode", "local_only")
-    if policy == "local_only" or not get_settings().ASK_ALLOW_PAID_PROVIDERS:
+    extra = params.get("extra_params") or {}
+    if extra.get("selected_provider"):
+        return False
+    policy = extra.get("policy_mode", "local_only")
+    settings = get_settings()
+    # Remote deep research sends the full goal and may be billable. Search
+    # consent alone never authorizes this separate external operation.
+    if (policy == "local_only" or not settings.ASK_ALLOW_PAID_PROVIDERS
+            or getattr(settings, "STAGING_OFFLINE_PROVIDERS", False)
+            or extra.get("web_consent") is not True
+            or extra.get("tinyfish_research_consent") is not True
+            or extra.get("tinyfish_research_mode") not in {"deep", "max"}):
         return False
     client = TinyFishClient()
     # TinyFish fallback mode preserves the existing local ASK orchestration.

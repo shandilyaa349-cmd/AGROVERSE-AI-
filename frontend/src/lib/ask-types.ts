@@ -44,6 +44,7 @@ export interface AskCitation {
   url?: string;
   source_type?: string;
   retrieved_at?: string;
+  published_at?: string | null;
   excerpt?: string;
   document_id?: string;
   page_number?: number | null;
@@ -195,6 +196,7 @@ export interface AskMessage {
   attachments_json?: Array<{ name?: string; url?: string; kind?: string }>;
   citations_json?: AskCitation[];
   job_id?: string | null;
+  provider_used?: string | null;
   created_at: string;
 }
 
@@ -285,6 +287,10 @@ export interface LeadScore {
   freshness_score: number;
   overall_score: number;
   explanation?: string | null;
+  country_score?: number;
+  trade_lane_score?: number;
+  match_reasons?: string[];
+  match_warnings?: string[];
 }
 
 export interface DiscoveredCompany {
@@ -331,6 +337,15 @@ export interface FetchResultItem {
   retrieved_at?: string;
 }
 
+export interface BuyingRequirement {
+  id: string; title: string; buyer?: string | null; commodity: string; specifications?: string | null;
+  quantity?: number | null; unit?: string | null; buyer_country?: string | null; destination_country?: string | null;
+  published_at?: string | null; closing_date?: string | null; status: "active" | "expired" | "unknown";
+  original_page_checked: boolean; reference?: string | null; source_url: string; checked_at: string;
+  contacts: Array<{ type: string; value: string; source_url: string }>;
+  evidence: { title: string; commodity: string; reference?: string | null };
+}
+
 export interface AskJobResults {
   job: AskJob;
   agent_template?: string | null;
@@ -349,6 +364,7 @@ export interface AskJobResults {
   fetch_results?: FetchResultItem[];
   citations?: AskCitation[];
   discovered_companies?: DiscoveredCompany[];
+  buying_requirements?: BuyingRequirement[];
   evidence_observations?: EvidenceObservation[];
   evidences?: EvidenceObservation[];
 }

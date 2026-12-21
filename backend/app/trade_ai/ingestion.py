@@ -191,6 +191,8 @@ def read_aggregate_flows(
     query = db.query(TradeObservation).filter(
         TradeObservation.observation_type == DataCategory.AGGREGATE_TRADE_FLOW.value,
         TradeObservation.is_public_aggregate.is_(True),
+        # The shared adapter registry has no tenant context.
+        TradeObservation.organization_id.is_(None),
     )
     if not include_demo:
         query = query.filter(TradeObservation.is_demo.is_(False))

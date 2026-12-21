@@ -234,6 +234,7 @@ class ASKMCPServer:
                         depth=ASKDepth(str(arguments.get("depth", "quick"))),
                         country=arguments.get("country"),
                         commodity=arguments.get("commodity"),
+                        routing_blocked=True,
                     )
                 )
                 return run_res.model_dump(mode="json")
@@ -249,6 +250,7 @@ class ASKMCPServer:
                         country=target_country,
                         commodity=commodity,
                         hs_code=arguments.get("hs_code"),
+                        routing_blocked=True,
                     )
                 )
                 return {
@@ -267,6 +269,7 @@ class ASKMCPServer:
                         origin_country=origin_country,
                         commodity=commodity,
                         hs_code=arguments.get("hs_code"),
+                        routing_blocked=True,
                     )
                 )
                 return {

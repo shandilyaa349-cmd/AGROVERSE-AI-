@@ -287,8 +287,16 @@ def retrieve_document_chunks(
             AskDocumentChunk.organization_id == organization_id,
             AskDocumentChunk.document_id.in_(document_ids),
     )
+    # Intelligence Center documents may only use a loopback Ollama embedding
+    # service. Do not send their queries to a configured external embedder.
+    from app.models.document_intelligence import IntelligenceDocument
+    from app.services.document_intelligence import local_embeddings_allowed
+    intelligence_document = db.query(IntelligenceDocument.id).filter(
+        IntelligenceDocument.organization_id == organization_id,
+        IntelligenceDocument.ask_document_id.in_(document_ids),
+    ).first()
     try:
-        query_vectors = embed_texts([query])
+        query_vectors = embed_texts([query]) if not intelligence_document or local_embeddings_allowed() else None
     except EmbeddingProviderError:
         query_vectors = None
         if diagnostics is not None:

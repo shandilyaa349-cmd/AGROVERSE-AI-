@@ -243,6 +243,8 @@ class ResearchJobRunner:
             ai_text, provider_name = self.ai_manager.generate_safe(
                 summary_prompt,
                 use_ai=bool(params.get("use_ai_summary", False)),
+                organization_id=job.org_id,
+                request_type="research",
             )
             job.ai_summary = ai_text
             job.ai_provider_used = provider_name

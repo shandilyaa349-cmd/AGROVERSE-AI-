@@ -1,5 +1,9 @@
 # AGROVERSE AI — Trade Data, ASK & Section 7 AI Adapters (`backend/app/trade_ai/`)
 
+See [AI provider routing and setup](AI_PROVIDERS.md) for workspace model
+selection, budget controls, recovery, comparison and local verification.
+See [AI Workspace](AI_WORKSPACE.md) for reusable agents, schedules and report controls.
+
 **Owner:** Role 4 (Trade Intelligence & AI)  
 **Date:** 2026-12-08  
 **Branch:** `staging`

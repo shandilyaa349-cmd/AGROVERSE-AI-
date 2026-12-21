@@ -336,8 +336,8 @@ class IntegrationService:
                 )
             return IntegrationHealthCheckResult(
                 slug=slug,
-                status=ProviderHealthStatus.CONNECTED,
-                message="TinyFish is configured for explicit live Search/Fetch/Browser/Research calls.",
+                status=ProviderHealthStatus.DEGRADED,
+                message="TinyFish credentials are configured. Connection has not been verified.",
                 details=details,
             )
 

@@ -123,6 +123,10 @@ jobs:
         working-directory: backend
         run: pytest -v --tb=short
 
+      - name: Check synthetic ASK quality baseline
+        working-directory: backend
+        run: python -m scripts.evaluate_ask --baseline evaluations/ask_baseline.json --format markdown
+
   frontend-ci:
     name: Frontend Lint, Typecheck & Next.js Build
     runs-on: ubuntu-latest

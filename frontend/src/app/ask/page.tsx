@@ -8,6 +8,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Brain, History, Cpu, Settings, Search, FileText, Radar, PanelLeft, Sparkles, ClipboardCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { askApi, subscribeJobEvents } from "@/lib/ask-api";
+import { createAskEventBatcher, mergeAskEvents } from "@/lib/ask-event-batch";
 import { apiFetch } from "@/lib/api";
 import { useI18n } from "@/components/LocaleProvider";
 import { trackResearchCompletionOnce } from "@/lib/analytics";
@@ -42,29 +43,18 @@ import { ErrorBanner, LoadingSkeleton } from "@/components/StateFeedback";
 import { AskComposer, SUGGESTED_PROMPTS, type ComposerSubmitPayload } from "@/components/ask/AskComposer";
 import type { AskResultTab } from "@/components/ask/AskResultsPane";
 import type { AskDrawerKind } from "@/components/ask/AskDrawers";
+import styles from "./ask-workspace.module.css";
 
 const AskDrawers = dynamic(() => import("@/components/ask/AskDrawers").then(m => m.AskDrawers));
 const AskResultsPane = dynamic(() => import("@/components/ask/AskResultsPane").then(m => m.AskResultsPane));
 const DocumentChunkModal = dynamic(() => import("@/components/ask/AskAgentInsights").then(m => m.DocumentChunkModal));
 const GmailConnectModal = dynamic(() => import("@/components/outreach/GmailConnectModal").then(m => m.GmailConnectModal));
 
-const WORKSPACE_RESOURCES = [
-  "conversations",
-  "jobs",
-  "monitors",
-  "datasets",
-  "vault",
-  "browserProfiles",
-  "providerStatus",
-  "integrationCatalog",
-  "integrations",
-  "contracts",
-  "supportEscalations",
-  "memories",
-  "documents",
-] as const;
+const CHAT_RESOURCES = ["conversations", "datasets", "providerStatus"] as const;
 
-type WorkspaceResource = (typeof WORKSPACE_RESOURCES)[number] | "messages" | "jobResults";
+type WorkspaceResource = "conversations" | "jobs" | "monitors" | "datasets" | "vault" |
+  "browserProfiles" | "providerStatus" | "integrationCatalog" | "integrations" | "contracts" |
+  "supportEscalations" | "memories" | "documents" | "messages" | "jobResults";
 
 const WORKSPACE_RESOURCE_LABELS: Record<WorkspaceResource, string> = {
   conversations: "Conversation history",
@@ -88,17 +78,21 @@ function AskWorkspaceInner() {
   const { locale, label } = useI18n();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { isAuthenticated, loading: authLoading, canBuy } = useAuth();
+  const { isAuthenticated, loading: authLoading, canBuy, user, org } = useAuth();
 
   const initialMode = (searchParams.get("mode") as AskMode) || "auto";
   const initialDepth = (searchParams.get("depth") as AskDepth) || "standard";
   const initialConv = searchParams.get("conv");
+  const handoffRef = useRef<{ shipment: string | null; listings: string | null; biFilters?: Record<string, unknown> }>({
+    shipment: searchParams.get("shipment"), listings: searchParams.get("listings") });
 
   const [mode, setMode] = useState<AskMode>(initialMode);
   const [depth, setDepth] = useState<AskDepth>(initialDepth);
   const [openDrawer, setOpenDrawer] = useState<AskDrawerKind>(null);
   const [activeTab, setActiveTab] = useState<AskResultTab>("events");
   const [policyMode, setPolicyMode] = useState("local_only");
+  const [webConsent, setWebConsent] = useState(false);
+  const [directoryConsent, setDirectoryConsent] = useState(false);
 
   const [conversations, setConversations] = useState<AskConversation[]>([]);
   const [conversationsHaveMore, setConversationsHaveMore] = useState(false);
@@ -106,6 +100,7 @@ function AskWorkspaceInner() {
   const conversationPageLock = useRef(false);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(initialConv);
   const [messages, setMessages] = useState<AskMessage[]>([]);
+  const [loadingMessages, setLoadingMessages] = useState(Boolean(initialConv));
   const [historyCursor, setHistoryCursor] = useState<string | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const olderLock = useRef(false);
@@ -131,6 +126,7 @@ function AskWorkspaceInner() {
   const [escalationRuns, setEscalationRuns] = useState<SupportEscalationRunSummary[]>([]);
   const [memories, setMemories] = useState<AgentMemoryItem[]>([]);
   const [documents, setDocuments] = useState<AskDocument[]>([]);
+  const [handoffDocumentId, setHandoffDocumentId] = useState(() => searchParams.get("document"));
 
   const [inspectedCitation, setInspectedCitation] = useState<AskCitation | null>(null);
   const [inspectedChunks, setInspectedChunks] = useState<AskDocumentChunksResponse | null>(null);
@@ -140,6 +136,7 @@ function AskWorkspaceInner() {
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [jobActionPending, setJobActionPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [resourceErrors, setResourceErrors] = useState<Partial<Record<WorkspaceResource, unknown>>>({});
   const [notice, setNotice] = useState<string | null>(null);
@@ -151,16 +148,21 @@ function AskWorkspaceInner() {
 
   const sseStopRef = useRef<(() => void) | null>(null);
   const submitLockRef = useRef(false);
+  const jobActionLock = useRef(false);
   const conversationLoadRef = useRef(0);
+  const citationRequestRef = useRef(0);
   const streamVersionRef = useRef(0);
   const workspaceRequestSequence = useRef(0);
+  const workspaceRequests = useRef<Partial<Record<WorkspaceResource, number>>>({});
+  const loadedResources = useRef(new Set<WorkspaceResource>(CHAT_RESOURCES));
+  const workspaceIdentity = useRef<string | null>(null);
   const hasActiveDatasetRef = useRef(false);
 
   useEffect(() => {
     hasActiveDatasetRef.current = Boolean(activeDataset);
   }, [activeDataset]);
 
-  const refreshWorkspace = useCallback(async (resource?: WorkspaceResource) => {
+  const refreshWorkspace = useCallback(async function refreshWorkspace(resource?: WorkspaceResource): Promise<void> {
     if (authLoading) return;
     if (!isAuthenticated) {
       setLoading(false);
@@ -168,8 +170,17 @@ function AskWorkspaceInner() {
       return;
     }
 
+    if (!resource) {
+      await Promise.all([...loadedResources.current].map(key => refreshWorkspace(key)));
+      return;
+    }
     const requestId = ++workspaceRequestSequence.current;
-    const requestedResources = resource ? [resource] : [...WORKSPACE_RESOURCES];
+    const requestedResources = [resource];
+    for (const key of requestedResources) {
+      loadedResources.current.add(key);
+      workspaceRequests.current[key] = requestId;
+    }
+    const isCurrent = (key: WorkspaceResource) => workspaceRequests.current[key] === requestId;
     const settled = await Promise.all(
       requestedResources.map(async (key) => {
         try {
@@ -190,22 +201,22 @@ function AskWorkspaceInner() {
             case "documents": value = await askApi.listDocuments(); break;
             default: return { resource: key, error: new Error("Unsupported workspace resource") };
           }
-          if (key === "conversations" && requestId === workspaceRequestSequence.current) {
+          if (key === "conversations" && isCurrent(key)) {
             setConversations(value as AskConversation[]);
             setConversationsHaveMore((value as AskConversation[]).length === 50);
             setLoading(false);
           }
           return { resource: key, value };
         } catch (error) {
-          if (key === "conversations" && requestId === workspaceRequestSequence.current) setLoading(false);
+          if (key === "conversations" && isCurrent(key)) setLoading(false);
           return { resource: key, error };
         }
       })
     );
 
-    if (requestId !== workspaceRequestSequence.current) return;
-
-    for (const result of settled) {
+    const currentResults = settled.filter(result => isCurrent(result.resource));
+    let datasetDetailError: unknown;
+    for (const result of currentResults) {
       if ("error" in result) continue;
       switch (result.resource) {
         case "conversations": {
@@ -220,10 +231,12 @@ function AskWorkspaceInner() {
           setDatasets(value);
           if (!hasActiveDatasetRef.current && value.length > 0) {
             try {
-              setActiveDataset(await askApi.getDataset(value[0].id));
+              const dataset = await askApi.getDataset(value[0].id);
+              if (isCurrent("datasets") && !hasActiveDatasetRef.current) setActiveDataset(dataset);
             } catch (error) {
-              setActiveDataset(value[0]);
-              setResourceErrors((prev) => ({ ...prev, datasets: error }));
+              if (isCurrent("datasets")) {
+                datasetDetailError = error;
+              }
             }
           }
           break;
@@ -241,15 +254,40 @@ function AskWorkspaceInner() {
     }
 
     setResourceErrors((prev) => {
-      const next = resource ? { ...prev } : {};
-      for (const result of settled) {
+      const next = { ...prev };
+      for (const result of currentResults) {
         if ("error" in result) next[result.resource] = result.error;
+        else if (result.resource === "datasets" && datasetDetailError) next.datasets = datasetDetailError;
         else delete next[result.resource];
       }
       return next;
     });
-    setLoading(false);
+    if (requestedResources.includes("conversations") && isCurrent("conversations")) setLoading(false);
   }, [isAuthenticated, authLoading]);
+
+  const identity = isAuthenticated && user && org ? `${user.id}:${org.id}` : null;
+  useEffect(() => {
+    if (authLoading) return;
+    const previous = workspaceIdentity.current;
+    workspaceIdentity.current = identity;
+    if (!previous || previous === identity) return;
+    workspaceRequests.current = {};
+    loadedResources.current = new Set(CHAT_RESOURCES);
+    conversationLoadRef.current += 1;
+    streamVersionRef.current += 1;
+    citationRequestRef.current += 1;
+    sseStopRef.current?.();
+    sseStopRef.current = null;
+    queueMicrotask(() => {
+      setConversations([]); setMessages([]); setLoadingMessages(false); setJobs([]); setActiveConversationId(null);
+      setActiveJob(null); setResults(null); setEvents([]); setDatasets([]); setActiveDataset(null);
+      setDocuments([]); setMemories([]); setVaultSecrets([]); setBrowserProfiles([]);
+      setCatalog([]); setInstances([]); setContractRuns([]); setEscalationRuns([]); setMonitors([]);
+      setProviderStatus(null); setResourceErrors({}); setInspectedCitation(null); setInspectedChunks(null);
+      setComposerGoal(""); setComposerKey(key => key + 1); setOpenDrawer(null); setToolsOpen(false);
+      setHistoryCursor(null); setError(null); setNotice(null);
+    });
+  }, [identity, authLoading]);
 
   useEffect(() => {
     let active = true;
@@ -259,40 +297,71 @@ function AskWorkspaceInner() {
     return () => {
       active = false;
     };
-  }, [refreshWorkspace]);
+  }, [refreshWorkspace, identity]);
 
-  const hasProviderStatus = Boolean(providerStatus);
+  // Load advanced workspace data only when its existing controls are opened.
+  useEffect(() => {
+    if (!isAuthenticated || authLoading) return;
+    const drawerResources: Record<NonNullable<AskDrawerKind>, WorkspaceResource[]> = {
+      history: ["conversations"],
+      memory: ["memories", "documents"],
+      usage: ["providerStatus", "jobs"],
+      settings: ["vault", "browserProfiles", "integrationCatalog", "integrations"],
+    };
+    const resources = new Set<WorkspaceResource>(openDrawer ? drawerResources[openDrawer] : []);
+    if (toolsOpen) {
+      for (const key of ["jobs", "monitors", "datasets", "contracts", "supportEscalations", "documents"] as const) {
+        resources.add(key);
+      }
+    }
+    if (handoffDocumentId) resources.add("documents");
+    let active = true;
+    queueMicrotask(() => {
+      if (active) for (const key of resources) void refreshWorkspace(key);
+    });
+    return () => { active = false; };
+  }, [isAuthenticated, authLoading, openDrawer, toolsOpen, handoffDocumentId, refreshWorkspace]);
+
   const ollamaAvailable = Boolean(providerStatus?.ollama?.available);
 
   useEffect(() => {
-    if (!isAuthenticated || !hasProviderStatus) return;
+    if (!isAuthenticated || authLoading) return;
     let active = true;
     let pending = false;
+    let delay = 15000;
+    let timer = 0;
+    const schedule = () => { window.clearTimeout(timer); if (active) timer = window.setTimeout(checkProvider, delay); };
     const checkProvider = async () => {
-      if (pending || document.hidden) return;
+      if (pending) return;
+      if (document.hidden) { schedule(); return; }
       pending = true;
       try {
         const status = await askApi.getProviderStatus();
         if (active) setProviderStatus(status);
+        delay = status.ollama?.available ? 60000 : Math.min(delay * 2, 120000);
       } catch {
         // Keep the last successful status on a transient API error.
+        delay = Math.min(delay * 2, 120000);
       } finally {
         pending = false;
+        schedule();
       }
     };
-    const timer = window.setInterval(checkProvider, ollamaAvailable ? 60000 : 10000);
-    document.addEventListener("visibilitychange", checkProvider);
+    const onVisibility = () => { if (!document.hidden) { window.clearTimeout(timer); void checkProvider(); } };
+    schedule();
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       active = false;
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", checkProvider);
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [isAuthenticated, hasProviderStatus, ollamaAvailable]);
+  }, [isAuthenticated, authLoading, identity]);
 
   const loadConversationMessages = useCallback(
     async (convId: string) => {
       if (!isAuthenticated) return;
       const sequence = ++conversationLoadRef.current;
+      setLoadingMessages(true);
       try {
         const msgs = await askApi.listMessages(convId, 50);
         if (sequence !== conversationLoadRef.current) return;
@@ -334,6 +403,8 @@ function AskWorkspaceInner() {
       } catch (err) {
         if (sequence !== conversationLoadRef.current) return;
         setResourceErrors((prev) => ({ ...prev, messages: err }));
+      } finally {
+        if (sequence === conversationLoadRef.current) setLoadingMessages(false);
       }
     },
     [isAuthenticated]
@@ -350,12 +421,12 @@ function AskWorkspaceInner() {
 
   const loadMoreConversations = async () => {
     if (conversationPageLock.current) return;
-    const requestId = workspaceRequestSequence.current;
+    const requestId = workspaceRequests.current.conversations;
     conversationPageLock.current = true;
     setLoadingConversations(true);
     try {
       const page = await askApi.listConversations("", 50, conversations.length);
-      if (requestId !== workspaceRequestSequence.current) return;
+      if (requestId !== workspaceRequests.current.conversations) return;
       setConversations(previous => [...previous, ...page.filter(item => !previous.some(p => p.id === item.id))]);
       setConversationsHaveMore(page.length === 50);
     } catch (err) {
@@ -415,6 +486,8 @@ function AskWorkspaceInner() {
     params.set("mode", mode);
     params.set("depth", depth);
     if (activeConversationId) params.set("conv", activeConversationId);
+    if (handoffRef.current.shipment) params.set("shipment", handoffRef.current.shipment);
+    if (handoffRef.current.listings) params.set("listings", handoffRef.current.listings);
     router.replace(`/ask?${params.toString()}`, { scroll: false });
   }, [mode, depth, activeConversationId, router]);
 
@@ -436,30 +509,49 @@ function AskWorkspaceInner() {
 
       let stopped = false;
       let lastSeq = 0;
-      let polling = false;
+      let eventPending = false;
+      let jobCheckPending = false;
+      let sawActivity = job.status === "running";
+      let nextJobCheckAt = Date.now() + 15000;
+      let failures = 0;
+      let nextPollAt = 0;
       let eventStop: (() => void) | null = null;
+      const eventBatcher = createAskEventBatcher((batch) => {
+        if (stopped || version !== streamVersionRef.current) return;
+        setStreamWarning(false);
+        setEvents(previous => mergeAskEvents(previous, batch));
+      });
       const pollTimer = window.setInterval(() => {
-        if (polling || stopped) return;
-        polling = true;
+        if (stopped || document.hidden || Date.now() < nextPollAt) return;
+        if (!eventPending) readEvents();
+        if (Date.now() >= nextJobCheckAt) checkJob();
+      }, 2500);
+      function retryLater() {
+        if (stopped) return;
+        failures += 1;
+        nextPollAt = Date.now() + Math.min(2500 * 2 ** failures, 30000);
+        setStreamWarning(true);
+      }
+      function checkJob() {
+        if (stopped || jobCheckPending) return;
+        jobCheckPending = true;
+        nextJobCheckAt = Date.now() + 15000;
         void askApi.getJob(job.id).then((latest) => {
-          if (stopped) return;
+          if (stopped || version !== streamVersionRef.current) return;
           setActiveJob(latest);
           if (latest.status === "completed") trackResearchCompletionOnce(latest.id);
           if (["completed", "partial", "failed", "cancelled"].includes(latest.status)) finish();
-          else readEvents();
-        }).catch(() => undefined).finally(() => { polling = false; });
-      }, 5000);
+        }).catch(retryLater).finally(() => { jobCheckPending = false; });
+      }
       const finish = () => {
         if (stopped) return;
         stopped = true;
         if (version === streamVersionRef.current) setStreamWarning(false);
         window.clearInterval(pollTimer);
         eventStop?.();
+        eventBatcher.dispose();
         sseStopRef.current = null;
         void Promise.all([
-          askApi.getJob(job.id).then((latest) => { if (version === streamVersionRef.current) setActiveJob(latest); }).catch((err) => {
-            setResourceErrors((prev) => ({ ...prev, jobs: err }));
-          }),
           askApi.getJobResults(job.id).then((res) => {
             if (version !== streamVersionRef.current) return;
             setResults(res);
@@ -480,17 +572,20 @@ function AskWorkspaceInner() {
         ]);
       };
       function readEvents() {
-        eventStop?.();
+        if (eventPending || stopped) return;
+        eventPending = true;
+        let failed = false;
         eventStop = subscribeJobEvents(
         job.id,
         lastSeq,
         (ev) => {
           if (stopped) return;
-          setStreamWarning(false);
           lastSeq = Math.max(lastSeq, ev.seq);
-          setEvents((prev) =>
-            prev.some((p) => p.seq === ev.seq) ? prev : [...prev, ev]
-          );
+          eventBatcher.push(ev);
+          if (!sawActivity) {
+            sawActivity = true;
+            checkJob();
+          }
           if (
             ev.event_type === "completed" ||
             ev.event_type === "failed" ||
@@ -498,16 +593,21 @@ function AskWorkspaceInner() {
           ) {
             // A retried job retains events from earlier attempts. Check the
             // current persisted status before treating a replay as terminal.
-            void askApi.getJob(job.id).then((latest) => {
-              if (stopped || version !== streamVersionRef.current) return;
-              setActiveJob(latest);
-              if (latest.status === "completed") trackResearchCompletionOnce(latest.id);
-              if (["completed", "partial", "failed", "cancelled"].includes(latest.status)) finish();
-            }).catch(() => { if (!stopped) setStreamWarning(true); });
+            nextJobCheckAt = Date.now();
+            checkJob();
           }
         },
         () => {
-          if (!stopped && version === streamVersionRef.current) setStreamWarning(true);
+          failed = true;
+          if (version === streamVersionRef.current) retryLater();
+        },
+        () => {
+          eventPending = false;
+          if (!failed && !stopped) {
+            failures = 0;
+            nextPollAt = 0;
+            setStreamWarning(false);
+          }
         }
         );
       }
@@ -516,6 +616,7 @@ function AskWorkspaceInner() {
         stopped = true;
         window.clearInterval(pollTimer);
         eventStop?.();
+        eventBatcher.dispose();
       };
     },
     [loadConversationMessages, refreshWorkspace]
@@ -564,6 +665,10 @@ function AskWorkspaceInner() {
         setConversations((prev) => [created, ...prev]);
       }
 
+      const routing = payload.extraParams.routing as { profile?: string } | undefined;
+      const effectivePolicy = webConsent && policyMode === "auto_local_first" && routing?.profile !== "local_only"
+        && payload.extraParams.policy_mode === "local_only"
+        ? "auto_local_first" : (payload.extraParams.policy_mode || policyMode);
       const res = await askApi.sendMessage(convId, {
         content: payload.goal,
         mode: payload.mode,
@@ -571,14 +676,16 @@ function AskWorkspaceInner() {
         filters: payload.filters,
         attachments: payload.attachments,
         max_records: payload.maxRecords,
-        budget: { ...payload.budget, policy_mode: policyMode },
+        budget: { ...payload.budget, policy_mode: effectivePolicy },
         output_schema: payload.outputSchema,
         vault_secret_refs: payload.vaultSecretRefs,
         browser_profile_id: payload.browserProfileId,
         agent_template: payload.agentTemplate || null,
         reasoning_effort: payload.reasoningEffort,
-        extra_params: { ...payload.extraParams, policy_mode: policyMode, response_language: locale,
-          ...(searchParams.get("shipment") ? { trade_shipment_id: searchParams.get("shipment") } : {}) },
+        extra_params: { ...payload.extraParams, policy_mode: effectivePolicy, web_consent: webConsent && effectivePolicy !== "local_only", directory_search_consent: directoryConsent && webConsent && effectivePolicy !== "local_only", response_language: locale,
+          ...(handoffRef.current.shipment ? { trade_shipment_id: handoffRef.current.shipment } : {}),
+          ...(handoffRef.current.biFilters ? { bi_filters: handoffRef.current.biFilters } : {}),
+          ...(handoffRef.current.listings ? { listing_ids: handoffRef.current.listings.split(",").slice(0, 4) } : {}) },
       });
 
       threadScroll.current = { kind: "bottom" };
@@ -591,6 +698,24 @@ function AskWorkspaceInner() {
     } finally {
       submitLockRef.current = false;
       setSubmitting(false);
+    }
+  };
+
+  const handleJobAction = async (action: "cancel" | "retry", jobId: string) => {
+    if (jobActionLock.current) return;
+    jobActionLock.current = true;
+    setJobActionPending(true);
+    const version = streamVersionRef.current;
+    try {
+      const job = action === "cancel" ? await askApi.cancelJob(jobId) : await askApi.retryJob(jobId);
+      if (version !== streamVersionRef.current) return;
+      if (action === "retry" && activeConversationId) attachJobStream(job, activeConversationId);
+      else { setActiveJob(job); setNotice("Job cancellation requested."); }
+    } catch (err) {
+      if (version === streamVersionRef.current) setError(err);
+    } finally {
+      jobActionLock.current = false;
+      setJobActionPending(false);
     }
   };
 
@@ -651,16 +776,32 @@ function AskWorkspaceInner() {
 
   const closeMobileSidebar = useCallback(() => setMobileSidebarOpen(false), []);
   const [composerKey, setComposerKey] = useState(0);
-  const [composerGoal, setComposerGoal] = useState("");
+  const [composerGoal, setComposerGoal] = useState(() => (searchParams.get("question") || "").slice(0, 4000));
+  useEffect(() => {
+    if (!searchParams.get("bi") || !isAuthenticated || !user || !org) return;
+    try {
+      const raw = sessionStorage.getItem("agroverse:bi-question");
+      sessionStorage.removeItem("agroverse:bi-question");
+      if (!raw) return;
+      const handoff = JSON.parse(raw) as { user: string; org: string; prompt: string; filters?: Record<string, unknown> };
+      if (handoff.user === user.id && handoff.org === org.id && typeof handoff.prompt === "string") {
+        handoffRef.current.biFilters = handoff.filters;
+        void Promise.resolve().then(() => setComposerGoal(handoff.prompt.slice(0, 4000)));
+      }
+    } catch { /* Ignore invalid or unavailable session storage. */ }
+  }, [searchParams, isAuthenticated, user, org]);
 
   const selectConversation = (id: string | null) => {
     if (submitLockRef.current) return;
+    setHandoffDocumentId(null);
+    handoffRef.current = { shipment: null, listings: null };
     streamVersionRef.current += 1;
     conversationLoadRef.current += 1;
     sseStopRef.current?.();
     sseStopRef.current = null;
     setActiveConversationId(id);
     setMessages([]);
+    setLoadingMessages(Boolean(id));
     setHistoryCursor(null);
     setResults(null);
     setActiveJob(null);
@@ -688,7 +829,7 @@ function AskWorkspaceInner() {
     }).catch(setError);
   };
 
-  const downloadReport = (id: string) => {
+  const downloadReport = useCallback((id: string) => {
     void (async () => {
       try {
         const report = await apiFetch<Blob>(askApi.reportUrl(id), { responseType: "blob" });
@@ -700,12 +841,14 @@ function AskWorkspaceInner() {
         window.setTimeout(() => URL.revokeObjectURL(url), 5000);
       } catch (error) { setError(error); }
     })();
-  };
+  }, []);
 
   const handleInspectDocument = useCallback(async (citation: AskCitation) => {
+    const request = ++citationRequestRef.current;
     setInspectedCitation(citation);
     setInspectedChunks(null);
     setChunksError(null);
+    setChunksLoading(false);
     if (!citation.document_id) return;
     setChunksLoading(true);
     try {
@@ -713,11 +856,11 @@ function AskWorkspaceInner() {
         page_number: citation.page_number ?? undefined,
         chunk_index: citation.chunk_index ?? undefined,
       });
-      setInspectedChunks(data);
+      if (request === citationRequestRef.current) setInspectedChunks(data);
     } catch (err) {
-      setChunksError(err instanceof Error ? err.message : "Could not load document chunks.");
+      if (request === citationRequestRef.current) setChunksError(err instanceof Error ? err.message : "Could not load document chunks.");
     } finally {
-      setChunksLoading(false);
+      if (request === citationRequestRef.current) setChunksLoading(false);
     }
   }, []);
 
@@ -762,7 +905,7 @@ function AskWorkspaceInner() {
   }
 
   return (
-    <div className="ask-workspace">
+    <div className={`ask-workspace ${styles.workspace}`}>
       <header className="ask-workspace-header">
         <div className="ask-workspace-title">
           <button type="button" className="ask-sidebar-desktop-toggle" aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
@@ -771,7 +914,7 @@ function AskWorkspaceInner() {
             aria-expanded={mobileSidebarOpen} onClick={() => setMobileSidebarOpen(true)}><PanelLeft size={20} /></button>
           <div><h1>ASK AI</h1><p>Agricultural research workspace</p>
             {providerStatus && <span className={`ask-provider-status ${ollamaAvailable ? "is-connected" : ""}`} role="status">
-              <span aria-hidden="true" />{ollamaAvailable ? "Local AI connected" : "Local AI offline · Deterministic mode"}
+              <span aria-hidden="true" />{ollamaAvailable ? "Local AI connected" : "Local AI offline"}
             </span>}
           </div>
         </div>
@@ -816,6 +959,8 @@ function AskWorkspaceInner() {
       {error ? <div className="mb-4"><ErrorBanner error={error} /></div> : null}
       {Object.entries(resourceErrors).map(([key, resourceError]) => {
         const resource = key as WorkspaceResource;
+        if (resource === "conversations" || resource === "datasets" ||
+            (!toolsOpen && !openDrawer && !["messages", "jobResults"].includes(resource))) return null;
         return (
           <div key={resource} className="mb-3">
             <ErrorBanner
@@ -870,6 +1015,10 @@ function AskWorkspaceInner() {
         instances={instances}
         policyMode={policyMode}
         setPolicyMode={setPolicyMode}
+        webConsent={webConsent}
+        setWebConsent={setWebConsent}
+        directoryConsent={directoryConsent}
+        setDirectoryConsent={setDirectoryConsent}
         onOpenGmailConnect={() => setGmailOpen(true)}
         onRefreshAll={() => void refreshWorkspace()}
         onNotice={(m) => setNotice(m)}
@@ -880,31 +1029,40 @@ function AskWorkspaceInner() {
         <div className={`ask-workspace-shell ${sidebarCollapsed ? "is-sidebar-collapsed" : ""}`}>
           <AskSidebar conversations={conversations} datasets={datasets} activeId={activeConversationId}
             mobileOpen={mobileSidebarOpen} collapsed={sidebarCollapsed} onClose={closeMobileSidebar}
+            historyError={Boolean(resourceErrors.conversations)} datasetsError={Boolean(resourceErrors.datasets)}
+            onRetryHistory={() => retryResource("conversations")} onRetryDatasets={() => retryResource("datasets")}
             hasMore={conversationsHaveMore} loadingMore={loadingConversations} onLoadMore={() => void loadMoreConversations()}
+            onRename={async (id, title) => {
+              const updated = await askApi.renameConversation(id, title);
+              setConversations(previous => previous.map(item => item.id === id ? updated : item));
+            }}
+            onDelete={async (id) => {
+              await askApi.deleteConversation(id);
+              setConversations(previous => previous.filter(item => item.id !== id));
+              if (activeConversationId === id) selectConversation(null);
+            }}
             onNew={() => selectConversation(null)} onSelect={selectConversation} onDataset={selectSavedDataset} />
-          <div className="ask-chat-column">
+          <div className={`ask-chat-column ${!activeConversationId && messages.length === 0 ? "is-new-chat" : ""}`}>
             <section ref={threadRef} className="ask-thread" aria-label="Conversation" aria-live="polite" tabIndex={0}>
               {historyCursor && <button type="button" className="btn-secondary" disabled={loadingOlder}
                 onClick={() => void loadOlderMessages()}>{loadingOlder ? "Loading earlier messages…" : "Load earlier messages"}</button>}
-              {messages.length === 0 ? (
+              {loadingMessages && messages.length === 0 ? (
+                <p role="status" className="ask-sidebar-empty">Loading conversation…</p>
+              ) : activeConversationId && messages.length === 0 ? (
+                <p role="status" className="ask-sidebar-empty">{resourceErrors.messages ? "Conversation could not be loaded." : "This conversation has no messages yet."}</p>
+              ) : messages.length === 0 ? (
                 <div className="ask-thread-empty">
-                  <div className="ask-empty-icon"><Search size={24} aria-hidden="true" /></div>
-                  <h2>What would you like to research?</h2>
-                  <p>Ask a question about agricultural trade. Review the sources and limitations in each answer.</p>
-                  <div className="ask-prompt-suggestions" aria-label="Suggested questions">
-                    {SUGGESTED_PROMPTS.map((prompt) => <button type="button" key={prompt} onClick={() => {
-                      setComposerGoal(label(prompt));
-                      document.getElementById("ask-goal")?.focus();
-                    }}><Sparkles size={16} aria-hidden="true" />{label(prompt)}</button>)}
-                  </div>
+                  <div className="ask-empty-icon"><Sparkles size={24} aria-hidden="true" /></div>
+                  <h2>How can I help with trade?</h2>
+                  <p>Research markets, compare suppliers and prepare sourcing requests with AGROVERSE ASK.</p>
                 </div>
               ) : messages.map((message) => (
                 <AskMessageContent key={message.id} message={message}
-                  onInspect={(citation) => void handleInspectDocument(citation)} onDownload={downloadReport} />
+                  onInspect={handleInspectDocument} onDownload={downloadReport} />
               ))}
             </section>
             {activeJob && <AskJobProgress job={activeJob} events={events} />}
-            {streamWarning && <p role="status" className="ask-upload-error">Live events are unavailable. ASK is checking the saved job status.</p>}
+            {streamWarning && <p role="status" className="ask-upload-error">The connection was interrupted. ASK will keep checking the saved job status.</p>}
             <div className="ask-composer-dock">
               {canBuy && messages.some(m => m.role === "user") && <button type="button" className="btn-secondary mb-2" onClick={() => {
                 const question = [...messages].reverse().find(m => m.role === "user")?.content || "";
@@ -912,18 +1070,22 @@ function AskWorkspaceInner() {
                 else setNotice("Unable to transfer this question. Open an RFQ and enter the details manually.");
               }}>Draft RFQ from latest question</button>}
               <AskComposer key={composerKey} mode={mode} setMode={setMode} depth={depth} setDepth={setDepth}
-                activeJob={activeJob} submitting={submitting} goal={composerGoal} setGoal={setComposerGoal}
+                activeJob={activeJob} submitting={submitting} jobActionPending={jobActionPending} goal={composerGoal} setGoal={setComposerGoal}
+                initialDocument={documents.find(d => d.id === handoffDocumentId)}
                 vaultSecrets={vaultSecrets} browserProfiles={browserProfiles}
                 installedModels={providerStatus?.ollama?.installed_models || providerStatus?.ollama?.models || []}
-                onSubmit={handleComposerSubmit} onUploadAttachment={(file) => askApi.uploadDocument(file)}
-                onCancel={(jobId) => void askApi.cancelJob(jobId).then((job) => {
-                  setActiveJob(job); setNotice("Job cancellation requested.");
-                }).catch(setError)}
-                onRetry={(jobId) => void askApi.retryJob(jobId).then((job) => {
-                  if (activeConversationId) attachJobStream(job, activeConversationId);
-                }).catch(setError)}
+                onSubmit={async payload => { const ok = await handleComposerSubmit(payload);
+                  if (ok) setHandoffDocumentId(null); return ok; }} onUploadAttachment={(file) => askApi.uploadDocument(file)}
+                onCancel={(jobId) => void handleJobAction("cancel", jobId)}
+                onRetry={(jobId) => void handleJobAction("retry", jobId)}
                 onQuickAction={(kind, params) => void handleQuickAction(kind, params)} />
             </div>
+            {!activeConversationId && messages.length === 0 && <div className="ask-prompt-suggestions" aria-label="Suggested questions">
+              {SUGGESTED_PROMPTS.map((prompt) => <button type="button" key={prompt} onClick={() => {
+                setComposerGoal(label(prompt));
+                document.getElementById("ask-goal")?.focus();
+              }}><Sparkles size={16} aria-hidden="true" />{label(prompt)}</button>)}
+            </div>}
             <details id="ask-workspace-tools" className="ask-results-tools" open={toolsOpen}
               onToggle={(event) => setToolsOpen(event.currentTarget.open)}>
               <summary>Research tools and detailed results</summary>
@@ -1017,6 +1179,7 @@ function AskWorkspaceInner() {
         loading={chunksLoading}
         error={chunksError}
         onClose={() => {
+          citationRequestRef.current += 1;
           setInspectedCitation(null);
           setInspectedChunks(null);
           setChunksError(null);

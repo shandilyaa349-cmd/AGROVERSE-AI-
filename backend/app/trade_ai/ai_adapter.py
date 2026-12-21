@@ -271,7 +271,7 @@ class AIAdapterManager:
             return self.ollama
         return self.deterministic if self.allow_deterministic_fallback else self.deterministic
 
-    def get_status(self) -> AIStatusResponse:
+    def get_status(self, organization_id: str | None = None) -> AIStatusResponse:
         deterministic = self.mode == AIProviderType.DETERMINISTIC
         ollama_ok = False if deterministic else self.ollama.is_available()
         openai_ok = False if deterministic else self.openai_compat.is_available()
@@ -302,6 +302,8 @@ class AIAdapterManager:
         system_prompt: str = "",
         max_tokens: int = 350,
         use_ai: bool = True,
+        organization_id: str | None = None,
+        request_type: str = "research",
     ) -> tuple[str, str]:
         """Return a completion, or raise an explicit provider error in secure mode."""
         if not use_ai:

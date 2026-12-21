@@ -1,5 +1,10 @@
 # Release Gates
 
+## AI quality gate
+
+See [ASK quality and recovery](ASK_QUALITY.md) for deterministic baseline checks,
+human review requirements and the security tests that block release.
+
 ## 2026-12-16 final integration audit
 
 Staging and production remain **NO-GO**. See the [final integration audit](FINAL_INTEGRATION_AUDIT_2026-12-16.md) for current local evidence and outstanding checks.

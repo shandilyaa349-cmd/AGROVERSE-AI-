@@ -1,3 +1,4 @@
+import { createAskEventParser } from "./ask-sse";
 import { API_BASE_URL } from "./constants";
 import { apiFetch, getStoredTokens } from "./api";
 import type {
@@ -17,6 +18,7 @@ import type {
   BrowserSession,
   ContractTrackerResult,
   ContractTrackerRunSummary,
+  ContactObservation,
   DatasetDefinition,
   GmailConnectionStatus,
   GoogleDriveFileItem,
@@ -37,6 +39,49 @@ import type {
 
 export const API_ORIGIN = API_BASE_URL.replace(/\/api\/v1$/, "");
 export const ASK_API_BASE = `${API_ORIGIN}/api/ask`;
+
+/** Opens a Maps search using our own recorded name and location, without reading Maps data. */
+export function googleMapsSearchUrl(name: string, city?: string | null, country?: string | null): string | null {
+  const parts = [name, city, country].map(value => value?.trim()).filter(Boolean);
+  if (!name.trim() || parts.join(" ").length > 1500) return null;
+  const url = new URL("https://www.google.com/maps/search/");
+  url.searchParams.set("api", "1");
+  url.searchParams.set("query", parts.join(", "));
+  return url.toString();
+}
+
+export function isPublicBusinessContact(contact: ContactObservation): boolean {
+  if (contact.opt_out_status === "opted_out" || !["email", "phone", "whatsapp"].includes(contact.contact_type)) return false;
+  try {
+    const url = new URL(contact.source_url || "");
+    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) return false;
+  } catch { return false; }
+  return Boolean(contact.is_published_official || contact.notes?.startsWith("Published on fetched page")
+    || contact.notes?.startsWith("Published with a business contact label"));
+}
+
+export function publishedBusinessContacts(company: import("./ask-types").DiscoveredCompany): ContactObservation[] {
+  return (company.contacts || []).filter(isPublicBusinessContact).filter(contact => Boolean(businessContactHref(contact))).filter(contact =>
+    company.evidence?.some(e => e.field_name === "business_" + contact.contact_type
+      && e.field_value === contact.normalized_value && e.source_url === contact.source_url
+      && e.source_type === "public_web" && Boolean(e.excerpt)))
+    .sort((a, b) => {
+      const priority = (contact: ContactObservation) => contact.contact_type === "email"
+        ? ({ sales: 0, trade: 1, purchase: 2, general: 3 }[contact.label || "general"] ?? 3)
+        : contact.contact_type === "phone" ? 4 : 5;
+      return priority(a) - priority(b) || Number(b.is_published_official) - Number(a.is_published_official);
+    });
+}
+
+export function businessContactHref(contact: ContactObservation): string | null {
+  const value = contact.normalized_value || "";
+  if (contact.contact_type === "email" &&
+      /^(?:info|sales|exports?|imports?|buying|procurement|purchasing|purchase|trade|contact|enquiries|inquiries|office)(?:[._-](?:sales|exports?|imports?|trade|office|department|dept))?@[a-z0-9.-]+\.[a-z]{2,}$/i.test(value)) {
+    return "mailto:" + value;
+  }
+  if (["phone", "whatsapp"].includes(contact.contact_type) && /^\+?\d{8,15}$/.test(value)) return "tel:" + value;
+  return null;
+}
 
 export const askApi = {
   listDocuments: () => apiFetch<AskDocument[]>(`${ASK_API_BASE}/documents`),
@@ -78,6 +123,11 @@ export const askApi = {
   deleteConversation: (conversationId: string) =>
     apiFetch<void>(`${ASK_API_BASE}/conversations/${conversationId}`, {
       method: "DELETE",
+    }),
+
+  renameConversation: (conversationId: string, title: string) =>
+    apiFetch<AskConversation>(`${ASK_API_BASE}/conversations/${conversationId}`, {
+      method: "PATCH", body: JSON.stringify({ title }),
     }),
 
   listMessages: (conversationId: string, limit?: number, before?: string) =>
@@ -533,7 +583,8 @@ export function subscribeJobEvents(
   jobId: string,
   sinceSeq: number,
   onEvent: (event: AskAgentEvent) => void,
-  onError?: (err: unknown) => void
+  onError?: (err: unknown) => void,
+  onComplete?: () => void
 ): () => void {
   const controller = new AbortController();
 
@@ -559,55 +610,36 @@ export function subscribeJobEvents(
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
-      let buffer = "";
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const chunks = buffer.split("\n\n");
-        buffer = chunks.pop() || "";
-
-        for (const chunk of chunks) {
-          let seqNum = sinceSeq;
-          let eventType = "evidence";
-          const dataLines: string[] = [];
-
-          for (const line of chunk.split("\n")) {
-            if (line.startsWith("id:")) {
-              const parsed = Number(line.slice(3).trim());
-              if (!Number.isNaN(parsed)) seqNum = parsed;
-            } else if (line.startsWith("event:")) {
-              eventType = line.slice(6).trim();
-            } else if (line.startsWith("data:")) {
-              dataLines.push(line.slice(5).trim());
-            }
-          }
-
-          if (dataLines.length > 0) {
-            try {
-              const parsedData = JSON.parse(dataLines.join("\n")) as Record<string, unknown>;
-              onEvent({
-                job_id: jobId,
-                seq: typeof parsedData.seq === "number" ? parsedData.seq : seqNum,
-                event_type: (parsedData.event_type as AskAgentEvent["event_type"]) || (eventType as AskAgentEvent["event_type"]),
-                payload_json:
-                  (parsedData.payload_json as Record<string, unknown>) || parsedData,
-                created_at:
-                  typeof parsedData.created_at === "string"
-                    ? parsedData.created_at
-                    : undefined,
-              });
-            } catch {
-              // ignore non-JSON keepalive
-            }
-          }
+      const parse = createAskEventParser(({ id, event, data }) => {
+        let parsed: Record<string, unknown>;
+        try { parsed = JSON.parse(data) as Record<string, unknown>; }
+        catch { return; }
+        if (!parsed || typeof parsed !== "object") return;
+        const seq = typeof parsed.seq === "number" ? parsed.seq : Number(id);
+        if (!Number.isSafeInteger(seq) || seq < 0) return;
+        const eventType = (parsed.event_type || event || "evidence") as AskAgentEvent["event_type"];
+        onEvent({
+          job_id: jobId, seq, event_type: eventType,
+          payload_json: (parsed.payload_json as Record<string, unknown>) || parsed,
+          created_at: typeof parsed.created_at === "string" ? parsed.created_at : undefined,
+        });
+      });
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          parse(decoder.decode(value, { stream: true }));
         }
+        parse(decoder.decode(), true);
+      } finally {
+        reader.releaseLock();
       }
     } catch (err) {
       if (!controller.signal.aborted && onError) {
         onError(err);
       }
+    } finally {
+      onComplete?.();
     }
   };
 

@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bell, Bookmark, ClipboardList, Home, LayoutGrid, LogOut, Menu, MessageSquare, Package, Search, Settings, Store, X } from "lucide-react";
+import { BarChart3, Bell, Bookmark, ClipboardList, Home, LayoutGrid, LogOut, Menu, MessageSquare, Package, Search, Settings, Store, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { InstallAppButton } from "@/components/PwaProvider";
 import { LanguagePicker, useI18n } from "@/components/LocaleProvider";
@@ -37,6 +37,7 @@ export function MobileNavigation() {
     { href: "/about", label: "About", icon: MessageSquare },
     ...(isAuthenticated ? [
       { href: "/dashboard", label: "Dashboard", icon: LayoutGrid },
+      { href: "/business-intelligence", label: "Business Intelligence", icon: BarChart3 },
       { href: "/orders", label: "Orders", icon: Package },
       { href: "/shortlist", label: "Shortlist", icon: Bookmark },
       { href: "/sourcing", label: "Sourcing recommendations", icon: Search },

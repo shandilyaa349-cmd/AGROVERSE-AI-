@@ -182,3 +182,246 @@ Exposes 8 narrow, tenant/token-authorized read/research tools (no raw SQL/admin/
 6. `ask_verify_company(company_name, country_code, registration_id?, registry_type?)`
 7. `ask_get_job(job_id)`
 8. `ask_export_dataset(dataset_id, format)` (respects tenant ownership & CSV sanitization)
+# Public company discovery and TinyFish
+
+ASK uses the existing provider router for Gemini, Groq, NVIDIA, OpenRouter and
+Ollama. Configure model credentials in Settings → AI Providers. The answer
+model and web retrieval are separate permissions. Local Only blocks web
+retrieval. In ASK Settings select Auto (Local Default + Cloud Fallback) and
+explicitly enable public web retrieval for the session to permit it. The
+model selector still controls model destinations and cloud consent separately.
+
+For TinyFish, set the following in the server's local environment or ignored
+local `.env` file. Keep the key out of the frontend and Git.
+
+```dotenv
+ASK_OPTIONAL_INTEGRATIONS_ENABLED=true
+ASK_PUBLIC_WEB_ENABLED=true
+ASK_ALLOW_PAID_PROVIDERS=true
+TINYFISH_ENABLED=true
+TINYFISH_MODE=primary
+TINYFISH_API_KEY=
+```
+
+The paid-provider flag permits potentially billable requests. Leave it false
+unless the operator authorizes the cost. `fallback` uses TinyFish after the
+configured private search service. Restart the API and research worker after
+changing settings. The settings drawer can run one explicitly confirmed public
+search test as an admin. A configured key alone does not establish a connection.
+The test consumes a research allowance and may incur provider usage.
+Remote TinyResearch is a separate operation. It requires explicit
+`tinyfish_research_consent`, `web_consent` and a `tinyfish_research_mode` of
+`deep` or `max` in the authorized request. It sends the full research goal
+to TinyFish and may incur charges. Ordinary searches never start it.
+
+Search only sends recognized commodity terms, role and country to TinyFish.
+Directory results are reference links. Discovery avoids fetching the listed
+directories, and searches for same-host contact pages within the URL budget.
+Business-role email addresses must match the page hostname. Phone and
+WhatsApp values require a nearby explicit label. These observations do not
+establish ownership, deliverability, consent or current buying demand.
+Results require human review. Saving to a shortlist does not send outreach.
+An absent source, contact or country remains unconfirmed.
+
+## Directory access review
+
+Reviewed 2026-12-21. Terms may change. The registry in
+`backend/app/trade_ai/ask/sourcing_sources.py` is reference-only. Obtain
+permission or an appropriately licensed API before automated directory use.
+
+| Source | Access guidance |
+| --- | --- |
+| [APEDA](https://apeda.gov.in/exporter-directory) | Public directory. [Copyright policy](https://apeda.gov.in/sites/default/files/documents/2024-07/Copyright_Policy.pdf) requires permission for reproduction. |
+| [FIEO](https://fieo.org/ViewExporters.php) | Public directory. Automated reuse permission remains unconfirmed. |
+| [IndiaMART](https://www.indiamart.com/terms-of-use.html) | Systematic retrieval requires written permission. |
+| [TradeIndia](https://www.tradeindia.com/about-us/terms/terms_01.html) | Automated downloading requires written consent. |
+| [Alibaba](https://cdn.contract.alibaba.com/terms/b_platform_service_agreement/20260629111612931/20260629111612931.html?lng=en) | Systematic retrieval requires permission. |
+| [Global Sources](https://s.globalsources.com/SITE/TERMSOFUSE.HTM) | Reuse is restricted. Review licensing before automation. |
+| [Kompass](https://gb.kompass.com/l/terms-of-use) | Database use is subject to licence and scope restrictions. |
+| [TradeKey](https://www.tradekey.com/) | Applicable terms could not be confirmed. Obtain permission before automation. |
+| [go4WorldBusiness](https://www.go4worldbusiness.com/terms) | Systematic retrieval and compilation are prohibited. |
+| [Dubai Chambers](https://www.dubaichambers.com/en/terms-and-conditions/) | Restricted areas and reproduction require authorization. |
+
+See [TinyFish Search documentation](https://docs.tinyfish.ai/tinysearch/reference)
+for authentication and error codes. Live service availability and quotas
+require an authorized connection test.
+
+### Licensed directory discovery
+
+Directory discovery is off by default. After obtaining permission for the
+specific use, an operator may set `ASK_DIRECTORY_SEARCH_ALLOWED_DOMAINS` to
+comma-separated exact domains from the registry above. The setting does not
+grant a licence. No directory pages are fetched. ASK uses indexed titles as
+search hints, looks up at most three candidate company websites through
+TinyFish, and requires matching identity and fetched commodity/country evidence.
+Directory links remain unverified references and directory contact snippets
+are discarded. Different published values for the same contact purpose across
+pages are flagged for review. Multiple office numbers can be legitimate.
+
+Buyer Finder and ASK lead results offer Google Maps search links built from
+the recorded company name and location. Buyer Finder also offers a separate
+Maps search for the entered commodity, business type, city and country. These
+links open Maps in the user's browser. Maps listings are not imported, cached,
+or treated as evidence of buying activity or published contact information.
+Contact links and evidence continue to come from separately fetched public
+company pages. A Maps search can return several businesses with similar names,
+so users should confirm the listing before relying on it.
+
+Public company research follows same-host Contact, About, Sales and Export
+links discovered on a fetched company page, within the existing URL and time
+budget. Contact pages are prioritized when the budget cannot cover every link.
+Local public-page fetches use at most three concurrent workers, preserve result
+order, and retain the existing per-URL timeout and network validation. The ASK
+answer includes one seven-column lead table with cited contacts, a source and
+matching reason, and an explicit last-checked date. A requested count is an
+upper bound; the configured URL and job budgets can yield fewer leads.
+Authorized TinyFish directory candidate lookups use
+`TINYFISH_MAX_PARALLEL_SEARCHES` concurrent searches (default 1, maximum 3).
+The job reserves step budget before dispatch. Duplicate public queries are
+skipped. Stop prevents queued lookups from starting; in-flight synchronous
+HTTP requests complete or reach their configured timeout. ASK progress shows
+searching, company website checks, contact verification and result preparation
+from persisted job events. Evidence-supported lead names and source links can
+appear before the full answer, with contact details shown after verification.
+Completed job usage records total duration, first evidence-supported lead time,
+search attempts, searches with results and provider errors. Empty search results
+are counted separately from provider errors.
+Email display prioritizes sales, then import/export, then general business
+addresses. A contact is linked to its fetched page and retrieval date. Website
+ownership is marked as reviewed only when it matches an existing verified
+marketplace profile. Otherwise it remains unverified. Different values for the
+same contact purpose are shown for human review rather than silently merged.
+
+The session must opt in to public web search and licensed directory searches.
+The existing paid-provider gate, TinyFish configuration, Local Only policy and
+job time/step/URL limits also apply. A company profile never establishes active
+buying demand. Only an original, recently checked open notice with dates can
+establish that status. Search results can contain fewer companies than requested.
+
+## Local verification
+
+Start the local database, API and frontend with `./scripts/start_local.ps1`
+from the repository root. Open http://127.0.0.1:3001/ask. Use a synthetic
+account and ask “Find UAE buyers for Indian basmati rice.” Review the Leads
+tab, open the evidence link and save a suitable lead to the shortlist.
+If no eligible source is available, review the provider status and web
+consent settings. A directory reference alone is not a company lead.
+
+### Public sourcing in Finder
+
+Sign in and open Buyer Finder or Supplier Finder, then select **Research public
+business contacts**. Enter the commodity and company country, optionally select
+a trade counterpart, and choose a configured model under AI model and privacy
+settings. Public web consent is separate from cloud model consent. Local Only
+blocks web research. Start the request explicitly and use the job panel to
+inspect progress, cancel or retry a failed job. The last job ID is retained
+for the current browser session and checked against the signed-in account.
+
+Finder uses the existing ASK research queue and shortlist endpoint. Contact
+values are observations from public pages. A matching email domain does not
+prove ownership or deliverability. Directory title matches are unverified
+references for manual review. A page mentioning a trade direction or sourcing
+statement does not establish a current order. Missing fields remain unavailable.
+The RFQ action opens the existing draft form without publishing it.
+
+For local setup, follow the server environment example above and restart the
+API and worker after changing configuration. Configure AI credentials in
+Settings → AI Providers. A paid cloud model also requires workspace routing
+permission and explicit per-request consent and budget. TinyFish use can incur
+charges even with a local answer model. Keep paid integration settings disabled
+until an operator approves usage. No live provider connection is implied by
+these settings.
+## Public buying requirements
+
+Buyer Finder → Public requirements → Research public RFQs searches public notices through the existing ASK research job. ASK also recognizes requests such as “Find recent UAE buying requirements for basmati rice” and “Show agricultural RFQs published in the last 7 days.” Use the finder filters for buyer country, delivery country, minimum quantity, publication dates and closing dates. Quantity filters compare kilograms and metric tonnes. Missing fields cannot satisfy a corresponding filter.
+
+Search snippets and company profiles do not establish demand. The notice extractor requires a fetched page with a notice title and an explicit commodity field. It supports labeled lines, definition lists and Markdown tables. An active status additionally requires a matching buyer and notice reference, a matching declared issuer host or government domain, explicit open status, a future closing date, a publication date and a check within 24 hours. A canonical URL, when provided, must match the fetched URL. The closing day remains unknown because a time zone or deadline time may be missing. Past closing dates are expired. Reopened results are reassessed. These checks do not independently establish issuer identity or authenticity. Potential buyers remain in the separate buyer-profile results.
+
+When multiple notices are available, an explicitly selected and authorized model can order the extracted records by relevance. Its response must be a permutation of the supplied indices. It cannot add or edit facts, contacts or sources. Active records remain ahead of unknown and expired records. Cloud ordering requires the existing provider permission, consent and budget. Failure leaves the extracted records intact.
+
+The extractor currently recognizes English labeled fields in page text. Unstructured notices, inaccessible pages and notices lacking issuer or date evidence may be omitted or shown as unknown. Directory sources remain references when automated reuse permission is unconfirmed. No contacts or purchasing intent are inferred. Public contact observations do not establish ownership or deliverability.
+
+Shortlisting stores the selected notice and source in the caller's private research shortlist. Preparing an RFQ opens the existing draft form for review. Neither action sends messages or publishes an RFQ.
+
+Local use starts with `./scripts/start_local.ps1` from the repository root on Windows. Public research requires web consent and the configured public-search policy. TinyFish requires server-side configuration and explicit authorization for potentially paid usage. Keep keys in the server's local environment file or secret store, never in browser configuration. Local Only blocks cloud research. Synthetic tests exercise the notice parser, filtering and private shortlist without contacting providers.
+
+### Lead ranking
+
+Company discovery ranks exact commodity and role evidence first, then the
+requested country, a recently checked open original notice, and the weighted
+score. The score weights commodity 34%, country 21%, activity 18%, trade
+direction 12%, supported business contacts 10%, and dated evidence 5%.
+Potential buyers receive partial activity credit. Official contact credit
+requires a reviewed website match and a matching published excerpt.
+Publication age is distinct from retrieval time. Sources older than 180 days
+are flagged, and undated evidence receives no freshness credit.
+
+Search snippets guide which public pages to inspect and never establish a
+lead. Duplicate company names are merged only with a matching country, or
+when the website identity matches. Saved results retain their rank. Reopening
+results rechecks the 24-hour notice window and flags stale rankings for a
+fresh search. Search and fetch coverage remain limited by the configured
+budgets, and a search may return fewer leads than requested.
+
+### Natural-language sourcing filters
+
+ASK extracts commodity/variety, company role, trade countries, quantity and
+MOQ bounds, price basis, currency, publication dates and contact requirements
+before applying evidence filters. The answer shows the interpreted filters.
+An unqualified "recent" means the last 30 days; removing outdated results
+requires dated evidence within 180 days. Explicit commercial bounds require
+published, non-conflicting terms. Mass comparisons support kilograms and metric
+tonnes. Ambiguous tons or dollar currencies need clarification, and currency
+conversion is not performed.
+
+Follow-ups such as "only UAE companies", "show email and phone" and
+"compare the first three" reuse the caller's saved conversation evidence.
+Saved buying notices are reclassified using their original check timestamp
+when reused. Refresh the search to establish whether a notice is still open.
+Shortlist comparisons use authorized saved records and retain original
+currencies and units. Marketplace selections are limited to four listings;
+the combined shortlist comparison is bounded to ten records. Missing prices,
+quantities or contact evidence remain unavailable. Search and page retrieval
+still depend on configured provider permissions and budgets.
+
+“Find 5 more” runs a fresh permitted search and excludes companies previously
+shown in the same authorized conversation by website or normalized company
+name and country. “Only show companies with official websites” requires a
+reviewed marketplace website match. Search results alone do not prove website
+ownership. ASK states which commodity, country and company type were inherited
+from the previous search. Follow-ups without a usable prior search ask for
+clarification. Original source links and retrieval dates remain attached to
+reused results, and time-sensitive requirements need a fresh check.
+
+The existing ASK memory panel supports review, editing, disabling and
+deletion. Enabled memories are scoped to the requesting user and organization.
+Recognized saved preference keys are `preferred_commodity`, `target_country`,
+`minimum_quantity`, `preferred_currency` and
+`required_business_contacts`. A single supported commodity or country fills
+missing search details. Minimum quantity filters published buying requirements;
+company profiles without published quantities retain an unknown quantity.
+Required business contacts filter leads. Preferred currency is displayed as context without
+converting prices. Explicit question details take precedence. Preferences
+are never treated as evidence of buyer activity or contact ownership.
+
+Supplier searches keep origin and destination separate across short follow-ups.
+"Show only Indian exporters" retains the earlier destination; "suppliers below
+10 tonnes MOQ" requires an explicitly sourced MOQ and excludes unknown values.
+Supplier research tables show sourced MOQ and original-currency price when
+published, with missing terms labeled unavailable. A request expressly asking
+for published supplier contacts excludes profiles without those contact types.
+
+### Trade compliance questions
+
+ASK identifies export/import document and policy questions from the existing
+commodity and trade-lane parser. With public web research explicitly enabled,
+it limits compliance searches to APEDA, DGFT and CBIC domains, plus UAE MOCCAE
+and Dubai Customs for UAE destinations. It cites only successfully fetched
+official pages, shows source publication dates when supplied and retrieval
+dates, and flags older or undated statements. The checklist is for manual
+confirmation: an official page excerpt alone does not establish that a rule
+applies to a specific HS line, shipment or entry point. Missing duty rates,
+certificates and destination requirements remain unverified. Free-form AI
+synthesis is disabled for this path so a configured model cannot fill gaps
+with unsupported compliance claims. TinyFish and public search remain subject
+to existing consent, provider settings and budgets.

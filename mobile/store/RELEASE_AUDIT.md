@@ -1,5 +1,7 @@
 # Native store release audit
 
+The current Android assessment and build instructions are in [Google Play readiness](GOOGLE_PLAY_READINESS.md). The historical notes below describe the 16 December review.
+
 Reviewed 16 December 2026. Local preparation only. No store submission, remote build or cloud change has been authorized.
 
 ## Configuration

@@ -6,7 +6,7 @@ import uuid
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import desc
+from sqlalchemy import desc, or_
 from sqlalchemy.orm import Session
 
 from app.core.database import set_rls_context
@@ -62,7 +62,10 @@ def _build_saved_lead_outs(
         trust = public_trust(db, list(set(companies) | set(product_companies) | set(buyer_companies.values())))
         rfq_buyer_verif = {oid: trust.get(cid, {}).get("status", "unverified") for oid, cid in buyer_companies.items()}
         if obs_ids:
-            for o in db.query(TradeObservation).filter(TradeObservation.id.in_(obs_ids)).all():
+            for o in db.query(TradeObservation).filter(
+                TradeObservation.id.in_(obs_ids), TradeObservation.is_public_aggregate.is_(True),
+                or_(TradeObservation.organization_id.is_(None), TradeObservation.organization_id == auth.org_id),
+            ).all():
                 observations[o.id] = o
     finally:
         set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)

@@ -431,10 +431,13 @@ def import_from_ask(
             )
             .all()
         )
-        raw_email = next(
-            (c.normalized_value for c in contacts if c.contact_type == "email" and c.normalized_value),
-            None,
-        )
+        from app.trade_ai.ask.orchestrator import supported_business_contact
+        eligible_emails = [c for c in contacts if c.contact_type == "email"
+            and supported_business_contact(c, evidences)
+            and not any(e.is_conflicting and e.field_name == "business_email"
+                        and e.field_value == c.normalized_value for e in evidences)]
+        eligible_emails.sort(key=lambda c: not c.is_published_official)
+        raw_email = eligible_emails[0].normalized_value if eligible_emails else None
         norm_email = normalize_email(raw_email) if raw_email else None
         existing = None
         if norm_email:

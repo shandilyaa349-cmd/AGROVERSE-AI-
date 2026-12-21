@@ -293,6 +293,13 @@ def owned_resource(db, org_id, user_id, kind, resource_id):
         return db.query(ResearchJob).filter_by(id=resource_id, organization_id=org_id,
             requested_by_user_id=user_id).filter(ResearchJob.status.in_(["completed", "partial"])).first()
     if kind == "document":
+        from app.models.document_intelligence import IntelligenceDocument
+
+        private = db.query(IntelligenceDocument.id).filter_by(
+            organization_id=org_id, ask_document_id=resource_id
+        ).first()
+        if private:
+            return None
         return db.query(AskDocument).filter_by(id=resource_id, organization_id=org_id, uploaded_by_user_id=user_id).first()
     if kind == "trade_document":
         return db.query(StoredFile).filter_by(id=resource_id, organization_id=org_id, uploaded_by_user_id=user_id,

@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { safeOrigin, externalUrl, validateFile, formatMoney, formatDate, idPath, listItems } from "../src/lib/core.ts";
 test("API origins require HTTPS outside local development", () => {
   assert.equal(safeOrigin("http://10.0.2.2:8001", true), "http://10.0.2.2:8001");
-  assert.equal(safeOrigin("https://example.com", false), "https://example.com");
+  assert.equal(safeOrigin("https://api.acme-corp.com", false), "https://api.acme-corp.com");
   for (const url of ["http://example.com", "http://127.0.0.1:8001", "https://user:secret@example.com", "https://example.com/api",
-    "https://localhost", "https://127.0.0.1", "https://192.168.1.2", "https://[::1]", "https://api.local"]) {
+    "https://localhost", "https://127.0.0.1", "https://192.168.1.2", "https://[::1]", "https://api.local",
+    "https://example.com", "https://localhost.", "https://api.local."]) {
     assert.throws(() => safeOrigin(url, false));
   }
 });

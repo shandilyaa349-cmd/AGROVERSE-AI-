@@ -9,6 +9,7 @@ import time
 
 from app.security.rate_limit import prune_rate_limit_windows
 from app.services.agri_data import run_data_tick
+from app.services.ai_workspace import run_workspace_tick
 from app.services.ask_dispatch import run_next_job
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -29,7 +30,27 @@ def main() -> None:
     logger.info("ASK worker started; polling every %s seconds", interval)
     while not STOP:
         try:
+            try:
+                run_workspace_tick()
+            except Exception:
+                logger.exception("AI workspace poll failed")
+            try:
+                from app.services.bi_scheduler import run_bi_tick
+                run_bi_tick()
+            except Exception:
+                logger.warning("Business intelligence schedule poll failed")
+            try:
+                from app.services.trade_opportunity_monitor import run_trade_opportunity_tick
+
+                run_trade_opportunity_tick()
+            except Exception:
+                logger.warning("Trade opportunity monitor poll failed")
             did_work = run_next_job()
+            try:
+                from app.services.document_intelligence import run_document_tick
+                did_work = run_document_tick() or did_work
+            except Exception as exc:
+                logger.warning("Document queue poll failed (%s)", type(exc).__name__)
             did_work = run_data_tick() or did_work
             if time.monotonic() - last_cleanup >= 3600:
                 prune_rate_limit_windows()

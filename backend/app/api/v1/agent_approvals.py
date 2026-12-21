@@ -13,6 +13,7 @@ from app.models import AgentApprovalRequest
 from app.models.outreach import OutreachMessageDraft
 from app.schemas.outreach import DraftApproval
 from app.services.agent_approvals import content_hash, decide, draft_payload, locked_request, propose
+from app.services.workspace_policy import permits, require
 
 router = APIRouter(prefix="/agent-approvals", tags=["agent-approvals"])
 
@@ -58,8 +59,12 @@ def list_requests(status: str | None = Query(default=None, pattern="^(pending|ap
                   auth: AuthContext = Depends(get_current_auth), db: Session = Depends(get_rls_db)) -> list[dict]:
     _scope(db, auth)
     query = db.query(AgentApprovalRequest).filter_by(organization_id=auth.org_id)
-    if auth.role not in {"admin", "moderator"}:
-        query = query.filter(AgentApprovalRequest.action_type == "outreach_draft")
+    allowed = ["outreach_draft"]
+    if auth.role in {"admin", "moderator"}:
+        allowed.append("mcp_call")
+    if permits(auth.membership, "approvals.decide"):
+        allowed.append("workspace_action")
+    query = query.filter(AgentApprovalRequest.action_type.in_(allowed))
     if status:
         query = query.filter_by(status=status)
     return [_out(row) for row in query.order_by(AgentApprovalRequest.created_at.desc()).limit(limit).all()]
@@ -74,6 +79,17 @@ def record_decision(request_id: uuid.UUID, payload: DecisionBody,
     row = db.query(AgentApprovalRequest).filter_by(id=request_id, organization_id=auth.org_id).first()
     if row is None or (row.action_type == "mcp_call" and auth.role not in {"admin", "moderator"}):
         raise HTTPException(status_code=404, detail="Approval request not found.")
+    if row.action_type == "workspace_action":
+        require(auth.membership, "approvals.decide")
+        row = locked_request(db, auth.org_id, request_id)
+        if row.requested_by == auth.user_id or row.content_hash != payload.content_hash:
+            raise HTTPException(409, "A different authorized reviewer must confirm the unchanged proposal.")
+        decide(db, row, user_id=auth.user_id, decision=payload.decision)
+        from app.services.audit import record_audit_log
+        record_audit_log(db, action="ai_workspace.review_" + payload.decision, resource_type="agent_approval",
+                         resource_id=str(row.id), actor_user_id=auth.user_id, actor_org_id=auth.org_id)
+        db.commit()
+        return {"id": str(request_id), "status": payload.decision}
     if row.action_type == "outreach_draft":
         from app.api.v1.outreach import approve_draft, reject_draft
 

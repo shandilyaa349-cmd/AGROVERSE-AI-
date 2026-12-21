@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.core.database import SessionLocal, set_rls_context
 from app.main import app
-from app.models import DataRequest
+from app.models import AgentMemory, AskConversation, DataRequest, ResearchJob
 from app.schemas.compliance import AnalyticsEventCreate
 
 
@@ -62,6 +62,42 @@ def test_private_support_and_admin_review():
             assert previous is not None and previous.export_payload_json is None
         assert client.patch(admin_path + "/" + created.json()["id"], headers=admin,
                             json={"status": "resolved"}).status_code == 404
+
+
+def test_deletion_removes_personal_ask_data_without_touching_other_accounts():
+    app.state.security_runtime.rate_limiter.reset()
+    with TestClient(app) as client:
+        first, second = account(client, "buyer"), account(client, "supplier")
+        path = "/api/ask/conversations"
+        a = client.post(path, headers=first, json={"title": "Synthetic private conversation"})
+        b = client.post(path, headers=second, json={"title": "Other private conversation"})
+        assert a.status_code == b.status_code == 201
+        aid, bid = uuid.UUID(a.json()["id"]), uuid.UUID(b.json()["id"])
+        with SessionLocal() as db:
+            set_rls_context(db, bypass=True)
+            ca, cb = db.get(AskConversation, aid), db.get(AskConversation, bid)
+            user_a, user_b = ca.user_id, cb.user_id
+            db.add_all([
+                AgentMemory(organization_id=ca.organization_id, user_id=user_a, memory_key="test", content="Synthetic"),
+                AgentMemory(organization_id=cb.organization_id, user_id=user_b, memory_key="test", content="Other"),
+            ])
+            job = ResearchJob(organization_id=ca.organization_id, requested_by_user_id=user_a,
+                              conversation_id=aid, job_type="ask_auto", status="completed",
+                              query_params={"question": "Synthetic"})
+            db.add(job)
+            db.flush()
+            job_id = job.id
+            db.commit()
+        deleted = client.post("/api/v1/privacy/requests", headers=first,
+                              json={"request_type": "deletion", "password": "StrongPassword#2026"})
+        assert deleted.status_code == 201
+        with SessionLocal() as db:
+            set_rls_context(db, bypass=True)
+            assert db.get(AskConversation, aid) is None
+            assert db.get(ResearchJob, job_id) is None
+            assert db.query(AgentMemory).filter_by(user_id=user_a).count() == 0
+            assert db.get(AskConversation, bid) is not None
+            assert db.query(AgentMemory).filter_by(user_id=user_b).count() == 1
 
 
 def test_launch_analytics_events():

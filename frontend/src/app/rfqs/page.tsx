@@ -19,19 +19,24 @@ import { AG_CATEGORIES, COMMON_COUNTRIES, getCountryName } from "@/lib/constants
 import type { PaginatedResponse, PublicRFQOut, QuoteOut, RFQOut, SavedLeadOut } from "@/lib/types";
 import { DemoBadge, StatusPill, VerificationBadge } from "@/components/StatusBadges";
 import { EmptyState, ErrorBanner, LoadingSkeleton } from "@/components/StateFeedback";
+import { useTradeSubmission } from "@/components/trade/useTradeSubmission";
+import { localToday } from "@/lib/trade-validation";
+import { useRouter } from "next/navigation";
 import { RfqWizard } from "@/components/trade/RfqWizard";
 import { readAskRfqFields } from "@/lib/trade-draft";
 
 function RfqsContent() {
   const { t } = useI18n();
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const { busy: mutating, run } = useTradeSubmission();
   const { isAuthenticated, loading: authLoading, role, org, canBuy, canSupply } = useAuth();
 
   const initialCompose =
     searchParams.get("compose") === "1" ||
     Boolean(searchParams.get("title")) ||
     Boolean(searchParams.get("hs_code"));
-  const initialTab = searchParams.get("tab") === "quotes" ? "quotes" : "workspace";
+  const initialTab = searchParams.get("tab") === "quotes" ? "quotes" : searchParams.get("tab") === "public" ? "public" : "workspace";
 
   const [viewMode, setViewMode] = useState<"workspace" | "public" | "quotes">(initialTab);
   const [rfqs, setRfqs] = useState<(RFQOut | PublicRFQOut)[]>([]);
@@ -66,6 +71,18 @@ function RfqsContent() {
   const [editQuoteNotes, setEditQuoteNotes] = useState("");
   const [editQuoteValidUntil, setEditQuoteValidUntil] = useState("");
   const [savingQuoteId, setSavingQuoteId] = useState<string | null>(null);
+
+  function changeTab(tab: "workspace" | "public" | "quotes") {
+    const params = new URLSearchParams(searchParams.toString());
+    if (tab === "workspace") params.delete("tab"); else params.set("tab", tab);
+    setViewMode(tab); setPage(1); setStatusFilter("");
+    router.push("/rfqs" + (params.size ? "?" + params.toString() : ""), { scroll: false });
+  }
+  const tab = searchParams.get("tab");
+  useEffect(() => {
+    const next = tab === "quotes" ? "quotes" : tab === "public" ? "public" : "workspace";
+    void Promise.resolve().then(() => { setViewMode(next); setPage(1); });
+  }, [tab]);
 
   const effectivePublicMode = !isAuthenticated || viewMode === "public";
 
@@ -192,7 +209,7 @@ function RfqsContent() {
         body: JSON.stringify({ status: "withdrawn" }),
       });
       setCreateNotice("Quotation withdrawn.");
-      void loadData();
+      await loadData();
     } catch (err) {
       setCreateNotice(err instanceof Error ? err.message : "Failed to withdraw quote.");
     } finally {
@@ -207,13 +224,13 @@ function RfqsContent() {
       await apiFetch(`/quotes/${quoteId}`, {
         method: "PATCH",
         body: JSON.stringify({
-          notes: editQuoteNotes.trim() || null,
+          notes: editQuoteNotes.trim(),
           valid_until: editQuoteValidUntil || null,
         }),
       });
       setEditingQuoteId(null);
       setCreateNotice("Quotation details updated.");
-      void loadData();
+      await loadData();
     } catch (err) {
       setCreateNotice(err instanceof Error ? err.message : "Failed to update quote.");
     } finally {
@@ -269,8 +286,7 @@ function RfqsContent() {
               <button
                 type="button"
                 onClick={() => {
-                  setViewMode("workspace");
-                  setPage(1);
+                  changeTab("workspace");
                 }}
                 className={`min-h-[40px] sm:min-h-[32px] rounded-md px-3 py-1.5 font-medium transition-colors ${
                   viewMode === "workspace"
@@ -283,8 +299,7 @@ function RfqsContent() {
               <button
                 type="button"
                 onClick={() => {
-                  setViewMode("public");
-                  setPage(1);
+                  changeTab("public");
                 }}
                 className={`min-h-[40px] sm:min-h-[32px] rounded-md px-3 py-1.5 font-medium transition-colors ${
                   viewMode === "public"
@@ -298,8 +313,7 @@ function RfqsContent() {
                 <button
                   type="button"
                   onClick={() => {
-                    setViewMode("quotes");
-                    setStatusFilter("");
+                    changeTab("quotes");
                   }}
                   className={`inline-flex min-h-[40px] sm:min-h-[32px] items-center gap-1 rounded-md px-3 py-1.5 font-medium transition-colors ${
                     viewMode === "quotes"
@@ -349,7 +363,7 @@ function RfqsContent() {
             </div>
           </div>
           <div className="flex gap-2">
-            <Link href="/auth/login?next=/rfqs?compose=1" className="btn-secondary min-h-[44px] sm:min-h-[36px] px-3 py-1.5 text-xs">
+            <Link href="/auth/login?next=%2Frfqs%3Fcompose%3D1" className="btn-secondary min-h-[44px] sm:min-h-[36px] px-3 py-1.5 text-xs">
               Sign In
             </Link>
             <Link href="/auth/register" className="btn-primary min-h-[44px] sm:min-h-[36px] px-3 py-1.5 text-xs">
@@ -525,7 +539,7 @@ function RfqsContent() {
               action={
                 <button
                   type="button"
-                  onClick={() => setViewMode("public")}
+                  onClick={() => changeTab("public")}
                   className="btn-primary min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs"
                 >
                   Browse Public Buying Leads
@@ -585,8 +599,8 @@ function RfqsContent() {
                             </button>
                             <button
                               type="button"
-                              disabled={savingQuoteId === q.id}
-                              onClick={() => void handleWithdrawQuote(q.id)}
+                              disabled={mutating || savingQuoteId === q.id}
+                              onClick={() => void run(() => handleWithdrawQuote(q.id))}
                               className="min-h-[44px] sm:min-h-[34px] rounded-md border border-rose-500/40 bg-rose-950/50 px-3 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-900/50"
                             >
                               Withdraw
@@ -599,14 +613,14 @@ function RfqsContent() {
                       <div className="mt-3 grid gap-2 border-t border-line pt-3 sm:grid-cols-[180px_1fr_auto]">
                         <input
                           type="date"
-                          aria-label="Quote valid until"
+                          aria-label="Quote valid until" min={localToday()}
                           value={editQuoteValidUntil}
                           onChange={(e) => setEditQuoteValidUntil(e.target.value)}
                           className="input-dark"
                         />
                         <input
                           type="text"
-                          aria-label="Quote notes"
+                          aria-label="Quote notes" maxLength={2000}
                           value={editQuoteNotes}
                           onChange={(e) => setEditQuoteNotes(e.target.value)}
                           placeholder="Updated terms, port, or packing notes..."
@@ -614,8 +628,8 @@ function RfqsContent() {
                         />
                         <button
                           type="button"
-                          disabled={savingQuoteId === q.id}
-                          onClick={() => void handleSaveQuoteRevision(q.id)}
+                          disabled={mutating || savingQuoteId === q.id}
+                          onClick={() => void run(() => handleSaveQuoteRevision(q.id))}
                           className="btn-primary min-h-[44px] sm:min-h-[36px] px-3 py-1.5 text-xs"
                         >
                           Save Revision

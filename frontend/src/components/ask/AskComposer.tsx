@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { takeHomeAskDraft } from "@/lib/ask-draft";
 import {
   ArrowUp,
@@ -22,6 +23,7 @@ import type {
   VaultSecretMeta,
 } from "@/lib/ask-types";
 import { askApi } from "@/lib/ask-api";
+import { AIModelSelector, useAISelection } from "@/components/AIModelSelector";
 
 const MODES: Array<{ id: AskMode; label: string }> = [
   { id: "auto", label: "Auto" },
@@ -39,6 +41,7 @@ export const SUGGESTED_PROMPTS = [
   "Compare turmeric suppliers in India.",
   "Research agricultural export requirements.",
   "Analyze this supplier document.",
+  "Draft a bulk rice RFQ.",
 ];
 
 const AGENT_TEMPLATE_OPTIONS: Array<{ id: AskAgentTemplate; label: string; hint: string }> = [
@@ -83,9 +86,9 @@ export function AskComposer({
   setDepth,
   activeJob,
   submitting,
+  jobActionPending,
   vaultSecrets,
   browserProfiles,
-  installedModels = [],
   goal,
   setGoal,
   onSubmit,
@@ -93,6 +96,7 @@ export function AskComposer({
   onCancel,
   onRetry,
   onQuickAction,
+  initialDocument,
 }: {
   mode: AskMode;
   setMode: (m: AskMode) => void;
@@ -100,6 +104,7 @@ export function AskComposer({
   setDepth: (d: AskDepth) => void;
   activeJob: AskJob | null;
   submitting: boolean;
+  jobActionPending: boolean;
   vaultSecrets: VaultSecretMeta[];
   browserProfiles: BrowserProfileMeta[];
   installedModels?: string[];
@@ -110,9 +115,18 @@ export function AskComposer({
   onCancel: (jobId: string) => void;
   onRetry: (jobId: string) => void;
   onQuickAction?: (kind: "start_browser" | "create_monitor" | "create_dataset", params: Record<string, unknown>) => void;
+  initialDocument?: AskDocument;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const goalRef = useRef<HTMLTextAreaElement>(null);
+  const modelPanelRef = useRef<HTMLDetailsElement>(null);
+  const [sendError, setSendError] = useState("");
+  useLayoutEffect(() => {
+    const input = goalRef.current;
+    if (!input) return;
+    input.style.height = "auto";
+    input.style.height = `${Math.min(input.scrollHeight, 220)}px`;
+  }, [goal]);
   useEffect(() => {
     let active = true;
     queueMicrotask(() => {
@@ -124,7 +138,7 @@ export function AskComposer({
   }, [setGoal]);
   const [agentTemplate, setAgentTemplate] = useState<AskAgentTemplate>("");
   const [reasoningEffort, setReasoningEffort] = useState<AskReasoningEffort>("low");
-  const [selectedModel, setSelectedModel] = useState("");
+  const aiSelection = useAISelection();
   // Neutral defaults are important: a request such as “find 12 buyers worldwide”
   // must not silently become an UAE/rice query.
   const [countries, setCountries] = useState<string[]>([]);
@@ -165,8 +179,23 @@ export function AskComposer({
   const [selectedVaultRefs, setSelectedVaultRefs] = useState<string[]>([]);
   const [attachmentUrl, setAttachmentUrl] = useState("");
   const [attachments, setAttachments] = useState<
-    Array<{ name: string; url?: string; kind?: string; document_id?: string }>
+    Array<{ name: string; url?: string; kind?: string; document_id?: string; preview?: string; status?: string }>
   >([]);
+  const previews = useRef(new Set<string>());
+  useEffect(() => {
+    if (!initialDocument) return;
+    const document = initialDocument;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) setAttachments(prev => prev.some(a => a.document_id === document.id) ? prev :
+        [...prev, { name: document.original_filename, kind: "document", document_id: document.id, status: document.status }].slice(0, 5));
+    });
+    return () => { active = false; };
+  }, [initialDocument]);
+  useEffect(() => {
+    const urls = previews.current;
+    return () => { urls.forEach(url => URL.revokeObjectURL(url)); urls.clear(); };
+  }, []);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [attachmentError, setAttachmentError] = useState("");
   const [validationError, setValidationError] = useState("");
@@ -182,6 +211,12 @@ export function AskComposer({
   const handleAddAttachment = () => {
     const trimmed = attachmentUrl.trim();
     if (!trimmed) return;
+    if (attachments.length >= 5) { setAttachmentError("Attach up to five items per request."); return; }
+    try {
+      const url = new URL(trimmed);
+      if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) throw new Error();
+    } catch { setAttachmentError("Enter a valid HTTP or HTTPS URL without credentials."); return; }
+    setAttachmentError("");
     setAttachments((prev) => [
       ...prev,
       { name: trimmed.split("/").pop() || "source-link", url: trimmed, kind: "url" },
@@ -192,25 +227,33 @@ export function AskComposer({
   const handleFileAttachment = async (file: File | null) => {
     if (!file) return;
     setAttachmentError("");
-    if (!/\.(pdf|docx|csv|xlsx|txt)$/i.test(file.name) || file.size === 0) {
-      setAttachmentError("Choose a non-empty PDF, DOCX, CSV, XLSX or TXT document.");
+    const image = /\.(png|jpe?g|webp)$/i.test(file.name);
+    if (image && !aiSelection.vision) {
+      setAttachmentError("Select a vision-capable model before attaching an image."); return;
+    }
+    if (!/\.(pdf|docx|csv|xlsx|txt|png|jpe?g|webp)$/i.test(file.name) || file.size === 0) {
+      setAttachmentError("Choose a supported document or image.");
       return;
     }
     if (attachments.length >= 5) {
       setAttachmentError("Attach up to five documents per research request.");
       return;
     }
-    if (file.size > 10 * 1024 * 1024) {
-      setAttachmentError("Each document must be 10 MB or smaller.");
+    if (file.size > (image ? 5 : 10) * 1024 * 1024) {
+      setAttachmentError(image ? "Images must be 5 MB or smaller." : "Documents must be 10 MB or smaller.");
       return;
     }
     setUploadingAttachment(true);
     try {
       const document = await onUploadAttachment(file);
+      const preview = image ? URL.createObjectURL(file) : undefined;
+      if (preview) previews.current.add(preview);
       setAttachments((prev) => [...prev, {
         name: document.original_filename,
         kind: "document",
         document_id: document.id,
+        status: document.status,
+        preview,
       }]);
     } catch (error) {
       setAttachmentError(error instanceof Error ? error.message : "Document upload failed.");
@@ -243,7 +286,7 @@ export function AskComposer({
       const doc = await askApi.importDriveFile(file.id);
       setAttachments((prev) => [
         ...prev,
-        { name: doc.original_filename, kind: "document", document_id: doc.id },
+        { name: doc.original_filename, kind: "document", document_id: doc.id, status: doc.status },
       ]);
       setDriveOpen(false);
     } catch (err) {
@@ -257,6 +300,7 @@ export function AskComposer({
     e.preventDefault();
     if (isRunning || submitting || uploadingAttachment) return;
     setValidationError("");
+    setSendError("");
 
     if (mode === "browser" && onQuickAction && !goal.trim()) {
       if (!browserUrl.trim()) {
@@ -314,9 +358,18 @@ export function AskComposer({
     }
 
     const extraParams: Record<string, unknown> = {};
-    if (selectedModel) {
-      extraParams.ollama_model = selectedModel;
+    if (!aiSelection.ready) {
+      if (modelPanelRef.current) {
+        modelPanelRef.current.open = true;
+        modelPanelRef.current.querySelector("summary")?.focus();
+      }
+      setValidationError("Review model availability and any cloud authorization or cost limit.");
+      return;
     }
+    if (attachments.some(a => a.preview) && !aiSelection.vision) {
+      setValidationError("Choose a vision-capable model or remove the image."); return;
+    }
+    Object.assign(extraParams, aiSelection.params);
     if (mode === "search") {
       extraParams.allowed_domains = allowedDomains
         .split(",")
@@ -398,18 +451,22 @@ export function AskComposer({
       outputSchema: parsedSchema,
       vaultSecretRefs: selectedVaultRefs,
       browserProfileId: browserProfileId || null,
-      attachments,
+      attachments: attachments.map(a => ({ name: a.name, url: a.url, kind: a.kind, document_id: a.document_id })),
       extraParams,
     });
-    if (sent) { setGoal(""); setAttachments([]); setAttachmentError(""); }
+    if (!sent) setSendError("Your question could not be sent. Your draft is preserved. Try again.");
+    if (sent) {
+      previews.current.forEach(url => URL.revokeObjectURL(url)); previews.current.clear();
+      setGoal(""); setAttachments([]); setAttachmentError(""); aiSelection.setConsent(false);
+    }
   };
 
   return (
     <form onSubmit={handleFormSubmit} className="ask-composer">
       <label htmlFor="ask-goal" className="sr-only">Research question</label>
-      <textarea id="ask-goal" ref={goalRef} rows={3} maxLength={4000} value={goal}
+      <textarea id="ask-goal" ref={goalRef} rows={2} maxLength={4000} value={goal}
         disabled={submitting}
-        onChange={(event) => setGoal(event.target.value)}
+        onChange={(event) => { setGoal(event.target.value); setSendError(""); }}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault(); event.currentTarget.form?.requestSubmit();
@@ -420,16 +477,24 @@ export function AskComposer({
       <div className="ask-composer-toolbar">
         <label className="ask-mode-select">
           <span className="sr-only">Research mode</span>
-          <select value={mode} onChange={(event) => setMode(event.target.value as AskMode)}>
+          <select value={mode === "research" && depth === "deep" ? "deep_research" : mode} onChange={(event) => {
+            const value = event.target.value;
+            if (value === "document_analysis") { setMode("auto"); fileInputRef.current?.click(); return; }
+            if (value === "deep_research") { setDepth("deep"); setMode("research"); return; }
+            if (value === "research") setDepth("standard");
+            setMode(value as AskMode);
+          }}>
             <option value="auto">Auto</option>
             <option value="search">Search</option>
             <option value="research">Research</option>
+            <option value="deep_research">Deep research</option>
+            <option value="document_analysis">Document analysis · attach</option>
             {!["auto", "search", "research"].includes(mode) && <option value={mode}>{mode}</option>}
           </select>
         </label>
         <label className="ask-attach-button">
           <Paperclip size={16} aria-hidden="true" /> Analyze file
-          <input ref={fileInputRef} type="file" accept=".pdf,.docx,.csv,.xlsx,.txt"
+          <input ref={fileInputRef} type="file" accept={aiSelection.vision ? ".pdf,.docx,.csv,.xlsx,.txt,.png,.jpg,.jpeg,.webp" : ".pdf,.docx,.csv,.xlsx,.txt"}
             disabled={uploadingAttachment || submitting} className="sr-only"
             onChange={(event) => {
               const file = event.target.files?.[0] || null;
@@ -437,20 +502,30 @@ export function AskComposer({
               if (file) { setMode("auto"); void handleFileAttachment(file); }
             }} />
         </label>
+      <details className="ask-model-panel" ref={modelPanelRef}>
+        <summary>Model · {aiSelection.loading ? "Loading" : aiSelection.error || aiSelection.invalid ? "Unavailable" : aiSelection.provider ? `${aiSelection.provider.name} / ${aiSelection.selection.split("|").slice(1).join("|")}` : aiSelection.profile !== "auto" ? aiSelection.profile.replaceAll("_", " ") : "Auto"}</summary>
+        <AIModelSelector state={aiSelection} />
+      </details>
         <span className="ask-enter-hint">Enter to send · Shift+Enter for a new line</span>
       </div>
       {uploadingAttachment && <p role="status" className="ask-upload-status">Uploading and indexing document…</p>}
       {attachmentError && <p role="alert" className="ask-upload-error">{attachmentError}</p>}
       {attachments.length > 0 && <div className="ask-attachment-list">
         {attachments.map((attachment, index) => <span key={index}>
-          {attachment.name} · {attachment.kind === "document" ? "Ready" : "Attached"}
+          {attachment.preview && /* eslint-disable-next-line @next/next/no-img-element */
+            <img src={attachment.preview} alt="" width={36} height={36} />}
+          {attachment.name} · {attachment.status ? attachment.status.replaceAll("_", " ") : "Attached"}
           <button type="button" aria-label={`Remove ${attachment.name}`}
-            onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== index))}>×</button>
+            onClick={() => {
+              if (attachment.preview) { URL.revokeObjectURL(attachment.preview); previews.current.delete(attachment.preview); }
+              setAttachments((prev) => prev.filter((_, i) => i !== index));
+            }}>×</button>
         </span>)}
       </div>}
       <details className="ask-advanced-controls">
         <summary>Advanced research controls</summary>
         <div className="ask-advanced-body">
+          <Link className="ask-workspace-link" href="/ai-workspace?tab=agents">Launch a research agent</Link>
           <label className="ask-advanced-mode">Tool mode
             <select value={mode} onChange={(event) => setMode(event.target.value as AskMode)}>
               {MODES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
@@ -750,21 +825,6 @@ export function AskComposer({
       {/* Common Filters, Brain & Depth */}
       <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-5">
         <select
-          aria-label="Local AI brain"
-          value={selectedModel}
-          onChange={(e) => setSelectedModel(e.target.value)}
-          className="input-dark text-xs"
-        >
-          <option value="">Brain: Auto</option>
-          {installedModels
-            .filter((m) => !m.startsWith("nomic-embed"))
-            .map((m) => (
-              <option key={m} value={m}>
-                Brain: {m}
-              </option>
-            ))}
-        </select>
-        <select
           aria-label="Research depth"
           value={depth}
           onChange={(e) => setDepth(e.target.value as AskDepth)}
@@ -774,26 +834,22 @@ export function AskComposer({
           <option value="standard">Depth: Standard</option>
           <option value="deep">Depth: Deep</option>
         </select>
-        <select
-          aria-label="Target country"
-          multiple
-          value={countries.length ? countries : [""]}
-          onChange={(e) => {
-            const selected = Array.from(e.target.selectedOptions, (option) => option.value);
-            // “All Countries” is a true neutral state. If it is selected,
-            // clear any previous country choices so no country filter is sent.
-            setCountries(selected.includes("") ? [] : selected);
-          }}
-          className="input-dark text-xs"
-          size={1}
-        >
-          <option value="">All Countries</option>
-          {COMMON_COUNTRIES.map((c) => (
-            <option key={c.code} value={c.code}>
-              {c.code} · {c.name}
-            </option>
-          ))}
-        </select>
+        <div className="ask-country-control">
+          <label htmlFor="ask-country-add">Target countries</label>
+          <select id="ask-country-add" value="" onChange={event => {
+            const country = event.target.value;
+            if (country) setCountries(previous => previous.includes(country) ? previous : [...previous, country]);
+          }} className="input-dark text-xs">
+            <option value="">{countries.length ? "Add country" : "All countries"}</option>
+            {COMMON_COUNTRIES.filter(c => !countries.includes(c.code)).map(c =>
+              <option key={c.code} value={c.code}>{c.code} - {c.name}</option>)}
+          </select>
+          {countries.length > 0 && <div className="ask-country-chips">
+            {countries.map(country => <button key={country} type="button" aria-label={"Remove country " + country}
+              onClick={() => setCountries(previous => previous.filter(c => c !== country))}>{country} x</button>)}
+            <button type="button" onClick={() => setCountries([])}>Clear all</button>
+          </div>}
+        </div>
         <select
           aria-label="Agricultural category"
           value={category}
@@ -821,6 +877,7 @@ export function AskComposer({
       <div>
         <button
           type="button"
+          aria-expanded={showAdvanced}
           onClick={() => setShowAdvanced((v) => !v)}
           className="inline-flex items-center gap-1.5 text-xs font-medium text-brand hover:underline"
         >
@@ -1040,6 +1097,7 @@ export function AskComposer({
         </div>
       </details>
 
+      {sendError && <p role="alert" className="ask-upload-error">{sendError}</p>}
       {validationError && (
         <p role="alert" className="rounded-md border border-danger-line bg-danger-surface px-3 py-2 text-xs text-danger">
           {validationError}
@@ -1055,15 +1113,17 @@ export function AskComposer({
           {isRunning && activeJob && (
             <button
               type="button"
+              disabled={jobActionPending}
               onClick={() => onCancel(activeJob.id)}
               className="btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs text-danger"
             >
-              <Square className="h-3.5 w-3.5" /> Cancel Job
+              <Square className="h-3.5 w-3.5" /> Stop research
             </button>
           )}
           {activeJob && (activeJob.status === "failed" || activeJob.status === "cancelled") && (
             <button
               type="button"
+              disabled={jobActionPending}
               onClick={() => onRetry(activeJob.id)}
               className="btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs"
             >

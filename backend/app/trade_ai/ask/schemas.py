@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from enum import Enum
 from typing import Any
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 def utc_now() -> datetime:
@@ -93,7 +93,7 @@ class FieldEvidence(BaseModel):
 class ContactObservation(BaseModel):
     contact_type: str = Field(pattern="^(email|phone|whatsapp|contact_page|social)$")
     normalized_value: str
-    label: str = Field(default="general", pattern="^(general|sales|purchase|support)$")
+    label: str = Field(default="general", pattern="^(general|sales|trade|purchase|support)$")
     syntax_valid: bool = True
     mx_checked: bool | None = None  # Explicitly NOT ownership proof
     domain_matches_website: bool | None = None
@@ -123,6 +123,10 @@ class LeadScoreBreakdown(BaseModel):
     freshness_score: float = Field(ge=0.0, le=1.0)
     overall_score: float = Field(ge=0.0, le=1.0)
     explanation: str
+    country_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    trade_lane_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    match_reasons: list[str] = Field(default_factory=list)
+    match_warnings: list[str] = Field(default_factory=list)
 
 
 class DiscoveredCompanyProfile(BaseModel):
@@ -132,6 +136,7 @@ class DiscoveredCompanyProfile(BaseModel):
     legal_name: str
     trading_name: str | None = None
     website: str | None = None
+    website_verified: bool = False
     address: str | None = None
     city: str | None = None
     state_region: str | None = None
@@ -166,7 +171,10 @@ class DiscoveredCompanyProfile(BaseModel):
 
 
 class SearchRequest(BaseModel):
+    tinyfish_only: bool = False
+    allow_web_search: bool = True
     allow_paid_integrations: bool = False
+    public_query: str | None = Field(default=None, max_length=400)
     supplier_hs: str | None = None
     query: str = Field(min_length=2, max_length=400)
     allowed_domains: list[str] = Field(default_factory=list)
@@ -196,6 +204,7 @@ class SearchResponse(BaseModel):
 
 class FetchRequest(BaseModel):
     allow_paid_integrations: bool = False
+    discovery_only: bool = False
     urls: list[str] = Field(min_length=1, max_length=10)
     format: str = Field(default="markdown", pattern="^(markdown|text|json)$")
     cache_preference: str = Field(default="prefer_cache", pattern="^(prefer_cache|bypass_cache)$")
@@ -271,13 +280,43 @@ class ASKBudgeConfig(BaseModel):
     max_fetch_urls: int = Field(default=5, ge=1, le=10)
 
 
+class RequirementFilters(BaseModel):
+    buyer_country: str | None = Field(default=None, pattern="^[A-Z]{2}$")
+    destination_country: str | None = Field(default=None, pattern="^[A-Z]{2}$")
+    published_from: date | None = None
+    published_to: date | None = None
+    closing_from: date | None = None
+    closing_to: date | None = None
+    min_quantity_kg: float | None = Field(default=None, gt=0, le=1e15)
+
+    @model_validator(mode="after")
+    def validate_ranges(self) -> RequirementFilters:
+        from app.core.country_reference import COUNTRIES
+        for country in (self.buyer_country, self.destination_country):
+            if country and country not in COUNTRIES:
+                raise ValueError("Unsupported country code")
+        if self.published_from and self.published_to and self.published_from > self.published_to:
+            raise ValueError("Publication date range is reversed")
+        if self.closing_from and self.closing_to and self.closing_from > self.closing_to:
+            raise ValueError("Closing date range is reversed")
+        return self
+
+
 class ASKRunRequest(BaseModel):
     goal: str = Field(min_length=2, max_length=4000)
+    local_evidence_only: bool = False
+    workspace_bounded: bool = False
     response_language: str | None = Field(default=None, pattern="^(en|hi|ar|fr|es|pt)$")
     document_context: str = Field(default="", max_length=8000)
     memory_context: str = Field(default="", max_length=1500)
     conversation_context: str = Field(default="", max_length=6000)
+    listing_context: str = Field(default="", max_length=6000)
     previous_question: str = Field(default="", max_length=4000)
+    prior_public_pages: list[FetchUrlResult] = Field(default_factory=list, max_length=10, exclude=True)
+    prior_companies: list[DiscoveredCompanyProfile] = Field(default_factory=list, max_length=100, exclude=True)
+    prior_buying_requirements: list[dict[str, Any]] = Field(default_factory=list, max_length=50, exclude=True)
+    prior_search_requirements: dict[str, Any] = Field(default_factory=dict, exclude=True)
+    sourcing_preferences: dict[str, str] = Field(default_factory=dict, exclude=True)
     mode: ASKMode = ASKMode.AUTO
     depth: ASKDepth = ASKDepth.STANDARD
     country: str | None = None
@@ -292,6 +331,15 @@ class ASKRunRequest(BaseModel):
     exclude_sites: list[str] = Field(default_factory=list)
     budget: ASKBudgeConfig = Field(default_factory=ASKBudgeConfig)
     ollama_model: str | None = None
+    selected_provider: str | None = Field(default=None, max_length=32)
+    selected_model: str | None = Field(default=None, max_length=160)
+    cloud_consent: bool = False
+    web_consent: bool = False
+    directory_search_consent: bool = False
+    requirement_filters: RequirementFilters | None = None
+    cloud_budget_usd: float = Field(default=0, ge=0, le=1000)
+    routing_blocked: bool = False
+    has_images: bool = False
     policy_mode: str = Field(default="local_only", pattern="^(local_only|auto_local_first|plugin_mcp|cloud_authorized)$")
     agent_template: str | None = Field(default=None, max_length=64)
     reasoning_effort: str | None = Field(default=None, pattern="^(low|medium|high)$")
@@ -323,10 +371,12 @@ class ASKRunResult(BaseModel):
     support_escalation: dict[str, Any] | None = None
     document_citations: list[dict[str, Any]] = Field(default_factory=list)
     plan_steps: list[str] = Field(default_factory=list)
+    search_requirements: dict[str, Any] = Field(default_factory=dict)
     answer_markdown: str
     search_results: list[SearchResultItem] = Field(default_factory=list)
     fetch_results: list[FetchUrlResult] = Field(default_factory=list)
     discovered_companies: list[DiscoveredCompanyProfile] = Field(default_factory=list)
+    buying_requirements: list[dict[str, Any]] = Field(default_factory=list)
     evidences: list[FieldEvidence] = Field(default_factory=list)
     dataset_result: DatasetRunResult | None = None
     outreach_draft_preview: dict[str, Any] | None = None

@@ -132,6 +132,7 @@ def market_rows(db: Session, *, org_id, hs: str, category: str, origin: str, des
             "dataset_id": r.dataset_id, "retrieved_at": r.retrieved_at.isoformat(),
             "published_at": raw.get("published_at"), "license": r.license_name or r.license_terms,
             "is_demo": r.is_demo,
+            "hs_version": raw.get("hs_version"), "is_estimate": raw.get("is_estimate"),
             "export_allowed": raw.get("export_allowed") is True,
         })
     return result
@@ -189,7 +190,7 @@ def research_sources(summary: dict) -> list[dict]:
     """Expose only recorded URLs and distinguish fetched pages from search snippets."""
     sources: dict[str, dict] = {}
     for group, level in (("citations", "citation"), ("fetch_results", "fetched"),
-                         ("search_results", "search_result")):
+                         ("market_observations", "recorded_observation"), ("search_results", "search_result")):
         for item in (summary.get(group) or [])[:100]:
             if not isinstance(item, dict) or (group == "fetch_results" and not item.get("ok")):
                 continue
@@ -197,7 +198,7 @@ def research_sources(summary: dict) -> list[dict]:
             if not url or url in sources:
                 continue
             metadata = item.get("metadata") or {}
-            title = item.get("title") or (metadata.get("title") if isinstance(metadata, dict) else None) or url
+            title = item.get("title") or item.get("source") or (metadata.get("title") if isinstance(metadata, dict) else None) or url
             sources[url] = {"title": str(title)[:300], "url": url, "retrieved_at": item.get("retrieved_at"),
                             "source_type": level}
     return list(sources.values())

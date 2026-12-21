@@ -46,6 +46,16 @@ def endpoint_permission(path, method):
             break
     path = path.strip("/")
     read = method in {"GET", "HEAD", "OPTIONS"}
+    if path.startswith("business-intelligence"):
+        return "workspace.read"  # BI endpoints enforce trade, financial and write permissions.
+    if path.startswith("research-reports"):
+        return "research.read" if read else "research.run"
+    if path.startswith("document-intelligence"):
+        return "documents.read" if read else "documents.write"
+    if path.startswith("ai-workspace/"):
+        return "research.read" if read else "research.run"
+    if path.startswith("developer/") or path == "developer":
+        return "workspace.manage"  # Management endpoints additionally require owner/admin.
     if path.startswith("auth/") or path in {"account-workspace/profile"}:
         return "workspace.read"
     if path.startswith("workspace/") or path == "workspace":
@@ -72,6 +82,8 @@ def endpoint_permission(path, method):
         return "workspace.read"  # Personal memory endpoints enforce user ownership.
     if path.startswith("market-workspace"):
         return "marketplace.read" if read else "research.run"
+    if path.startswith("trade-opportunities"):
+        return "research.read" if read else "research.run"
     if path.startswith("sourcing/"):
         return "marketplace.read"  # Personal resources also enforce user and organization ownership.
     if path.startswith("trade-operations/"):

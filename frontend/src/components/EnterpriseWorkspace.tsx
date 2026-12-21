@@ -91,7 +91,8 @@ export function EnterpriseWorkspace() {
       {can("billing.read") && <Link className="account-link" href="/settings/billing">Billing settings</Link>}
       <Link className="account-link" href="/settings#organization">Company profile</Link>
     </aside>
-    <main className="enterprise-content"><header><p className="account-eyebrow">Enterprise workspace</p><h1>{tab}</h1></header>
+    <main className="enterprise-content"><header><p className="account-eyebrow">Enterprise workspace</p><h1>{tab}</h1>
+      {can("workspace.manage") && <Link className="btn-secondary" href="/developers">Developer portal</Link>}</header>
       {error && <p role="alert">{error} <button className="btn-secondary" onClick={() => { setError(""); setVersion(v => v + 1); }}>Retry</button></p>}
       {notice && <p role="status" className="account-notice">{notice}</p>}
       {loading && !overview && <p role="status">Loading workspace…</p>}

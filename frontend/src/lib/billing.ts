@@ -8,6 +8,7 @@ export type Plan = {
 export type Subscription = {
   plan: PlanId; status: string; interval: Interval; currency: Currency; period_start: string; period_end: string;
   cancel_at_end: boolean; legacy: boolean; simulation: boolean; can_manage: boolean; can_view: boolean;
+  local_research_test_allowance?: number;
   limits: { seats: number; research: number; storage: number; features: string[]; support: string };
   usage: { research: number; documents: number; storage: number; seats: number };
 };

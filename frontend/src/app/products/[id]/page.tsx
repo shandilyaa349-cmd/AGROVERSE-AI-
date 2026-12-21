@@ -95,9 +95,12 @@ export default function ProductDetailPage() {
         </div>
         <h1 className="mt-3 text-ink">{product.title}</h1>
         {product.variety_grade && <p className="mt-1 text-sm text-muted">Variety or grade · {product.variety_grade}</p>}
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 lg:hidden">
-          <span className="text-sm text-muted">Minimum order {product.moq} {product.unit}</span>
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span className="text-sm text-muted lg:hidden">Minimum order {product.moq} {product.unit}</span>
           <a href="#product-inquiry" className="btn-primary min-h-[44px] px-4 py-2 text-sm">Go to inquiry</a>
+          {isAuthenticated && <Link className="btn-secondary min-h-[44px] px-4 py-2 text-sm" href={`/research-reports?kind=suppliers&id=${product.id}`}>
+            Create supplier evaluation
+          </Link>}
         </div>
       </header>
 

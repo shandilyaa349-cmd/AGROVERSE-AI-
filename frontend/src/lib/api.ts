@@ -1,5 +1,6 @@
 import { API_BASE_URL } from "./constants";
 import { detectLocale, storedLocale } from "./i18n";
+import { invalidatePublicData } from "./public-data-cache";
 
 const ACCESS_KEY = "agroverse_access_token";
 const REFRESH_KEY = "agroverse_refresh_token";
@@ -61,7 +62,8 @@ export function clearStoredTokens() {
   // Remove account-related drafts and retry state on logout or confirmed expiry.
   try {
     const sessionKeys = Object.keys(window.sessionStorage).filter(key => key.startsWith("agroverse:ask-pending:") || key.startsWith("agroverse:finder-recent:") ||
-      key.startsWith("agroverse:market-research:") || key === "agroverse:home-ask-draft" || key === "agroverse:ask-rfq-draft");
+      key.startsWith("agroverse:market-research:") || key.startsWith("agroverse:opportunity-job:") ||
+      key === "agroverse:home-ask-draft" || key === "agroverse:ask-rfq-draft" || key === "agroverse:bi-question");
     sessionKeys.forEach(key => window.sessionStorage.removeItem(key));
     ["buyer", "supplier"].forEach(kind => window.localStorage.removeItem(`agroverse:finder-recent:${kind}`));
   } catch { /* Storage may be unavailable in private browsing. */ }
@@ -235,6 +237,11 @@ export async function apiFetch<T>(
       (nested.details as Record<string, unknown> | undefined) || {};
 
     throw new ApiClientError(message, res.status, code, details, responseReqId);
+  }
+
+  // A successful mutation may change public marketplace listings.
+  if (rest.method && !["GET", "HEAD", "OPTIONS"].includes(rest.method.toUpperCase())) {
+    invalidatePublicData();
   }
 
   if (res.status === 204) {

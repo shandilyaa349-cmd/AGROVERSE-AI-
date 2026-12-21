@@ -1,0 +1,86 @@
+# Local-only, isolated from the existing preview and host PostgreSQL.
+name: agroverse-local-staging
+x-backend-env: &backend-env
+  APP_ENV: development
+  DEBUG: "false"
+  FRONTEND_URL: http://127.0.0.1:3100
+  CORS_ORIGINS: http://127.0.0.1:3100,http://localhost:3100
+  DATABASE_URL: postgresql+psycopg2://agroverse:${LOCAL_STAGING_APP_PASSWORD:?Run the local staging launcher}@postgres:5432/agroverse
+  DATABASE_ADMIN_URL: postgresql+psycopg2://agro_admin:${LOCAL_STAGING_ADMIN_PASSWORD:?Run the local staging launcher}@postgres:5432/agroverse
+  JWT_SECRET_KEY: ${LOCAL_STAGING_JWT_SECRET:?Run the local staging launcher}
+  VAULT_MASTER_KEY: ${LOCAL_STAGING_VAULT_SECRET:?Run the local staging launcher}
+  STORAGE_BACKEND: local
+  LOCAL_STORAGE_PATH: /app/storage_data
+  EMAIL_BACKEND: disabled
+  OUTREACH_DELIVERY_ENABLED: "false"
+  AI_PROVIDER: deterministic
+  ASK_ALLOW_PAID_PROVIDERS: "false"
+  ASK_OPTIONAL_INTEGRATIONS_ENABLED: "false"
+  TINYFISH_ENABLED: "false"
+  ASK_PUBLIC_WEB_ENABLED: "false"
+  AGROVERSE_SKIP_DEMO_SEED: "1"
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: agro_admin
+      POSTGRES_PASSWORD: ${LOCAL_STAGING_ADMIN_PASSWORD:?Run the local staging launcher}
+      POSTGRES_DB: agroverse
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "agro_admin", "-d", "agroverse"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    build: ./backend
+    environment: *backend-env
+    command: ["sh", "-c", "python -m scripts.ensure_runtime_role && alembic upgrade head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    healthcheck:
+      disable: true
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment: *backend-env
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports: ["127.0.0.1:8100:8000"]
+    volumes: ["files:/app/storage_data"]
+
+  ask-worker:
+    build: ./backend
+    restart: unless-stopped
+    environment: *backend-env
+    command: ["python", "-m", "app.ask_worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true
+    volumes: ["files:/app/storage_data"]
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: http://127.0.0.1:8100
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports: ["127.0.0.1:3100:3000"]
+
+volumes:
+  pgdata:
+  files:

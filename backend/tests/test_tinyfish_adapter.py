@@ -9,6 +9,32 @@ import httpx
 from app.trade_ai.ask import FetchProvider, FetchRequest, SearchProvider, SearchRequest, TinyFishClient
 
 
+def test_directory_search_requires_paid_opt_in_and_never_falls_back() -> None:
+    from app.trade_ai.ask.schemas import SearchResponse
+
+    calls = []
+
+    class TinyFish:
+        configured = True
+        mode = "primary"
+
+        def search(self, request):
+            calls.append(request)
+            return SearchResponse(query=request.query, provider_used="tinyfish_search")
+
+    provider = SearchProvider(tinyfish_client=TinyFish(), tinyfish_mode="primary")
+    request = SearchRequest(query="rice company directory", public_query="rice company directory",
+                            tinyfish_only=True, allowed_domains=["indiamart.com"])
+    denied = provider.search(request)
+    assert denied.degraded and not calls
+    allowed = provider.search(request.model_copy(update={"allow_paid_integrations": True}))
+    assert allowed.provider_used == "tinyfish_search" and len(calls) == 1
+    assert calls[0].allowed_domains == ["indiamart.com"]
+    provider.tinyfish_mode = "off"
+    assert provider.search(request.model_copy(update={"allow_paid_integrations": True})).degraded
+    assert len(calls) == 1
+
+
 def test_tinyfish_search_maps_structured_results(monkeypatch) -> None:
     monkeypatch.setenv("ASK_OPTIONAL_INTEGRATIONS_ENABLED", "true")
 
@@ -73,7 +99,8 @@ def test_tinyfish_fetch_maps_successes_and_per_url_errors(monkeypatch) -> None:
                             "final_url": "https://www.buyer.example",
                             "title": "Buyer contact",
                             "text": "procurement@buyer.example",
-                            "links": ["https://www.buyer.example/contact"],
+                            "links": ["https://www.buyer.example/contact", {"href": "https://www.buyer.example/contact"},
+                                      {"url": "https://www.buyer.example/about"}, None],
                         }
                     ],
                     "errors": [{"url": "https://missing.example", "error": "page_not_found"}],
@@ -93,7 +120,7 @@ def test_tinyfish_fetch_maps_successes_and_per_url_errors(monkeypatch) -> None:
 
     assert result.results[0].ok is True
     assert "procurement@buyer.example" in result.results[0].content
-    assert result.results[0].links == ["https://www.buyer.example/contact"]
+    assert result.results[0].links == ["https://www.buyer.example/contact", "https://www.buyer.example/about"]
     assert result.results[1].ok is False
     assert "page_not_found" in (result.results[1].error or "")
 

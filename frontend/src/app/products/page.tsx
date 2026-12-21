@@ -3,7 +3,7 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Bookmark, Download, Filter, Search, SlidersHorizontal } from "lucide-react";
+import { Bookmark, Download, Filter, Search, SlidersHorizontal, X } from "lucide-react";
 import { apiFetch, buildQueryString } from "@/lib/api";
 import {
   AGRI_CERTIFICATIONS,
@@ -58,6 +58,22 @@ function ProductsContent() {
   const [exporting, setExporting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const syncingFromUrl = useRef(false);
+  const resultsRef = useRef<HTMLElement>(null);
+  const activeFilters = [
+    { label: "Category", value: category, clear: () => setCategory("") },
+    { label: "Origin", value: originCountry, clear: () => setOriginCountry("") },
+    { label: "Destination", value: destinationCountry, clear: () => setDestinationCountry("") },
+    { label: "HS code", value: hsCode, clear: () => setHsCode("") },
+    { label: "Min order", value: minMoq, clear: () => setMinMoq("") },
+    { label: "Max order", value: maxMoq, clear: () => setMaxMoq("") },
+    { label: "Min USD", value: minPriceUsd, clear: () => setMinPriceUsd("") },
+    { label: "Max USD", value: maxPriceUsd, clear: () => setMaxPriceUsd("") },
+    { label: "Certification", value: certification, clear: () => setCertification("") },
+    { label: "Unit", value: unit, clear: () => setUnit("") },
+    { label: "Availability", value: availability, clear: () => setAvailability("") },
+    { label: "Verification", value: verificationStatus, clear: () => setVerificationStatus("") },
+    { label: "Sample fixtures", value: includeDemo ? "Included" : "", clear: () => setIncludeDemo(false) },
+  ].filter((filter) => filter.value.trim());
 
   useEffect(() => {
     const params = new URLSearchParams(searchParamsString);
@@ -336,7 +352,7 @@ function ProductsContent() {
           <h1 className="text-2xl font-bold text-ink sm:text-3xl">
             {t("Agricultural products")}
           </h1>
-          <p className="mt-1 text-xs text-muted">
+          <p className="mt-1 text-sm text-muted">
             Compare product specifications, minimum orders, indicative prices and supplier profiles.
           </p>
         </div>
@@ -349,7 +365,7 @@ function ProductsContent() {
             className="btn-secondary inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 px-3 py-2 text-xs lg:hidden"
           >
             <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-            Filters
+            Filters{activeFilters.length > 0 ? ` (${activeFilters.length})` : ""}
           </button>
           <Link
             href="/shortlist"
@@ -385,11 +401,29 @@ function ProductsContent() {
         </div>
       )}
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-[290px_1fr]">
+        <div className="mt-6 min-w-0">
+          <label htmlFor="filter-q" className="mb-1.5 block text-sm font-semibold text-ink">
+            Search products
+          </label>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden="true" />
+            <input
+              id="filter-q"
+              type="search"
+              maxLength={160}
+              value={q}
+              onChange={(e) => { setQ(e.target.value); setPage(1); }}
+              placeholder="Basmati, cumin, sesame..."
+              className="input-dark w-full"
+              style={{ paddingLeft: "2.75rem" }}
+            />
+          </div>
+        </div>
+      <div className="mt-6 grid gap-6 lg:grid-cols-[290px_minmax(0,1fr)]">
         <aside
           id="product-filters"
           aria-label="Product filters"
-          className={`panel h-fit space-y-4 p-4 ${showFilters ? "block" : "hidden lg:block"}`}
+          className={`panel min-w-0 h-fit space-y-4 p-4 ${showFilters ? "block" : "hidden lg:block"}`}
         >
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-1.5 text-sm font-semibold text-ink">
@@ -403,27 +437,6 @@ function ProductsContent() {
             >
               Reset
             </button>
-          </div>
-
-          <div>
-            <label htmlFor="filter-q" className="mb-1 block text-xs text-muted">
-              Keyword / Product
-            </label>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted" />
-              <input
-                id="filter-q"
-                type="search"
-                maxLength={160}
-                value={q}
-                onChange={(e) => {
-                  setQ(e.target.value);
-                  setPage(1);
-                }}
-                placeholder="Basmati, cumin, sesame..."
-                className="input-dark pl-8"
-              />
-            </div>
           </div>
 
           <div>
@@ -705,9 +718,35 @@ function ProductsContent() {
             />
             Show sample fixtures
           </label>
+          <button
+            type="button"
+            className="btn-primary w-full min-h-[44px] lg:hidden"
+            onClick={() => {
+              setShowFilters(false);
+              window.requestAnimationFrame(() => resultsRef.current?.focus());
+            }}
+          >
+            View results
+          </button>
         </aside>
 
-        <section>
+        <section ref={resultsRef} tabIndex={-1} aria-label="Product results" className="min-w-0 scroll-mt-24">
+          {activeFilters.length > 0 && (
+            <div className="mb-4 flex flex-wrap gap-2" aria-label="Applied filters">
+              {activeFilters.map((filter) => (
+                <button
+                  key={filter.label}
+                  type="button"
+                  className="btn-secondary inline-flex min-h-[36px] max-w-full items-center gap-1.5 px-3 py-1 text-xs"
+                  aria-label={`Remove ${filter.label} filter`}
+                  onClick={() => { filter.clear(); setPage(1); }}
+                >
+                  <span className="break-words">{filter.label}: {filter.value.replaceAll("_", " ")}</span>
+                  <X size={14} aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+          )}
           <div className="mb-4 flex items-center justify-between text-xs text-muted">
             <span role="status">
               {loading
@@ -728,6 +767,11 @@ function ProductsContent() {
               description="Try broadening your filters, publish your own produce listing, or enable sample fixtures to preview demonstration records."
               action={
                 <div className="flex flex-wrap justify-center gap-2">
+                  {q.trim() && (
+                    <Link href={`/ask?mode=research&question=${encodeURIComponent(`Research suppliers for ${q.trim()}`)}`} className="btn-secondary min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs">
+                      Research in ASK AI
+                    </Link>
+                  )}
                   {!includeDemo && (
                     <button
                       type="button"
