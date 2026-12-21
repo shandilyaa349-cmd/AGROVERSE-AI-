@@ -208,7 +208,10 @@ test('ASK public lead leaves consent and commodity unknown until the operator su
         discovered_companies: [{
           id: 'fixture-lead', legal_name: company, country_code: 'AE',
           company_type: 'buyer', buyer_activity_status: 'unknown', verification_state: 'discovered',
-          contacts: [{ contact_type: 'email', normalized_value: email }],
+          contacts: [{ contact_type: 'email', normalized_value: email,
+            source_url: 'https://trader.example/contact', notes: 'Published on fetched page (synthetic fixture)' }],
+          evidence: [{ field_name: 'business_email', field_value: email, source_type: 'public_web',
+            source_url: 'https://trader.example/contact', excerpt: 'Business inquiries: ' + email }],
           categories_json: [], hs_codes_json: [],
         }],
       };
