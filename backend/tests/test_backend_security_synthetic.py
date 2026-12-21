@@ -178,4 +178,4 @@ def test_ask_selected_provider_failure_never_switches_to_another_model(synthetic
     assert calls == ["selected"]
     assert result.degraded
     assert result.usage_summary["ai_provider_failures"] == 1
-    assert any("timeout" in note and "no other model" in note for note in result.limitations)
+    assert any("timeout" in note and "no other model" in note.lower() for note in result.limitations)

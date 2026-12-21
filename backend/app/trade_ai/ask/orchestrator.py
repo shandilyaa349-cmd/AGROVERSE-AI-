@@ -2663,7 +2663,7 @@ class ASKOrchestrator:
                         code = str(exc) if isinstance(exc, ProviderError) else type(exc).__name__
                         note = (
                             f"Selected provider {request.selected_provider} failed ({code}). "
-                            f"{provider_recovery_message(code)} The request used no other model."
+                            f"{provider_recovery_message(code)} No other model was used."
                         )
                         limitations.append(note)
                         synthesis_notes.append(note)
