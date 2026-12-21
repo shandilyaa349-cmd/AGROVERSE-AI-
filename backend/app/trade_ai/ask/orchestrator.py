@@ -259,16 +259,16 @@ def _extract_contacts_from_text(text: str, source_url: str) -> list[ContactObser
     for line in (text or "").splitlines():
         if re.search(r"\b(?:personal|private|home|individual|direct line)\b", line, re.I):
             continue
-        label = re.search(r"\b(whatsapp|telephone|tel|phone|office|call)\b", line, re.I)
-        if not label:
+        phone_label = re.search(r"\b(whatsapp|telephone|tel|phone|office|call)\b", line, re.I)
+        if not phone_label:
             continue
-        for match in PHONE_EXTRACT_RE.findall(line[label.end():]):
+        for match in PHONE_EXTRACT_RE.findall(line[phone_label.end():]):
             digits = re.sub(r"[^\d+]", "", match)
             if not 8 <= len(re.sub(r"\D", "", digits)) <= 15 or digits in seen:
                 continue
             seen.add(digits)
             contacts.append(ContactObservation(
-                contact_type="whatsapp" if label.group(1).lower() == "whatsapp" else "phone",
+                contact_type="whatsapp" if phone_label.group(1).lower() == "whatsapp" else "phone",
                 normalized_value=digits, label="general", source_url=source_url,
                 notes="Published with a business contact label on this page; ownership is unverified.",
             ))
@@ -475,11 +475,12 @@ def _rank_company_profiles(
             company, commodity=commodity, countries=company_countries, origin=counterpart,
         )
     # Stable sorting preserves any approved model ordering only for equal evidence scores.
-    return sorted(companies, key=lambda c: (
-        c.lead_score.product_relevance_score, c.lead_score.country_score,
-        c.lead_score.activity_score == 1.0,
-        c.lead_score.overall_score,
-    ), reverse=True)
+    def ranking_key(company: DiscoveredCompanyProfile) -> tuple[float, float, bool, float]:
+        score = company.lead_score
+        assert score is not None
+        return score.product_relevance_score, score.country_score, score.activity_score == 1.0, score.overall_score
+
+    return sorted(companies, key=ranking_key, reverse=True)
 
 
 def _commercial_evidence(text: str, url: str, retrieved_at: datetime) -> tuple[dict, list[FieldEvidence]]:
@@ -610,7 +611,7 @@ def _apply_search_requirements(
             dated = [e for e in company.evidences if e.field_name == "product" and e.record_period]
             try:
                 if not dated or (datetime.now(timezone.utc).date() - date.fromisoformat(
-                        dated[0].record_period[:10])).days not in range(181):
+                        (dated[0].record_period or "")[:10])).days not in range(181):
                     return False
             except ValueError:
                 return False
@@ -1359,20 +1360,20 @@ class ASKOrchestrator:
                         search_errors.extend(directory_response.upstream_errors)
                         successful_searches += bool(directory_response.results)
                         provider_errors += len(directory_response.upstream_errors)
-                        candidates: dict[str, tuple[str, list[SearchResultItem]]] = {}
+                        directory_candidates: dict[str, tuple[str, list[SearchResultItem]]] = {}
                         for ref in directory_response.results:
-                            source = directory_source(ref.url)
-                            if not source or source.domain not in domains:
+                            directory_info = directory_source(ref.url)
+                            if not directory_info or directory_info.domain not in domains:
                                 continue
-                            name = directory_candidate_name(ref.title, source)
+                            name = directory_candidate_name(ref.title, directory_info)
                             if not name:
                                 continue
                             key = name.casefold()
-                            if key not in candidates and len(candidates) >= min(3, research_limit):
+                            if key not in directory_candidates and len(directory_candidates) >= min(3, research_limit):
                                 continue
-                            candidates.setdefault(key, (name, []))[1].append(ref)
+                            directory_candidates.setdefault(key, (name, []))[1].append(ref)
                         available_steps = max(0, tracker.policy.max_steps - tracker.steps_used - 3)
-                        selected = list(candidates.values())[:available_steps]
+                        selected = list(directory_candidates.values())[:available_steps]
                         if selected:
                             # Reserve all search steps before starting concurrent paid calls.
                             tracker.check_time()
@@ -1403,7 +1404,7 @@ class ASKOrchestrator:
                             search_errors.extend(resolved.upstream_errors)
                             successful_searches += bool(resolved.results)
                             provider_errors += len(resolved.upstream_errors)
-                            matched = False
+                            directory_matched = False
                             for item in resolved.results:
                                 host = (urlparse(item.url).hostname or "").lower()
                                 if (not host or _is_non_company_source(item.url)
@@ -1416,15 +1417,15 @@ class ASKOrchestrator:
                                     seen_search_urls.add(item.url)
                                     search_result_countries[item.url] = search_country
                                     search_results.append(item)
-                                matched = True
+                                directory_matched = True
                                 break
-                            if matched:
+                            if directory_matched:
                                 for ref in refs:
-                                    source = directory_source(ref.url)
-                                    if source and ref.url not in seen_search_urls:
+                                    directory_info = directory_source(ref.url)
+                                    if directory_info and ref.url not in seen_search_urls:
                                         seen_search_urls.add(ref.url)
                                         search_results.append(ref.model_copy(update={
-                                            "title": name, "snippet": "", "source_provider": f"directory_reference:{source.name}",
+                                            "title": name, "snippet": "", "source_provider": f"directory_reference:{directory_info.name}",
                                         }))
                     if search_errors:
                         limitations.extend(search_errors)
@@ -1447,11 +1448,11 @@ class ASKOrchestrator:
                 raise InterruptedError("Cancelled by user")
 
             # Gather verified/registered marketplace entities (never fabricated)
-            candidates = self.marketplace_candidate_provider()
-            if candidates and not reuse_leads and not reuse_public_pages and not requirements_goal and not is_contract_tracker and selected_mode in (ASKMode.RESEARCH, ASKMode.AGENT, ASKMode.DATASETS):
+            marketplace_candidates = self.marketplace_candidate_provider()
+            if marketplace_candidates and not reuse_leads and not reuse_public_pages and not requirements_goal and not is_contract_tracker and selected_mode in (ASKMode.RESEARCH, ASKMode.AGENT, ASKMode.DATASETS):
                 role_filter = plan["role_target"]
                 filtered = [
-                    c for c in candidates if role_filter == "both" or c.role == role_filter
+                    c for c in marketplace_candidates if role_filter == "both" or c.role == role_filter
                 ]
                 if filtered:
                     match_req = MatchRequest(
@@ -1464,8 +1465,8 @@ class ASKOrchestrator:
                         limit=min(research_limit, 25),
                     )
                     try:
-                        matched = self.matching_engine.match(match_req, filtered)
-                        for m in matched:
+                        market_matches = self.matching_engine.match(match_req, filtered)
+                        for m in market_matches:
                             tracker.charge_records(1)
                             ev = FieldEvidence(
                                 field_name="legal_name",
@@ -1642,7 +1643,7 @@ class ASKOrchestrator:
                                 if not page.ok or _is_non_company_source(page.final_url or page.url):
                                     continue
                                 page_url = page.final_url or page.url
-                                host = urlparse(page_url).hostname
+                                page_host = urlparse(page_url).hostname
                                 for link in page.links:
                                     if not isinstance(link, str):
                                         continue
@@ -1651,7 +1652,7 @@ class ASKOrchestrator:
                                         parsed = urlparse(url)
                                     except ValueError:
                                         continue
-                                    if (parsed.scheme == "https" and parsed.hostname == host
+                                    if (parsed.scheme == "https" and parsed.hostname == page_host
                                             and re.search(r"/(?:contact(?:-us|us)?|contacts|get-in-touch|about(?:-us)?|sales|exports?)(?:/|\.|$)", parsed.path, re.I)
                                             and url not in visited):
                                         visited.add(url)
@@ -1697,8 +1698,8 @@ class ASKOrchestrator:
                     page_url = fr.final_url or fr.url
                     if _is_non_company_source(page_url):
                         continue
-                    source = next((r for r in search_results if r.url == fr.url), None)
-                    if source and source.source_provider.startswith(("curated_registry:", "directory_reference:")):
+                    search_source = next((r for r in search_results if r.url == fr.url), None)
+                    if search_source and search_source.source_provider.startswith(("curated_registry:", "directory_reference:")):
                         continue
                     contacts = _extract_contacts_from_text(fr.content, page_url)
                     for contact in contacts:
@@ -1713,10 +1714,10 @@ class ASKOrchestrator:
                             if (contact_page.ok and not _is_non_company_source(contact_url)
                                     and urlparse(contact_url).hostname == urlparse(page_url).hostname
                                     and re.search(r"/(?:contact(?:-us|us)?|contacts|get-in-touch|about(?:-us)?|sales|exports?)(?:/|\.|$)", urlparse(contact_url).path, re.I)):
-                                observed = _extract_contacts_from_text(contact_page.content, contact_url)
-                                for contact in observed:
+                                contact_observations = _extract_contacts_from_text(contact_page.content, contact_url)
+                                for contact in contact_observations:
                                     contact.retrieved_at = contact_page.retrieved_at
-                                contacts.extend(observed)
+                                contacts.extend(contact_observations)
                         contacts = list({(c.contact_type, c.normalized_value): c for c in contacts}.values())
                     title = _company_name_from_page(fr.metadata, page_url)
                     directory_name = directory_candidate_urls.get(fr.url)
@@ -1750,20 +1751,20 @@ class ASKOrchestrator:
                         counterpart = None
                     lane_excerpt = trade_lane_evidence(fr.content, product_value, plan["role_target"], counterpart)
                     page_excerpt = fr.content[:280]
-                    if source and source.source_provider == "supplier_page":
+                    if search_source and search_source.source_provider == "supplier_page":
                         # Confirm identity, product and trading role on the fetched site.
-                        identity = re.sub(r"\W", "", source.title.lower())
+                        identity = re.sub(r"\W", "", search_source.title.lower())
                         observed = re.sub(r"\W", "", (title + " " + fr.content).lower())
-                        product = re.search(r"\bsesame\b", fr.content, re.I)
-                        if (urlparse(page_url).hostname != source.domain or identity not in observed
-                                or not product or not re.search(r"\bindia\b", fr.content, re.I)
+                        product_match = re.search(r"\bsesame\b", fr.content, re.I)
+                        if (urlparse(page_url).hostname != search_source.domain or identity not in observed
+                                or not product_match or not re.search(r"\bindia\b", fr.content, re.I)
                                 or not re.search(r"\b(exporters?|manufacturers?|suppliers?)\b", fr.content, re.I)):
                             continue
-                        title = source.title
-                        page_excerpt = fr.content[max(0, product.start() - 90):product.end() + 180]
+                        title = search_source.title
+                        page_excerpt = fr.content[max(0, product_match.start() - 90):product_match.end() + 180]
                     if discovery_only:
                         has_title = bool(fr.metadata.get("company_name") or fr.metadata.get("og:title")
-                                         or fr.metadata.get("title") or (source and source.source_provider == "supplier_page"))
+                                         or fr.metadata.get("title") or (search_source and search_source.source_provider == "supplier_page"))
                         identity = re.sub(r"[^a-z0-9]", "", title.lower())
                         page_identity = re.sub(r"[^a-z0-9]", "", fr.content.lower())
                         if not has_title or not identity or identity not in page_identity:
@@ -1865,7 +1866,7 @@ class ASKOrchestrator:
                         source_page = next((p for p in fetch_results if p.ok and
                             (p.final_url or p.url) == contact.source_url), None)
                         excerpt = _contact_excerpt(source_page.content, contact) if source_page else None
-                        if not excerpt:
+                        if not source_page or not excerpt:
                             continue
                         published = str(source_page.metadata.get("published_at") or
                                         source_page.metadata.get("published_date") or "")
@@ -1944,7 +1945,7 @@ class ASKOrchestrator:
             before_filter = len(discovered)
             discovered = _apply_search_requirements(discovered, search_requirements)
             if action == "more" and request.prior_companies:
-                prior_hosts = {urlparse(c.website or "").hostname.lower().removeprefix("www.")
+                prior_hosts = {(urlparse(c.website or "").hostname or "").lower().removeprefix("www.")
                                for c in request.prior_companies if urlparse(c.website or "").hostname}
                 prior_names = {(re.sub(r"[^a-z0-9]+", " ", c.legal_name.lower()).strip(), c.country_code)
                                for c in request.prior_companies}
@@ -1967,14 +1968,14 @@ class ASKOrchestrator:
             discovered = discovered[:research_limit]
             if discovery_only and not reuse_leads:
                 for comp in discovered:
-                    source = next((e.source_url for e in comp.evidences if e.field_name == "product"), None)
-                    if not source:
+                    product_source_url = next((e.source_url for e in comp.evidences if e.field_name == "product"), None)
+                    if not product_source_url:
                         continue
                     if first_result_seconds is None:
                         first_result_seconds = round(time.monotonic() - run_started, 3)
                     emit("evidence", ASKRuntimeRole.VERIFICATION,
                          {"phase": "evidence_supported_lead", "company_name": comp.legal_name,
-                          "country": comp.country_code, "source_url": source,
+                          "country": comp.country_code, "source_url": product_source_url,
                           "checked_at": next((e.retrieved_at.isoformat() for e in comp.evidences
                                               if e.field_name == "product" and e.retrieved_at), None),
                           "activity": comp.buyer_activity_status.value})
@@ -2144,7 +2145,7 @@ class ASKOrchestrator:
                         activity = ("Active buyer, published requirement" if comp.buyer_activity_status == BuyerActivityStatus.ACTIVE
                                     else "Potential buyer, demand unconfirmed" if comp.company_type == "buyer"
                                     else "Supplier / exporter")
-                        sources = []
+                        sources: list[tuple[str, str]] = []
                         for evidence in comp.evidences:
                             link = source_link(evidence.source_url)
                             if not link or link in [s[0] for s in sources]:
@@ -2187,7 +2188,7 @@ class ASKOrchestrator:
                         )
                 elif not request.listing_context:
                     answer_lines.append("- **Lead details:** No company lead was created. Government statistics and source portals are intentionally kept separate from buyer/supplier records until a public company page provides identity and contact evidence.")
-            buying_requirements = []
+            buying_requirements: list[dict] = []
             if requirements_goal and not request.local_evidence_only:
                 filters = request.requirement_filters
                 from app.trade_ai.ask.schemas import RequirementFilters
@@ -2233,7 +2234,7 @@ class ASKOrchestrator:
                         return False
                     if search_requirements.get("exclude_stale"):
                         try:
-                            age = (datetime.now(timezone.utc).date() - date.fromisoformat(published)).days
+                            age = (datetime.now(timezone.utc).date() - date.fromisoformat(str(published))).days
                         except (TypeError, ValueError):
                             return False
                         if age not in range(181) or item.get("status") == "expired":
@@ -2310,19 +2311,19 @@ class ASKOrchestrator:
                 if reuse_notices and action == "compare" and buying_requirements:
                     answer_lines.extend(["", "| Posting | Quantity | Status | Published | Closing |",
                                          "| --- | --- | --- | --- | --- |"])
-                    for item in buying_requirements:
-                        title = str(item["title"]).replace("[", "").replace("]", "").replace("|", " ").replace("\n", " ")
-                        quantity = f"{item['quantity']} {item['unit']}" if item.get("quantity") is not None else "Unknown"
+                    for notice_item in buying_requirements:
+                        title = str(notice_item["title"]).replace("[", "").replace("]", "").replace("|", " ").replace("\n", " ")
+                        quantity = f"{notice_item['quantity']} {notice_item['unit']}" if notice_item.get("quantity") is not None else "Unknown"
                         answer_lines.append(
-                            f"| [{title}]({item['source_url']}) | {quantity} | {item['status']} | "
-                            f"{item.get('published_at') or 'Unknown'} | {item.get('closing_date') or 'Unknown'} |"
+                            f"| [{title}]({notice_item['source_url']}) | {quantity} | {notice_item['status']} | "
+                            f"{notice_item.get('published_at') or 'Unknown'} | {notice_item.get('closing_date') or 'Unknown'} |"
                         )
-                for item in buying_requirements:
-                    title = str(item["title"]).replace("[", "").replace("]", "").replace("\n", " ")
+                for notice_item in buying_requirements:
+                    title = str(notice_item["title"]).replace("[", "").replace("]", "").replace("\n", " ")
                     answer_lines.append(
-                        f"- [{title}]({item['source_url']}) · {item['status']} · "
-                        f"{item['commodity']} · published {item['published_at'] or 'unknown'} · "
-                        f"closing {item['closing_date'] or 'unknown'}"
+                        f"- [{title}]({notice_item['source_url']}) · {notice_item['status']} · "
+                        f"{notice_item['commodity']} · published {notice_item['published_at'] or 'unknown'} · "
+                        f"closing {notice_item['closing_date'] or 'unknown'}"
                     )
                 if not buying_requirements:
                     answer_lines.append("No qualifying posting could be established from the fetched pages. Try a broader search or provide an original public notice URL.")
@@ -2331,8 +2332,8 @@ class ASKOrchestrator:
             if search_results and not requirements_goal:
                 answer_lines.append("")
                 answer_lines.append("### Source links")
-                for source in list(dict.fromkeys(r.url for r in search_results))[:50]:
-                    answer_lines.append(f"- {source}")
+                for source_url in list(dict.fromkeys(r.url for r in search_results))[:50]:
+                    answer_lines.append(f"- {source_url}")
 
             synthesized_prose = ""
             synthesis_notes: list[str] = []

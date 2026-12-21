@@ -8,7 +8,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import desc, or_
+from sqlalchemy import desc, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.categories import AGRI_CATEGORIES
@@ -245,10 +245,10 @@ async def submit_privacy_request(
         db.query(SupportPreference).filter(SupportPreference.user_id == auth.user_id).delete(synchronize_session=False)
         # ASK conversations and saved memories are personal to this account.
         # Remove private job payloads attached to those conversations as well.
-        private_conversations = db.query(AskConversation.id).filter(AskConversation.user_id == auth.user_id)
+        private_conversations = select(AskConversation.id).where(AskConversation.user_id == auth.user_id)
         db.query(ResearchJob).filter(
             ResearchJob.requested_by_user_id == auth.user_id,
-            ResearchJob.conversation_id.in_(private_conversations.statement),
+            ResearchJob.conversation_id.in_(private_conversations),
         ).delete(synchronize_session=False)
         db.query(AskConversation).filter(AskConversation.user_id == auth.user_id).delete(synchronize_session=False)
         db.query(AgentMemory).filter(AgentMemory.user_id == auth.user_id).delete(synchronize_session=False)

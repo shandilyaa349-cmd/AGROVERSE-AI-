@@ -192,11 +192,11 @@ def execute_ask_job(
         ) and re.search(r"\b(emails?|phones?|contacts?|websites?|sources?)\b", goal, re.I)
                 and not re.search(r"\b(latest|current|refresh|search|recheck|today)\b", goal, re.I)):
             from app.trade_ai.ask.schemas import FetchUrlResult
-            assistant = next((m for m in prior_messages if m.role == "assistant" and m.job_id), None)
+            prior_assistant = next((m for m in prior_messages if m.role == "assistant" and m.job_id), None)
             prior_job = db.query(ResearchJob).filter_by(
-                id=assistant.job_id, organization_id=org_id, requested_by_user_id=user_id,
+                id=prior_assistant.job_id, organization_id=org_id, requested_by_user_id=user_id,
                 conversation_id=job.conversation_id,
-            ).first() if assistant else None
+            ).first() if prior_assistant else None
             prior_goal = str((prior_job.query_params or {}).get("goal") or "") if prior_job else ""
             if (prior_job and prior_job.status in ("completed", "partial")
                     and (prior_job.result_summary or {}).get("mode_executed") == "research" and re.search(
@@ -551,6 +551,8 @@ def execute_ask_job(
     market_workspace = bool(extra.get("market_workspace"))
     validate_request_selection(db, org_id, extra)
 
+    route_details: dict[str, str | None] = {"reason": route_reason, "selected": primary.replace("|", ":") if primary else None}
+
     def selected_completion(prompt: str, system: str, tokens: int, on_delta) -> tuple[str, str, int]:
         from app.services.ai_routing import config_for, run_with_recovery, split_model
         def execute(key, emit_delta):
@@ -568,7 +570,6 @@ def execute_ask_job(
                                  request_type="research" if req.mode.value in {"research", "agent"} else "chat",
                                  data_class=data_class)
 
-    route_details = {"reason": route_reason, "selected": primary.replace("|", ":") if primary else None}
 
     def official_company_website(name: str, page_url: str) -> bool:
         """Match public pages to a reviewed marketplace profile's declared website."""

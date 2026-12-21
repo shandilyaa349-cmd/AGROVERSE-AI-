@@ -189,7 +189,7 @@ def review(doc_id: uuid.UUID, body: ReviewInput, request: Request, auth: AuthCon
     reviewed_items, used_indices = [], set()
     for item in body.line_items:
         source_index = item.get("source_index")
-        normalized = {k: v for k, v in item.items() if k != "source_index"}
+        normalized: dict[str, object] = {k: v for k, v in item.items() if k != "source_index"}
         if source_index is not None:
             if (not source_index.isascii() or not source_index.isdecimal() or len(source_index) > 6
                     or int(source_index) >= len(original_items) or int(source_index) in used_indices):
@@ -368,6 +368,7 @@ def export(doc_id: uuid.UUID, format: Literal["csv", "json", "pdf"] = "csv",
     data = row.reviewed or row.extracted
     fields = data.get("fields", {})
     rows = [(key, value.get("value"), value.get("page"), value.get("original")) for key, value in fields.items()]
+    content: str | bytes
     if format == "json":
         content, mime = json.dumps({"filename": row.filename, "status": row.status, "data": data,
                                      "warnings": row.warnings}, ensure_ascii=False), "application/json"

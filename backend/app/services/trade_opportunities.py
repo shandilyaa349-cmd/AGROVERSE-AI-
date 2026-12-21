@@ -275,7 +275,7 @@ def refresh_comtrade(db, org_id, *, hs: str, market: str, year: int, partner: st
         if not isinstance(row, dict):
             continue
         try:
-            period = int(row.get("period") or row.get("refYear"))
+            period = int(str(row.get("period") or row.get("refYear")))
         except (TypeError, ValueError):
             continue
         if (str(row.get("cmdCode")) != hs or str(row.get("reporterCode")) != codes[market]["code"]

@@ -659,7 +659,7 @@ def list_conversation_messages(
         ResearchJob.conversation_id == conversation_id,
     ).all()) if job_ids else {}
     return [AskMessageOut.model_validate(m).model_copy(update={
-        "provider_used": providers.get(m.job_id) if m.role == "assistant" else None,
+        "provider_used": providers.get(m.job_id) if m.role == "assistant" and m.job_id is not None else None,
     }) for m in msgs]
 
 
@@ -2405,6 +2405,6 @@ def test_tinyfish_connection(
         client.search(SearchRequest(query="agricultural trade public information", limit=1))
     except TinyFishProviderError as exc:
         code = {401: "invalid_credentials", 403: "access_denied", 402: "budget_unavailable",
-                429: "rate_limited"}.get(exc.status_code, "network_or_provider_error")
+                429: "rate_limited"}.get(exc.status_code or 0, "network_or_provider_error")
         return {"status": "failed", "error_category": code}
     return {"status": "connected", "test_type": "public_search"}

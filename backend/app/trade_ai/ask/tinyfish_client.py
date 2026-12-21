@@ -267,8 +267,8 @@ class TinyFishClient:
                     structured_data = parsed if isinstance(parsed, dict) else {"data": parsed}
                 except ValueError:
                     structured_data = {"raw_text": fenced["wrapped_text"]}
-            page_metadata = raw.get("page_metadata") if isinstance(raw.get("page_metadata"), dict) else {}
-            raw_links = raw.get("links") if isinstance(raw.get("links"), list) else []
+            page_metadata: dict = raw["page_metadata"] if isinstance(raw.get("page_metadata"), dict) else {}
+            raw_links: list = raw["links"] if isinstance(raw.get("links"), list) else []
             links = []
             for item in raw_links:
                 link = item if isinstance(item, str) else (item.get("url") or item.get("href")) if isinstance(item, dict) else None

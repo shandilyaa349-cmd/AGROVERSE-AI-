@@ -116,7 +116,7 @@ def calculate(db, auth, scope: Scope):
     if not markets:
         # Discovery selects from one common dataset/version, never from a bilateral flow.
         from app.services.trade_opportunities import WORLD, comparable_rows, country
-        groups = {}
+        groups: dict[tuple, dict[str, float]] = {}
         for r in comparable_rows(rows, scope.hs, scope.include_demo):
             c = country(r["reporter"])
             if (not c or c == scope.origin or r["flow"] != "import"

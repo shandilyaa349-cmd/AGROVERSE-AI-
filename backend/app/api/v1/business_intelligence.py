@@ -43,7 +43,7 @@ def filters(start: date | None = None, end: date | None = None, commodity: str =
             origin: str = Query("", max_length=80), destination: str = Query("", max_length=80),
             order_status: str = Query("", max_length=30), rfq_status: str = Query("", max_length=30),
             include_demo: bool = False):
-    data = dict(commodity=commodity, supplier=supplier, buyer=buyer, origin=origin, destination=destination,
+    data: dict[str, object] = dict(commodity=commodity, supplier=supplier, buyer=buyer, origin=origin, destination=destination,
                 order_status=order_status, rfq_status=rfq_status, include_demo=include_demo)
     if start is not None:
         data["start"] = start
