@@ -6,7 +6,7 @@ import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
 type Proposal = {
-  id: string; action_type: "outreach_draft" | "mcp_call"; status: string; content_hash: string;
+  id: string; action_type: "outreach_draft" | "mcp_call" | "workspace_action"; status: string; content_hash: string;
   payload: Record<string, unknown>; requested_by: string; decided_by: string | null;
   created_at: string; decided_at: string | null;
 };
@@ -71,7 +71,7 @@ export default function ApprovalsPage() {
     {!loaded && <p role="status">Loading proposals…</p>}
     {loaded && !items.length && !error && <p className="panel p-5 text-muted">No proposals in this view.</p>}
     {items.map(item => <article key={item.id} className="panel space-y-3 p-4 sm:p-5">
-      <div className="flex flex-wrap justify-between gap-2"><h2 className="font-semibold text-ink">{item.action_type === "outreach_draft" ? "Outreach draft" : "MCP tool call"}</h2>
+      <div className="flex flex-wrap justify-between gap-2"><h2 className="font-semibold text-ink">{item.action_type === "outreach_draft" ? "Outreach draft" : item.action_type === "workspace_action" ? "Workspace RFQ draft review" : "MCP tool call"}</h2>
         <span className="text-sm text-muted">{item.status} · {new Date(item.created_at).toLocaleString()}</span></div>
       <dl className="space-y-2 text-sm">{Object.entries(item.payload).map(([key, value]) =>
         <div key={key}><dt className="font-semibold text-muted">{key.replaceAll("_", " ")}</dt>

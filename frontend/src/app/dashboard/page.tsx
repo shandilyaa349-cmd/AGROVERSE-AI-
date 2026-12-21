@@ -14,12 +14,18 @@ import type { NotificationOut, OrderOut, PaginatedResponse, QuoteOut, RFQOut, Sa
 
 type Row = { id: string; title: string; subtitle: string; href: string };
 type Section = { title: string; href: string; rows: Row[]; total?: number; empty: string; error?: unknown };
+const SECTION_COUNT = 6;
 
-async function loadSections(buy: boolean, supply: boolean, orgId: string): Promise<Section[]> {
+async function loadSections(buy: boolean, supply: boolean, orgId: string, onSection: (index: number, section: Section) => void): Promise<void> {
+  let nextIndex = 0;
   const section = async (base: Omit<Section, "rows">, load: () => Promise<Pick<Section, "rows" | "total">>): Promise<Section> => {
-    try { return { ...base, ...await load() }; } catch (error) { return { ...base, rows: [], error }; }
+    const index = nextIndex++;
+    let result: Section;
+    try { result = { ...base, ...await load() }; } catch (error) { result = { ...base, rows: [], error }; }
+    onSection(index, result);
+    return result;
   };
-  return Promise.all([
+  await Promise.all([
     section({ title: buy ? "Active RFQs" : "Open marketplace RFQs", href: "/rfqs",
       empty: buy ? "Post an RFQ to start receiving quotations." : "No open marketplace RFQs are available." }, async () => {
       const statuses = buy ? ["open", "quoted", "negotiating"] : ["open"];
@@ -59,20 +65,26 @@ async function loadSections(buy: boolean, supply: boolean, orgId: string): Promi
 
 function Overview() {
   const { loading, isAuthenticated, user, org, canBuy, canSupply } = useAuth();
-  const [result, setResult] = useState<{ orgId: string; userId: string; sections?: Section[]; error?: unknown } | null>(null);
+  const [result, setResult] = useState<{ orgId: string; userId: string; attempt: number; sections: (Section | null)[] } | null>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!org || !user || !isAuthenticated) return;
     let active = true;
-    void loadSections(canBuy, canSupply, org.id).then(sections => {
-      if (active) setResult({ orgId: org.id, userId: user.id, sections });
-    }).catch(error => { if (active) setResult({ orgId: org.id, userId: user.id, error }); });
+    void loadSections(canBuy, canSupply, org.id, (index, section) => {
+      if (!active) return;
+      setResult(previous => {
+        const sections = previous?.orgId === org.id && previous.userId === user.id && previous.attempt === attempt
+          ? [...previous.sections] : Array<Section | null>(SECTION_COUNT).fill(null);
+        sections[index] = section;
+        return { orgId: org.id, userId: user.id, attempt, sections };
+      });
+    });
     return () => { active = false; };
   }, [org, user, isAuthenticated, canBuy, canSupply, attempt]);
   if (loading) return <LoadingSkeleton rows={3} />;
   if (!isAuthenticated || !org) return <div className="account-page"><div className="panel p-6"><h1>Organization dashboard</h1>
     <p>Sign in to view your organization’s activity.</p><Link className="btn-primary" href="/auth/login?next=%2Fdashboard">Sign in</Link></div></div>;
-  const current = result?.orgId === org.id && result.userId === user?.id ? result : null;
+  const current = result?.orgId === org.id && result.userId === user?.id && result.attempt === attempt ? result : null;
   const actions = [
     ...(canBuy ? [{ label: "Post an RFQ", href: "/rfqs?compose=1", icon: ClipboardList }, { label: "Find suppliers", href: "/suppliers", icon: Building2 }] : []),
     ...(canSupply ? [{ label: "List a product", href: "/dashboard?workspace=manage#product-manager", icon: Package }, { label: "Browse RFQs", href: "/rfqs", icon: Leaf }] : []),
@@ -84,18 +96,17 @@ function Overview() {
   }
   return <div className="account-page">
     <header className="account-heading"><div><p className="account-eyebrow">{canBuy && canSupply ? "Buyer & supplier workspace" : canSupply ? "Supplier workspace" : "Buyer workspace"}</p>
-      <h1>Welcome, {user?.full_name.split(" ")[0]}</h1><p>{org.name}{org.is_demo ? " · Demo organization" : ""}</p></div>
+      <h1>Organization dashboard</h1><p>{org.name}{org.is_demo ? " · Demo organization" : ""}</p></div>
       <Link className="btn-secondary" href="/settings"><Settings size={16} /> Account settings</Link></header>
     <section className="account-quick"><h2>Quick actions</h2><div>{actions.map(({ label, href, icon: Icon }) =>
       <Link key={label} href={href}><Icon size={19} aria-hidden="true" /><span>{label}</span><ArrowRight size={15} aria-hidden="true" /></Link>)}</div></section>
-    {!current ? <LoadingSkeleton rows={3} /> : current.error ? <ErrorBanner error={current.error} onRetry={() => { setResult(null); setAttempt(n => n + 1); }} /> :
-      <div className="account-grid">{current.sections?.map(section => <section key={section.title} className="account-card">
+      <div className="account-grid" aria-label="Workspace activity">{(current?.sections ?? Array<Section | null>(SECTION_COUNT).fill(null)).map((section, index) => section ? <section key={section.title} className="account-card">
         <div className="account-card-head"><h2>{section.title}</h2><Link href={section.href}>View all <ArrowRight size={14} /></Link></div>
         {section.total !== undefined && <p className="account-muted">{section.total} total records</p>}
-        {section.error ? <ErrorBanner error={section.error} onRetry={() => { setResult(null); setAttempt(n => n + 1); }} /> :
+        {section.error ? <ErrorBanner error={section.error} onRetry={() => setAttempt(n => n + 1)} /> :
           section.rows.length ? <ul>{section.rows.map(row => <li key={row.id}><Link href={row.href}>{row.title}</Link><small>{row.subtitle}</small></li>)}</ul> :
           <p className="account-empty">{section.empty}</p>}
-      </section>)}</div>}
+      </section> : <div key={`loading-${index}`} className="account-card" aria-label="Loading workspace activity"><LoadingSkeleton rows={2} /></div>)}</div>
     <div className="account-bottom"><Link href="/onboarding">Review setup</Link><Link href="/dashboard?workspace=manage">Manage company and listings</Link></div>
   </div>;
 }

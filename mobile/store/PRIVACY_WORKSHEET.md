@@ -24,6 +24,6 @@ Review each data type and whether it is linked to identity, used for tracking or
 
 ## Account deletion
 
-Mobile Settings → Account privacy and deletion requires the current password and a destructive confirmation. The existing API deactivates the user, scrubs active profile identifiers and revokes refresh tokens. Trade and audit records can remain; other workspace records and backups follow separate retention rules. The public web instructions are at /account-deletion once deployed. Confirm real retention schedules, owner handover and a working support channel before launch.
+Mobile Settings → Account privacy and deletion requires the current password and a destructive confirmation. The API scrubs active profile identifiers, revokes refresh tokens, and removes personal ASK conversations, their associated research jobs and saved agent memories. Trade and audit records can remain. Other workspace records, private files, reports and backups require a complete retention and deletion review. The public web instructions are at /account-deletion once deployed. Confirm real retention schedules, owner handover and a working support channel before launch.
 
 [Play Data safety](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en) · [Play deletion requirements](https://support.google.com/googleplay/android-developer/answer/13327111?hl=en) · [Apple privacy details](https://developer.apple.com/app-store/app-privacy-details/) · [Apple privacy manifests](https://developer.apple.com/documentation/bundleresources/privacy-manifest-files)

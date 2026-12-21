@@ -1,4 +1,4 @@
-const CACHE_NAME = "agroverse-shell-v7";
+const CACHE_NAME = "agroverse-shell-v8";
 const MAX_STATIC_ENTRIES = 160;
 const OFFLINE_URL = "/offline-shell.html";
 const PRECACHE_ASSETS = [
@@ -12,9 +12,8 @@ const PRECACHE_ASSETS = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(PRECACHE_ASSETS);
-    })
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_ASSETS))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -51,9 +50,11 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (request.mode === "navigate") {
+    // Let the browser navigate normally while online. In particular, local
+    // preview proxies may support top-level navigation but reject worker fetches.
+    if (self.navigator.onLine) return;
     event.respondWith(
-      fetch(request, { cache: "no-store" })
-        .catch(async () => {
+      (async () => {
           const offlinePage = await caches.match(OFFLINE_URL);
           return (
             offlinePage ||
@@ -62,7 +63,7 @@ self.addEventListener("fetch", (event) => {
               { headers: { "Content-Type": "text/html; charset=utf-8" } }
             )
           );
-        })
+        })()
     );
     return;
   }

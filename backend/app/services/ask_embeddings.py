@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import time
 from typing import Any
 
 import httpx
@@ -15,6 +16,25 @@ _VECTOR_DIMENSIONS = 768
 
 class EmbeddingProviderError(RuntimeError):
     """Configured embedding provider failed or returned invalid vectors."""
+
+
+def _post_embedding(endpoint: str, *, body: dict, headers: dict, timeout: float, retry_local: bool):
+    """Retry only local, read-only embedding requests within the original time budget."""
+    deadline = time.monotonic() + timeout
+    for attempt in range(2 if retry_local else 1):
+        remaining = max(0.01, deadline - time.monotonic())
+        try:
+            response = httpx.post(endpoint, json=body, headers=headers, timeout=remaining)
+            response.raise_for_status()
+            return response
+        except httpx.HTTPError as exc:
+            transient = isinstance(exc, (httpx.TimeoutException, httpx.ConnectError)) or (
+                isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in {429, 502, 503, 504}
+            )
+            if not retry_local or attempt or not transient or deadline - time.monotonic() <= 0.25:
+                raise
+            time.sleep(0.25)
+    raise AssertionError("Unreachable")
 
 
 def embedding_fingerprint() -> str | None:
@@ -57,8 +77,8 @@ def embed_texts(texts: list[str]) -> list[list[float]] | None:
         endpoint = f"{base_url}/api/embed"
         body = {"model": model, "input": texts}
     try:
-        response = httpx.post(endpoint, json=body, headers=headers, timeout=settings.ASK_EMBEDDING_TIMEOUT_SECONDS)
-        response.raise_for_status()
+        response = _post_embedding(endpoint, body=body, headers=headers,
+                                   timeout=settings.ASK_EMBEDDING_TIMEOUT_SECONDS, retry_local=provider == "ollama")
         payload = response.json()
     except (httpx.HTTPError, ValueError) as exc:
         raise EmbeddingProviderError(f"Embedding provider request failed ({type(exc).__name__})") from exc

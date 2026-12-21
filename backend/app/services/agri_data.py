@@ -328,9 +328,12 @@ def market_evidence_markdown(rows):
                          f"{row['country']} on {row['observed_on']} ({row['kind']}). "
                          f"[Source]({row['source_url']}) · retrieved {row['retrieved_at'][:10]}.")
         else:
+            label = " (synthetic sample)" if row.get("is_demo") else ""
+            if row.get("is_estimate"):
+                label += " (estimated)"
             lines.append(f"- HS {row['hs_code']}, {row['reporter']} {row['flow']} to/from {row['partner']}, "
                          f"{row['year']}: USD {row['value_usd'] if row['value_usd'] is not None else 'unavailable'}; "
-                         f"quantity {row['quantity'] if row['quantity'] is not None else 'unavailable'} {row['unit'] or ''}. "
+                           f"quantity {row['quantity'] if row['quantity'] is not None else 'unavailable'} {row['unit'] or ''}{label}. "
                          f"[Source]({row['source_url']}) · retrieved {row['retrieved_at'][:10]}.")
     return "\n".join(lines)
 

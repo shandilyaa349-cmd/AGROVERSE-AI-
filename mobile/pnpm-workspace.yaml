@@ -1,0 +1,5 @@
+packages: []
+
+# Security fixes for Expo's build-time file matching dependency.
+overrides:
+  "@expo/fingerprint>minimatch": "11.0.10"

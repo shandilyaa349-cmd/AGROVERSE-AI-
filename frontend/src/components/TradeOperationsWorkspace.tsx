@@ -4,6 +4,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ClipboardList, Download, FileText, Ship, Sparkles, TriangleAlert } from "lucide-react";
+import { useTradeSubmission } from "@/components/trade/useTradeSubmission";
+import { validTradeDecimal } from "@/lib/trade-validation";
 import { apiFetch } from "@/lib/api";
 import { saveHomeAskDraft } from "@/lib/ask-draft";
 import { useAuth } from "@/lib/auth";
@@ -51,7 +53,7 @@ export function TradeOperationsWorkspace() {
   const [reportDates, setReportDates] = useState({ start: "", end: "" });
   const [offset, setOffset] = useState(0); const [list, setList] = useState<List | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null); const [orders, setOrders] = useState<OrderOut[]>([]);
-  const [creating, setCreating] = useState(false); const [busy, setBusy] = useState(false);
+  const [creating, setCreating] = useState(false); const { busy, run } = useTradeSubmission();
   const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [loading, setLoading] = useState(true);
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [revision, setRevision] = useState(0);
@@ -81,10 +83,14 @@ export function TradeOperationsWorkspace() {
     return () => { active = false; };
   }, [id, queryString, revision]);
   const refresh = () => setRevision(v => v + 1);
-  async function action(fn: () => Promise<unknown>, success: string) {
-    if (busy) return;
-    setBusy(true); setError(""); setNotice("");
-    try { await fn(); setNotice(success); refresh(); } catch (e) { setError(message(e)); } finally { setBusy(false); }
+  async function action(fn: () => Promise<unknown>, success: string, reload = true) {
+    await run(async () => {
+      setError(""); setNotice("");
+      try {
+        await fn(); setNotice(success);
+        if (reload) { setLoading(true); refresh(); }
+      } catch (e) { setError(message(e)); }
+    });
   }
   async function startCreate() {
     setCreating(true); setError(""); setNotice("");
@@ -95,6 +101,10 @@ export function TradeOperationsWorkspace() {
   }
   async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); const f = new FormData(e.currentTarget);
+    if (!validTradeDecimal(val(f, "quantity"), 3, 11) || val(f, "origin").length < 2 || val(f, "destination").length < 2 ||
+      (val(f, "estimated_departure") && val(f, "estimated_arrival") && val(f, "estimated_arrival") < val(f, "estimated_departure"))) {
+      setError("Enter a positive quantity, origin and destination, and ensure arrival follows departure."); return;
+    }
     await action(async () => {
       const row = await apiFetch<Detail>(BASE + "/shipments", { method: "POST", body: JSON.stringify({
         order_id: val(f, "order_id"), quantity: val(f, "quantity"), origin: val(f, "origin"), destination: val(f, "destination"),
@@ -111,7 +121,7 @@ export function TradeOperationsWorkspace() {
   const exportReport = () => {
     const q = new URLSearchParams();
     Object.entries({ ...filters, ...reportDates }).forEach(([k, v]) => { if (v) q.set(k, v); });
-    void action(() => download(BASE + "/report?" + q, "trade-operations.csv"), "Report downloaded.");
+    void action(() => download(BASE + "/report?" + q, "trade-operations.csv"), "Report downloaded.", false);
   };
   return <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:py-10">
     <header className="flex flex-wrap items-end justify-between gap-4">
@@ -119,7 +129,7 @@ export function TradeOperationsWorkspace() {
         <h1 className="text-3xl font-semibold tracking-tight text-ink sm:text-4xl">Trade operations</h1>
         <p className="mt-2 max-w-2xl text-sm text-muted">Manage recorded shipments, trade documents and exceptions for your agreed orders.</p></div>
       {!id && <div className="flex flex-wrap gap-2"><button className="btn-secondary" disabled={busy} onClick={exportReport}><Download size={16} /> Export CSV</button>
-        <button className="btn-primary" onClick={() => void startCreate()}><Ship size={16} /> Create shipment</button></div>}
+        <button className="btn-primary" disabled={busy} onClick={() => void startCreate()}><Ship size={16} /> Create shipment</button></div>}
     </header>
     <div className="rounded-xl border border-brand/20 bg-brand/5 p-3 text-sm text-muted"><strong className="text-ink">Manual operations.</strong> Updates are entered by participants. Live carrier tracking, customs filing and payments are not connected.</div>
     {error && <div role="alert" className="rounded-lg border border-red-300 p-3 text-sm text-red-700">{error} <button className="underline" onClick={refresh}>Retry</button></div>}
@@ -129,7 +139,7 @@ export function TradeOperationsWorkspace() {
         <label className="grid gap-1 text-sm font-medium sm:col-span-2">Agreed order<select name="order_id" className="input" required defaultValue=""><option value="" disabled>Select an order</option>{orders.map(o => <option key={o.id} value={o.id}>{o.order_number} · {o.product_title} · {o.quantity} {o.unit}</option>)}</select></label>
         {!orders.length && <p className="text-sm text-muted sm:col-span-2">No eligible orders loaded. <Link className="underline" href="/orders">Review agreed orders</Link></p>}
         <Field name="quantity" title="Quantity in order unit" type="number" min="0.001" required />
-        <Field name="origin" title="Origin country" placeholder="IN" required /><Field name="destination" title="Destination country" placeholder="AE" required />
+        <Field name="origin" title="Origin country" placeholder="IN" maxLength={80} required /><Field name="destination" title="Destination country" placeholder="AE" maxLength={80} required />
         <Select name="transport_mode" title="Transport mode" options={["sea", "air", "road", "rail", "multimodal", "other"]} />
         <Field name="carrier" title="Carrier (optional)" maxLength={160} /><Field name="reference" title="Shipment reference (optional)" maxLength={100} />
         <Field name="estimated_departure" title="Estimated departure" type="date" /><Field name="estimated_arrival" title="Estimated arrival" type="date" />
@@ -174,13 +184,13 @@ export function TradeOperationsWorkspace() {
       {!!overview?.recent.length && <section className="panel space-y-2 p-4"><h2 className="font-semibold">Recent recorded updates</h2>{overview.recent.map(e => <p key={e.id} className="text-sm text-muted">{label(e.status)} · {label(e.source)} · {day(e.occurred_at)}</p>)}</section>}
     </>}
     {!id && <section className="panel space-y-3 p-5"><h2 className="font-semibold">Trade alerts</h2>
-      {enabled === null ? <button className="btn-secondary" onClick={() => void action(async () => { const r = await apiFetch<{ enabled: boolean }>(BASE + "/notification-preference"); setEnabled(r.enabled); }, "Alert preference loaded.")}>Manage preferences</button> :
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} disabled={busy} onChange={e => { const next = e.target.checked; void action(async () => { await apiFetch(BASE + "/notification-preference", { method: "PUT", body: JSON.stringify({ enabled: next }) }); setEnabled(next); }, "Preference saved."); }} /> Receive in-app shipment alerts</label>}
+      {enabled === null ? <button className="btn-secondary" onClick={() => void action(async () => { const r = await apiFetch<{ enabled: boolean }>(BASE + "/notification-preference"); setEnabled(r.enabled); }, "Alert preference loaded.", false)}>Manage preferences</button> :
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} disabled={busy} onChange={e => { const next = e.target.checked; void action(async () => { await apiFetch(BASE + "/notification-preference", { method: "PUT", body: JSON.stringify({ enabled: next }) }); setEnabled(next); }, "Preference saved.", false); }} /> Receive in-app shipment alerts</label>}
     </section>}
   </div>;
 }
 
-type Action = (fn: () => Promise<unknown>, success: string) => Promise<void>;
+type Action = (fn: () => Promise<unknown>, success: string, reload?: boolean) => Promise<void>;
 type Post = (path: string, body: unknown, success: string, method?: string) => Promise<void>;
 
 function ShipmentDetail({ d, busy, post, action }: { d: Detail; busy: boolean; post: Post; action: Action }) {
@@ -224,7 +234,7 @@ function ShipmentDetail({ d, busy, post, action }: { d: Detail; busy: boolean; p
         {d.documents.length ? d.documents.map(doc => <div key={doc.id} className="space-y-2 rounded-lg border border-brand/15 p-3 text-sm">
           <strong>{label(doc.kind)} · v{doc.version}</strong> <Badge>{label(doc.status)}</Badge> <Badge>{doc.shared ? "Shared" : "Private"}</Badge>
           {doc.review_note && <p>{doc.review_note}</p>}
-          <div className="flex flex-wrap gap-2"><button className="btn-secondary" disabled={busy} onClick={() => void action(() => download(path + "/documents/" + doc.id + "/download", label(doc.kind) + "-v" + doc.version), "Document downloaded.")}>Download</button>
+          <div className="flex flex-wrap gap-2"><button className="btn-secondary" disabled={busy} onClick={() => void action(() => download(path + "/documents/" + doc.id + "/download", label(doc.kind) + "-v" + doc.version), "Document downloaded.", false)}>Download</button>
             {!doc.shared && doc.owner_org_id === org?.id && <button className="btn-secondary" disabled={busy} onClick={() => {
               if (window.confirm("Share this document with the order counterparty? Sharing cannot be undone.")) void post("/documents/" + doc.id + "/share", { confirmed: true }, "Document shared.");
             }}>Share with counterparty</button>}</div>

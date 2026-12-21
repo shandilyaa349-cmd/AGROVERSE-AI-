@@ -1,6 +1,7 @@
 """Transactional local billing and entitlement rules. No financial provider calls."""
 import uuid
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlparse
 
 from fastapi import HTTPException
 from sqlalchemy import func, text
@@ -51,12 +52,23 @@ def lock_subscription(db, org_id):
     return sub
 
 
+def local_research_test_allowance():
+    settings = get_settings()
+    if settings.APP_ENV.lower() != "development" or not settings.LOCAL_RESEARCH_TEST_ALLOWANCE:
+        return 0
+    urls = (settings.DATABASE_URL, settings.DATABASE_ADMIN_URL)
+    if not all((urlparse(url).hostname or "").lower() in {"localhost", "127.0.0.1", "::1"} for url in urls):
+        return 0
+    return settings.LOCAL_RESEARCH_TEST_ALLOWANCE
+
+
 def limits(sub):
     if sub.plan != "free" and not simulation_enabled():
         sub = BillingSubscription(plan="free", status="active", overrides={})
     plan = PLANS.get(sub.plan, PLANS["free"]) if sub.status in {"active", "trial"} else PLANS["free"]
     overrides = sub.overrides if sub.status in {"active", "trial"} else {}
-    return {"seats": int(overrides.get("seats", plan.seats)), "research": int(overrides.get("research", plan.research)),
+    return {"seats": int(overrides.get("seats", plan.seats)),
+            "research": max(int(overrides.get("research", plan.research)), local_research_test_allowance()),
             "storage": int(overrides.get("storage", plan.storage)),
             "features": list(PLANS["pro_buyer"].features if overrides.get("legacy") else plan.features), "support": plan.support}
 
@@ -86,7 +98,9 @@ def reserve_research(db, org_id, key):
         return
     now = datetime.now(UTC)
     if usage_count(db, org_id, "research", month_start(now)) >= limits(sub)["research"]:
-        raise HTTPException(429, "Monthly research allowance reached. Review your billing plan.")
+        reset = month_start(now).replace(day=28) + timedelta(days=4)
+        reset = month_start(reset).date().isoformat()
+        raise HTTPException(429, f"Monthly research allowance reached. Review Billing and usage; the allowance resets on {reset} UTC.")
     quota = db.query(OrgQuota).filter_by(organization_id=org_id).with_for_update().first()
     if quota:
         if quota.quota_reset_at.date() < now.date():
@@ -127,7 +141,8 @@ def snapshot(db, org_id):
     quota = db.query(OrgQuota).filter_by(organization_id=org_id).first()
     return {"plan": sub.plan, "status": sub.status, "interval": sub.interval, "currency": sub.currency,
             "period_start": sub.period_start, "period_end": sub.period_end, "cancel_at_end": sub.cancel_at_end,
-            "limits": limits(sub), "legacy": bool(sub.overrides.get("legacy")),
+            "limits": limits(sub), "local_research_test_allowance": local_research_test_allowance(),
+            "legacy": bool(sub.overrides.get("legacy")),
             "usage": {"research": usage_count(db, org_id, "research", month_start(datetime.now(UTC))),
                       "documents": usage_count(db, org_id, "document", month_start(datetime.now(UTC))),
                       "storage": quota.storage_bytes_used if quota else 0,

@@ -14,6 +14,8 @@ import {
   Sparkles,
   XCircle,
 } from "lucide-react";
+import { useTradeSubmission } from "@/components/trade/useTradeSubmission";
+import { localToday, validTradeDecimal } from "@/lib/trade-validation";
 import { apiFetch } from "@/lib/api";
 import { WorkspaceShareButton } from "@/components/WorkspaceShareButton";
 import { WorkspaceReviewButton } from "@/components/WorkspaceReviewButton";
@@ -71,6 +73,8 @@ export default function RfqDetailPage() {
   const [notes, setNotes] = useState("");
   const [submittingQuote, setSubmittingQuote] = useState(false);
 
+  const { busy: mutating, run } = useTradeSubmission();
+  const [navigating, setNavigating] = useState(false);
   const orgId = org?.id;
 
   const loadAll = useCallback(async () => {
@@ -218,7 +222,7 @@ export default function RfqDetailPage() {
       setRfq(updated);
       setEditing(false);
       setNotice(successMsg);
-      void loadAll();
+      await loadAll();
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Failed to update RFQ.");
     } finally {
@@ -228,7 +232,12 @@ export default function RfqDetailPage() {
 
   const handleSaveEdit = (e: React.FormEvent) => {
     e.preventDefault();
-    void handlePatchRfq(
+    if (editTitle.trim().length < 4 || !validTradeDecimal(editQty, 3, 11) ||
+      (editTargetPrice && !validTradeDecimal(editTargetPrice, 2, 10, true))) {
+      setNotice("Enter a title of at least 4 characters, a positive quantity (up to 3 decimals) and a nonnegative price (up to 2 decimals).");
+      return;
+    }
+    void run(() => handlePatchRfq(
       {
         title: editTitle.trim(),
         quantity: Number(editQty),
@@ -237,12 +246,19 @@ export default function RfqDetailPage() {
         description: editDescription.trim() || null,
       },
       "RFQ details updated."
-    );
+    ));
   };
 
   const handleSubmitQuote = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!rfq || submittingQuote) return;
+    if (!validTradeDecimal(unitPrice, 2, 10) || !validTradeDecimal(qtyOffered, 3, 11) ||
+      !validTradeDecimal(moqQty, 3, 11) || !/^\d+$/.test(leadDays) || Number(leadDays) < 1 ||
+      Number(leadDays) > 365 || Number(moqQty) > Number(qtyOffered) ||
+      Number(unitPrice) * Number(qtyOffered) > 999999999999.99 || !validUntil || validUntil < localToday() || notes.length > 2000) {
+      setNotice("Check the price, quantities, quotation total, lead time (1–365 days) and validity date. MOQ cannot exceed the offered quantity.");
+      return;
+    }
     setSubmittingQuote(true);
     setNotice(null);
     try {
@@ -272,7 +288,7 @@ export default function RfqDetailPage() {
       setProductId("");
       setValidUntil("");
       setNotes("");
-      void loadAll();
+      await loadAll();
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Failed to submit quote.");
     } finally {
@@ -291,7 +307,7 @@ export default function RfqDetailPage() {
         body: JSON.stringify({ status, confirmed: status === "accepted" }),
       });
       setNotice(`Quote updated to ${status.replaceAll("_", " ")}.`);
-      void loadAll();
+      await loadAll();
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Failed to update quote.");
     }
@@ -313,6 +329,7 @@ export default function RfqDetailPage() {
         category_slug: rfq.category_slug,
         country_code: rfq.destination_country,
       });
+      setNavigating(true);
       router.push(created?.id ? `/orders/${created.id}` : "/orders");
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Failed to create agreed order.");
@@ -461,7 +478,7 @@ export default function RfqDetailPage() {
               <WorkspaceShareButton kind="rfq" id={rfq.id} title={rfq.title} />}
             <button
               type="button"
-              onClick={() => void handleToggleSaveRfq()}
+              disabled={mutating || navigating} onClick={() => void run(handleToggleSaveRfq)}
               className={`inline-flex min-h-[44px] sm:min-h-[34px] items-center gap-1 rounded-md border px-3 py-1.5 text-xs font-medium ${
                 savedLeadId
                   ? "border-[#00d084]/40 bg-[#00d084]/15 text-brand"
@@ -475,7 +492,7 @@ export default function RfqDetailPage() {
               <>
                 <button
                   type="button"
-                  disabled={savingRfq}
+                  disabled={savingRfq || mutating}
                   onClick={() => setEditing((v) => !v)}
                   className="btn-secondary inline-flex min-h-[44px] sm:min-h-[34px] items-center gap-1 px-3 py-1.5 text-xs"
                 >
@@ -483,16 +500,16 @@ export default function RfqDetailPage() {
                 </button>
                 <button
                   type="button"
-                  disabled={savingRfq}
-                  onClick={() => void handlePatchRfq({ status: "closed" }, "RFQ marked as closed.")}
+                  disabled={savingRfq || mutating}
+                  onClick={() => void run(() => handlePatchRfq({ status: "closed" }, "RFQ marked as closed."))}
                   className="btn-secondary min-h-[44px] sm:min-h-[34px] px-3 py-1.5 text-xs"
                 >
                   Close RFQ
                 </button>
                 <button
                   type="button"
-                  disabled={savingRfq}
-                  onClick={() => void handlePatchRfq({ status: "cancelled" }, "RFQ cancelled.")}
+                  disabled={savingRfq || mutating}
+                  onClick={() => { if (window.confirm("Cancel this RFQ?")) void run(() => handlePatchRfq({ status: "cancelled" }, "RFQ cancelled.")); }}
                   className="min-h-[44px] sm:min-h-[34px] rounded-md border border-rose-500/40 bg-rose-950/50 px-3 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-900/50"
                 >
                   Cancel RFQ
@@ -526,7 +543,7 @@ export default function RfqDetailPage() {
                   id="edit-rfq-qty"
                   type="number"
                   required
-                  min="1"
+                  min="0.001" step="0.001"
                   value={editQty}
                   onChange={(e) => setEditQty(e.target.value)}
                   className="input-dark"
@@ -538,7 +555,7 @@ export default function RfqDetailPage() {
                 </label>
                 <input
                   id="edit-rfq-price"
-                  type="number"
+                  type="number" min="0"
                   step="0.01"
                   value={editTargetPrice}
                   onChange={(e) => setEditTargetPrice(e.target.value)}
@@ -570,7 +587,7 @@ export default function RfqDetailPage() {
               />
             </div>
             <div className="flex gap-2">
-              <button type="submit" disabled={savingRfq} className="btn-primary min-h-[44px] sm:min-h-[34px] px-4 py-1.5 text-xs">
+              <button type="submit" disabled={savingRfq || mutating} className="btn-primary min-h-[44px] sm:min-h-[34px] px-4 py-1.5 text-xs">
                 {savingRfq ? "Saving…" : "Save Changes"}
               </button>
               <button type="button" onClick={() => setEditing(false)} className="btn-secondary min-h-[44px] sm:min-h-[34px] px-4 py-1.5 text-xs">
@@ -707,14 +724,14 @@ export default function RfqDetailPage() {
                         <div className="flex gap-1">
                           <button
                             type="button"
-                            onClick={() => void handleQuoteStatus(q.id, "accepted")}
+                            disabled={mutating || navigating} onClick={() => void run(() => handleQuoteStatus(q.id, "accepted"))}
                             className="btn-primary min-h-[40px] sm:min-h-[30px] px-2.5 py-1 text-[11px]"
                           >
                             Accept
                           </button>
                           <button
                             type="button"
-                            onClick={() => void handleQuoteStatus(q.id, "rejected")}
+                            disabled={mutating || navigating} onClick={() => void run(() => handleQuoteStatus(q.id, "rejected"))}
                             className="min-h-[40px] sm:min-h-[30px] rounded border border-rose-500/40 bg-rose-950/50 px-2.5 py-1 text-[11px] font-medium text-rose-200 hover:bg-rose-900/50"
                           >
                             Reject
@@ -723,7 +740,7 @@ export default function RfqDetailPage() {
                       ) : isBuyerOwner && q.status === "accepted" ? (
                         <button
                           type="button"
-                          onClick={() => void handleCreateOrder(q)}
+                          disabled={mutating || navigating} onClick={() => void run(() => handleCreateOrder(q))}
                           className="btn-amber min-h-[40px] sm:min-h-[30px] px-2.5 py-1 text-[11px]"
                         >
                           Create Order →
@@ -747,7 +764,7 @@ export default function RfqDetailPage() {
           </h2>
 
           {((canSubmitQuote && !quotes.some(q => q.supplier_org_id === org?.id && ["submitted", "under_review", "accepted"].includes(q.status))) || revisionQuote) && (
-            <form onSubmit={handleSubmitQuote} className="mt-4 space-y-3 rounded-lg border border-line bg-canvas p-4">
+            <form onSubmit={e => { e.preventDefault(); void run(() => handleSubmitQuote(e)); }} className="mt-4 space-y-3 rounded-lg border border-line bg-canvas p-4">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-brand">
                 {revisionQuote ? "Revise quotation" : "Submit Supplier Quote"}
               </h3>
@@ -799,7 +816,7 @@ export default function RfqDetailPage() {
                   </label>
                   <input
                     id="q-qty"
-                    type="number"
+                    type="number" min="0.001" step="0.001"
                     required
                     value={qtyOffered}
                     onChange={(e) => setQtyOffered(e.target.value)}
@@ -812,7 +829,7 @@ export default function RfqDetailPage() {
                   </label>
                   <input
                     id="q-moq"
-                    type="number"
+                    type="number" min="0.001" step="0.001"
                     required
                     value={moqQty}
                     onChange={(e) => setMoqQty(e.target.value)}
@@ -825,7 +842,7 @@ export default function RfqDetailPage() {
                   </label>
                   <input
                     id="q-lead"
-                    type="number"
+                    type="number" min="1" max="365" step="1"
                     required
                     value={leadDays}
                     onChange={(e) => setLeadDays(e.target.value)}
@@ -856,7 +873,7 @@ export default function RfqDetailPage() {
                   </label>
                   <input
                     id="q-valid"
-                    required
+                    min={localToday()} required
                     type="date"
                     value={validUntil}
                     onChange={(e) => setValidUntil(e.target.value)}
@@ -870,13 +887,13 @@ export default function RfqDetailPage() {
               </label>
               <textarea
                 aria-label="Additional quotation notes"
-                rows={2}
+                rows={2} maxLength={2000}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Origin port, grade, packing, phytosanitary terms..."
                 className="input-dark"
               />
-              <button type="submit" disabled={submittingQuote} className="btn-primary min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs">
+              <button type="submit" disabled={submittingQuote || mutating} className="btn-primary min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs">
                 {submittingQuote ? "Saving…" : revisionQuote ? "Save revision" : "Submit Quotation"}
               </button>
               {revisionQuote && <button type="button" className="btn-secondary" onClick={() => setRevisionQuote(null)}>Cancel revision</button>}
@@ -961,21 +978,21 @@ export default function RfqDetailPage() {
                         <WorkspaceReviewButton action="quote_accept" target={q.id} />
                         <button
                           type="button"
-                          onClick={() => void handleQuoteStatus(q.id, "accepted")}
+                          disabled={mutating || navigating} onClick={() => void run(() => handleQuoteStatus(q.id, "accepted"))}
                           className="btn-primary inline-flex min-h-[44px] sm:min-h-[32px] items-center gap-1 px-3 py-1 text-xs"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" /> Accept
                         </button>
                         <button
                           type="button"
-                          onClick={() => void handleQuoteStatus(q.id, "under_review")}
+                          disabled={mutating || navigating || q.status === "under_review"} onClick={() => void run(() => handleQuoteStatus(q.id, "under_review"))}
                           className="btn-secondary min-h-[44px] sm:min-h-[32px] px-3 py-1 text-xs"
                         >
                           Under Review
                         </button>
                         <button
                           type="button"
-                          onClick={() => void handleQuoteStatus(q.id, "rejected")}
+                          disabled={mutating || navigating} onClick={() => void run(() => handleQuoteStatus(q.id, "rejected"))}
                           className="inline-flex min-h-[44px] sm:min-h-[32px] items-center gap-1 rounded border border-rose-500/40 bg-rose-950/50 px-3 py-1 text-xs font-medium text-rose-200 hover:bg-rose-900/50"
                         >
                           <XCircle className="h-3.5 w-3.5" /> Reject
@@ -985,7 +1002,7 @@ export default function RfqDetailPage() {
                     {isBuyerOwner && q.status === "accepted" && (
                       <button
                         type="button"
-                        onClick={() => void handleCreateOrder(q)}
+                        disabled={mutating || navigating} onClick={() => void run(() => handleCreateOrder(q))}
                         className="btn-amber min-h-[44px] sm:min-h-[32px] px-3 py-1.5 text-xs"
                       >
                         Create Agreed Order Record →
@@ -995,7 +1012,7 @@ export default function RfqDetailPage() {
                       (q.status === "submitted" || q.status === "under_review") && (
                         <button
                           type="button"
-                          onClick={() => void handleQuoteStatus(q.id, "withdrawn")}
+                          disabled={mutating || navigating} onClick={() => void run(() => handleQuoteStatus(q.id, "withdrawn"))}
                           className="btn-secondary min-h-[44px] sm:min-h-[32px] px-3 py-1 text-xs"
                         >
                           Withdraw Quote

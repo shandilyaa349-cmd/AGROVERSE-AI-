@@ -33,13 +33,19 @@ from app.api.v1 import (
 )
 from app.api.v1.agent_approvals import router as agent_approvals_router
 from app.api.v1.agri_data import router as agri_data_router
+from app.api.v1.ai_providers import router as ai_providers_router
+from app.api.v1.ai_routing import router as ai_routing_router
 from app.api.v1.billing import router as billing_router
+from app.api.v1.business_intelligence import router as business_intelligence_router
+from app.api.v1.developer import management as developer_management
+from app.api.v1.developer import partner as partner_api
 from app.api.v1.enterprise import router as enterprise_router
 from app.api.v1.localization import router as localization_router
 from app.api.v1.market_workspace import router as market_workspace_router
 from app.api.v1.sourcing import router as sourcing_router
 from app.api.v1.support import router as support_router
 from app.api.v1.trade_operations import router as trade_operations_router
+from app.api.v1.trade_opportunities import router as trade_opportunities_router
 from app.core.config import get_settings, validate_production_configuration
 from app.core.database import SessionLocal, get_admin_session, set_rls_context
 from app.core.security import AuthContext, get_current_auth
@@ -99,10 +105,10 @@ async def lifespan(app: FastAPI):
 
 
 def _build_trade_ai_router(app: FastAPI):
+    from app.services.trade_ai_routing import ScopedTradeAIManager
     from app.services.trade_ai_store import SQLAlchemyOutreachDraftStore, SQLAlchemyResearchJobStore
     from app.trade_ai import OutreachDraftService, TradeAIContext, TradeAIDependencies, create_trade_ai_router
     from app.trade_ai.adapters import TradeDataAdapterRegistry
-    from app.trade_ai.ai_adapter import AIAdapterManager
     from app.trade_ai.ingestion import persist_aggregate_flows, read_aggregate_flows
     from app.trade_ai.matching import MatchingEngine
     from app.trade_ai.research_runner import ResearchJobRunner
@@ -235,7 +241,7 @@ def _build_trade_ai_router(app: FastAPI):
             return res.message_id
 
     registry = TradeDataAdapterRegistry()
-    ai_manager = AIAdapterManager()
+    ai_manager = ScopedTradeAIManager()
     matching_engine = MatchingEngine()
     deps = TradeAIDependencies(
         registry=registry,
@@ -270,6 +276,9 @@ def create_app() -> FastAPI:
         version="1.0.0",
         description="International agriculture-only B2B bulk trade marketplace API",
         lifespan=lifespan,
+        openapi_url="/openapi.json" if settings.APP_ENV in {"development", "test"} else None,
+        docs_url="/docs" if settings.APP_ENV in {"development", "test"} else None,
+        redoc_url="/redoc" if settings.APP_ENV in {"development", "test"} else None,
     )
 
     app.add_middleware(RequestBodyLimitMiddleware, max_upload_bytes=settings.MAX_UPLOAD_BYTES)
@@ -281,7 +290,7 @@ def create_app() -> FastAPI:
         allow_origins=settings.cors_origin_list,
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
-        allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-Turnstile-Token", "Last-Event-ID", "Idempotency-Key"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-Turnstile-Token", "Last-Event-ID", "Idempotency-Key", "X-API-Key"],
         expose_headers=["X-Request-ID", "Retry-After"],
     )
 
@@ -380,11 +389,23 @@ def create_app() -> FastAPI:
         app.include_router(security_router, prefix=f"{prefix}/security")
     app.include_router(ask_router)
     app.include_router(market_workspace_router, prefix=prefix)
+    app.include_router(trade_opportunities_router, prefix=prefix)
     app.include_router(sourcing_router, prefix=prefix)
     app.include_router(trade_operations_router, prefix=prefix)
     app.include_router(agri_data_router, prefix=prefix)
     app.include_router(billing_router, prefix=prefix)
     app.include_router(enterprise_router, prefix=prefix)
+    app.include_router(developer_management, prefix=prefix)
+    app.include_router(ai_providers_router, prefix=prefix)
+    app.include_router(ai_routing_router, prefix=prefix)
+    from app.api.v1.ai_workspace import router as ai_workspace_router
+    app.include_router(ai_workspace_router, prefix=prefix)
+    from app.api.v1.research_reports import router as research_reports_router
+    app.include_router(research_reports_router, prefix=prefix)
+    from app.api.v1.document_intelligence import router as document_intelligence_router
+    app.include_router(document_intelligence_router, prefix=prefix)
+    app.include_router(business_intelligence_router, prefix=prefix)
+    app.include_router(partner_api)
     app.include_router(localization_router, prefix=prefix)
     app.include_router(crm_campaigns_router, prefix=prefix)
     app.include_router(outreach_research_router, prefix=prefix)

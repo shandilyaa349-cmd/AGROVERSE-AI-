@@ -10,6 +10,7 @@ import {
   Plus,
   Upload,
 } from "lucide-react";
+import { useTradeSubmission } from "@/components/trade/useTradeSubmission";
 import { apiFetch } from "@/lib/api";
 import { WorkspaceShareButton } from "@/components/WorkspaceShareButton";
 import { getCountryName } from "@/lib/constants";
@@ -70,10 +71,11 @@ export function OrderWorkflowPanel({
 }: {
   order: OrderOut;
   compact?: boolean;
-  onUpdated: () => void;
+  onUpdated: () => void | Promise<void>;
   onNotice: (msg: string) => void;
   onError: (err: unknown) => void;
 }) {
+  const { busy, run } = useTradeSubmission();
   const [statusDraft, setStatusDraft] = useState("");
   const [savingOrderStatus, setSavingOrderStatus] = useState(false);
 
@@ -101,7 +103,7 @@ export function OrderWorkflowPanel({
       });
       setStatusDraft("");
       onNotice(`Order ${order.order_number} status updated to ${statusDraft.replaceAll("_", " ")}.`);
-      onUpdated();
+      await onUpdated();
     } catch (err) {
       onError(err);
     } finally {
@@ -135,7 +137,7 @@ export function OrderWorkflowPanel({
       setMilestoneName("");
       setReferenceNote("");
       onNotice(`Recorded "${name.trim()}" milestone.`);
-      onUpdated();
+      await onUpdated();
     } catch (err) {
       onError(err);
     } finally {
@@ -157,7 +159,7 @@ export function OrderWorkflowPanel({
         return next;
       });
       onNotice(`Updated "${milestone.doc_or_milestone_name}" to ${nextStatus.replaceAll("_", " ")}.`);
-      onUpdated();
+      await onUpdated();
     } catch (err) {
       onError(err);
     } finally {
@@ -208,7 +210,7 @@ export function OrderWorkflowPanel({
         });
       }
       onNotice(`Uploaded ${uploaded.original_filename} for ${itemName}.`);
-      onUpdated();
+      await onUpdated();
     } catch (err) {
       onError(err);
     } finally {
@@ -297,7 +299,8 @@ export function OrderWorkflowPanel({
             <>
               <select
                 aria-label={`Next status for ${order.order_number}`}
-                value={statusDraft}
+                value={transitions.includes(statusDraft) ? statusDraft : ""}
+                disabled={busy}
                 onChange={(e) => setStatusDraft(e.target.value)}
                 className="min-h-[44px] sm:min-h-[34px] rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink"
               >
@@ -310,8 +313,8 @@ export function OrderWorkflowPanel({
               </select>
               <button
                 type="button"
-                disabled={!statusDraft || savingOrderStatus}
-                onClick={() => void handleOrderStatus()}
+                disabled={busy || !transitions.includes(statusDraft) || savingOrderStatus}
+                onClick={() => void run(handleOrderStatus)}
                 className="btn-secondary min-h-[44px] sm:min-h-[34px] px-3 py-1 text-xs disabled:opacity-40"
               >
                 {savingOrderStatus ? "Saving…" : "Update status"}
@@ -382,9 +385,9 @@ export function OrderWorkflowPanel({
                   ) : (
                     <button
                       type="button"
-                      disabled={savingMilestone}
+                      disabled={busy || savingMilestone}
                       onClick={() =>
-                        void handleAddMilestone(item.name, item.type, "pending", item.note)
+                        void run(() => handleAddMilestone(item.name, item.type, "pending", item.note))
                       }
                       className="btn-secondary min-h-[44px] sm:min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 text-[11px]"
                     >
@@ -400,15 +403,13 @@ export function OrderWorkflowPanel({
                       <input
                         type="file"
                         accept=".pdf,.png,.jpg,.jpeg,.webp"
-                        disabled={uploadingChecklist === item.name}
+                        disabled={busy || uploadingChecklist === item.name}
                         className="sr-only"
-                        onChange={(e) =>
-                          void handleChecklistUpload(
-                            item.name,
-                            match,
-                            e.target.files?.[0] || null
-                          )
-                        }
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] || null;
+                          e.target.value = "";
+                          void run(() => handleChecklistUpload(item.name, match, file));
+                        }}
                       />
                     </label>
                   )}
@@ -497,9 +498,9 @@ export function OrderWorkflowPanel({
                         </select>
                         <button
                           type="button"
-                          disabled={!milestoneNextStatus[s.id] || busyMilestoneId === s.id}
+                          disabled={busy || !nextOpts.includes(milestoneNextStatus[s.id]) || busyMilestoneId === s.id}
                           onClick={() =>
-                            void handlePatchMilestone(s, milestoneNextStatus[s.id])
+                            void run(() => handlePatchMilestone(s, milestoneNextStatus[s.id]))
                           }
                           className="btn-secondary min-h-[44px] sm:min-h-[30px] px-2.5 py-1 text-[11px] disabled:opacity-40"
                         >
@@ -530,6 +531,7 @@ export function OrderWorkflowPanel({
           </select>
           <input
             type="text"
+            maxLength={120}
             aria-label="Milestone or document name"
             placeholder="Custom milestone or doc name"
             value={milestoneName}
@@ -550,6 +552,7 @@ export function OrderWorkflowPanel({
           </select>
           <input
             type="text"
+            maxLength={500}
             aria-label="Reference or note"
             placeholder="Reference / BL / Note"
             value={referenceNote}
@@ -558,9 +561,9 @@ export function OrderWorkflowPanel({
           />
           <button
             type="button"
-            disabled={savingMilestone}
+            disabled={busy || savingMilestone}
             onClick={() =>
-              void handleAddMilestone(milestoneName, recordType, milestoneStatus, referenceNote)
+              void run(() => handleAddMilestone(milestoneName, recordType, milestoneStatus, referenceNote))
             }
             className="btn-primary px-3 py-2 text-xs"
           >

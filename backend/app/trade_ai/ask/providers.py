@@ -17,6 +17,7 @@ import os
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import Any
@@ -52,6 +53,7 @@ from .schemas import (
     SearchResultItem,
     utc_now,
 )
+from .sourcing_sources import directory_source
 from .ssrf_transport import PinnedHTTPTransport
 from .tinyfish_client import TinyFishClient, TinyFishProviderError
 
@@ -367,7 +369,9 @@ class SearchProvider:
         return bool(self.searxng_base_url)
 
     def _search_tinyfish(self, request: SearchRequest) -> SearchResponse:
-        return self.tinyfish.search(request)
+        if not request.public_query:
+            raise TinyFishProviderError("A public search query is required for TinyFish.")
+        return self.tinyfish.search(request.model_copy(update={"query": request.public_query}))
 
     def _search_public_web_duckduckgo(self, request: SearchRequest) -> list[SearchResultItem]:
         """Permitted public HTML search fallback when SearXNG is not configured."""
@@ -386,6 +390,8 @@ class SearchProvider:
             "indiamart.com", "tradeindia.com", "exportersindia.com", "justdial.com",
             "alibaba.com", "made-in-china.com", "globalsources.com", "tradologie.com",
             "businessescompanies.com",
+            "tradewheel.com", "trademo.com", "exportbusinessmart.com", "atninfo.com",
+            "impexq.com", "revenuebase.ai", "en.kompass.com", "go4worldbusiness.com",
         }
         query = re.sub(r"\b\d{6,10}\b", "", request.query)
         query = re.sub(r"\bsuppliers\b", "exporters", query, flags=re.IGNORECASE)
@@ -451,6 +457,16 @@ class SearchProvider:
         errors: list[str] = []
         results: list[SearchResultItem] = []
 
+        if request.tinyfish_only:
+            if not (request.allow_paid_integrations and self.tinyfish.configured and self.tinyfish_mode in ("primary", "fallback")):
+                return SearchResponse(query=request.query, provider_used="tinyfish_search", degraded=True,
+                    upstream_errors=["TinyFish directory discovery is not authorized or configured."])
+            try:
+                return self._search_tinyfish(request)
+            except TinyFishProviderError as exc:
+                return SearchResponse(query=request.query, provider_used="tinyfish_search", degraded=True,
+                    upstream_errors=[str(exc)])
+
         # TinyFish is an explicit cloud opt-in. In ``primary`` mode it is tried
         # before local SearXNG; in ``fallback`` mode it fills the gap when the
         # private search service is absent or unavailable.
@@ -463,7 +479,7 @@ class SearchProvider:
                 errors.append(str(exc))
 
         # 1. Try private SearXNG JSON if configured
-        if self.searxng_base_url:
+        if self.searxng_base_url and request.allow_web_search:
             try:
                 query = request.query
                 if request.allowed_domains:
@@ -521,7 +537,7 @@ class SearchProvider:
             except TinyFishProviderError as exc:
                 errors.append(str(exc))
 
-        if request.include_public_web and not results:
+        if request.allow_web_search and request.include_public_web and not results:
             try:
                 web_results = self._search_public_web_duckduckgo(request)
                 if web_results:
@@ -609,6 +625,18 @@ class FetchProvider:
         if len(request.urls) > 10:
             raise AskBudgetExceededError("fetch_batch_urls", len(request.urls), 10)
 
+        if request.discovery_only:
+            blocked = [url for url in request.urls if directory_source(url)]
+            if blocked:
+                allowed = [url for url in request.urls if not directory_source(url)]
+                response = (self.fetch_batch(request.model_copy(update={"urls": allowed}))
+                            if allowed else FetchResponse())
+                response.rejected_urls.extend(blocked)
+                response.results.extend(FetchUrlResult(url=url, ok=False, format=request.format,
+                    error="Directory reference only. Obtain permission or use the company's official website.")
+                    for url in blocked)
+                return response
+
         if request.allow_paid_integrations and self.tinyfish.configured and self.tinyfish_mode == "primary":
             try:
                 return self.tinyfish.fetch(request)
@@ -641,7 +669,7 @@ class FetchProvider:
                     )
                 )
 
-        for url in valid_urls:
+        def fetch_one(url: str) -> FetchUrlResult:
             cache_key = f"{url}|{request.format}|{','.join(request.include_selectors)}|{','.join(request.exclude_selectors)}"
             if request.cache_preference == "prefer_cache":
                 with self._lock:
@@ -649,14 +677,21 @@ class FetchProvider:
                     if cached and (time.monotonic() - cached[0]) <= self.cache_ttl_seconds:
                         hit = cached[1].model_copy(deep=True)
                         hit.from_cache = True
-                        results.append(hit)
-                        continue
+                        return hit
 
             res = self._fetch_single(url, request)
             if res.ok:
                 with self._lock:
                     self._cache[cache_key] = (time.monotonic(), res.model_copy(deep=True))
-            results.append(res)
+            return res
+
+        # Bound concurrency and preserve request order. Each worker retains the
+        # existing SSRF checks, redirect validation and per-request timeout.
+        if len(valid_urls) > 1:
+            with ThreadPoolExecutor(max_workers=min(3, len(valid_urls))) as pool:
+                results.extend(pool.map(fetch_one, valid_urls))
+        else:
+            results.extend(fetch_one(url) for url in valid_urls)
 
         if request.allow_paid_integrations and self.tinyfish.configured and self.tinyfish_mode == "fallback":
             failed_urls = [r.url for r in results if not r.ok]
@@ -684,6 +719,9 @@ class FetchProvider:
         try:
             resp: httpx.Response | None = None
             for _ in range(max_redirects + 1):
+                if request.discovery_only and directory_source(current_url):
+                    return FetchUrlResult(url=url, ok=False, format=request.format,
+                        error="Redirect to a directory requires separate permission.")
                 # Re-resolve and validate each hop immediately before connecting. The
                 # transport pins TCP to this answer while HTTPX retains the URL host
                 # for the Host header, TLS SNI, and certificate hostname verification.
@@ -845,6 +883,16 @@ class FetchProvider:
             soup = BeautifulSoup(html, "lxml" if _module_available("lxml") else "html.parser")
             if soup.title and soup.title.string:
                 meta["title"] = soup.title.string.strip()
+            canonical = soup.select_one('link[rel~="canonical"][href]')
+            if canonical:
+                meta["canonical_url"] = urljoin(base_url, str(canonical["href"]))
+            for selector in ('meta[property="article:published_time"]', 'meta[itemprop="datePublished"]',
+                             'meta[name="datePublished"]'):
+                published = soup.select_one(selector)
+                if published and published.get("content"):
+                    meta["published_at"] = str(published["content"])[:64]
+                    meta["published_date"] = meta["published_at"]
+                    break
             for sel in exclude_selectors:
                 for node in soup.select(sel):
                     node.decompose()

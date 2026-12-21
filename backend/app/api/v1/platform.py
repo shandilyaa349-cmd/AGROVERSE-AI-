@@ -16,11 +16,15 @@ from app.core.database import set_rls_context
 from app.core.security import AuthContext, get_current_auth, get_rls_db, hash_password, verify_password
 from app.models import (
     RFQ,
+    AgentMemory,
+    AgentMemoryPreference,
     AnalyticsEvent,
+    AskConversation,
     DataRequest,
     Notification,
     OrderRecord,
     RefreshToken,
+    ResearchJob,
     SavedLead,
     SupportRequest,
 )
@@ -239,6 +243,18 @@ async def submit_privacy_request(
         db.query(SupportRequest).filter(SupportRequest.user_id == auth.user_id).delete(synchronize_session=False)
         db.query(SupportArticleVote).filter(SupportArticleVote.user_id == auth.user_id).delete(synchronize_session=False)
         db.query(SupportPreference).filter(SupportPreference.user_id == auth.user_id).delete(synchronize_session=False)
+        # ASK conversations and saved memories are personal to this account.
+        # Remove private job payloads attached to those conversations as well.
+        private_conversations = db.query(AskConversation.id).filter(AskConversation.user_id == auth.user_id)
+        db.query(ResearchJob).filter(
+            ResearchJob.requested_by_user_id == auth.user_id,
+            ResearchJob.conversation_id.in_(private_conversations.statement),
+        ).delete(synchronize_session=False)
+        db.query(AskConversation).filter(AskConversation.user_id == auth.user_id).delete(synchronize_session=False)
+        db.query(AgentMemory).filter(AgentMemory.user_id == auth.user_id).delete(synchronize_session=False)
+        db.query(AgentMemoryPreference).filter(AgentMemoryPreference.user_id == auth.user_id).delete(
+            synchronize_session=False
+        )
         # Keep request history while removing previously stored personal export contents.
         db.query(DataRequest).filter(DataRequest.user_id == auth.user_id).update(
             {DataRequest.export_payload_json: None, DataRequest.reason: None}, synchronize_session=False

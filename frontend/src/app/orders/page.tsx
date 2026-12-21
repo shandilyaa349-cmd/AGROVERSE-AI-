@@ -71,7 +71,7 @@ export default function OrdersPage() {
           <p className="mt-2 text-sm text-muted">
             Sign in to view agreed trade order records, export-import document checklists, and shipment milestones.
           </p>
-          <Link href="/auth/login" className="btn-primary mt-5 inline-block min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs">
+          <Link href="/auth/login?next=%2Forders" className="btn-primary mt-5 inline-block min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs">
             Sign In
           </Link>
         </div>
@@ -141,7 +141,7 @@ export default function OrdersPage() {
               key={order.id}
               order={order}
               compact
-              onUpdated={() => void loadOrders()}
+              onUpdated={loadOrders}
               onNotice={(m) => {
                 setError(null);
                 setNotice(m);

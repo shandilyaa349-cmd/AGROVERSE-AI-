@@ -1,0 +1,151 @@
+{
+  "dataset": "agro-synthetic-v1",
+  "synthetic": true,
+  "model": "none; synthetic vectors",
+  "configuration": "claim-evidence-v1",
+  "evaluated_at": "2026-12-18T13:32:04.265659+00:00",
+  "answer_source": "reference answers",
+  "cases": [
+    {
+      "id": "basmati",
+      "expected_answer_present": true,
+      "lexical_rank": 1,
+      "hybrid_rank": 1,
+      "citation_check": {
+        "version": "claim-evidence-v1",
+        "claims": 1,
+        "cited": 1,
+        "supported": 1,
+        "unsupported": 0,
+        "stale": 0,
+        "conflicts": 0,
+        "citation_coverage": 1.0,
+        "support_rate": 1.0,
+        "flags": [],
+        "review_required": false
+      }
+    },
+    {
+      "id": "turmeric",
+      "expected_answer_present": true,
+      "lexical_rank": 1,
+      "hybrid_rank": 1,
+      "citation_check": {
+        "version": "claim-evidence-v1",
+        "claims": 1,
+        "cited": 1,
+        "supported": 1,
+        "unsupported": 0,
+        "stale": 0,
+        "conflicts": 0,
+        "citation_coverage": 1.0,
+        "support_rate": 1.0,
+        "flags": [],
+        "review_required": false
+      }
+    },
+    {
+      "id": "statistics",
+      "expected_answer_present": true,
+      "lexical_rank": 2,
+      "hybrid_rank": 1,
+      "citation_check": {
+        "version": "claim-evidence-v1",
+        "claims": 1,
+        "cited": 1,
+        "supported": 1,
+        "unsupported": 0,
+        "stale": 0,
+        "conflicts": 0,
+        "citation_coverage": 1.0,
+        "support_rate": 1.0,
+        "flags": [],
+        "review_required": false
+      }
+    },
+    {
+      "id": "buyer",
+      "expected_answer_present": true,
+      "lexical_rank": 1,
+      "hybrid_rank": 1,
+      "citation_check": {
+        "version": "claim-evidence-v1",
+        "claims": 0,
+        "cited": 0,
+        "supported": 0,
+        "unsupported": 0,
+        "stale": 0,
+        "conflicts": 0,
+        "citation_coverage": null,
+        "support_rate": null,
+        "flags": [],
+        "review_required": true
+      }
+    },
+    {
+      "id": "rfq",
+      "expected_answer_present": true,
+      "lexical_rank": 1,
+      "hybrid_rank": 1,
+      "citation_check": {
+        "version": "claim-evidence-v1",
+        "claims": 1,
+        "cited": 1,
+        "supported": 1,
+        "unsupported": 0,
+        "stale": 0,
+        "conflicts": 0,
+        "citation_coverage": 1.0,
+        "support_rate": 1.0,
+        "flags": [],
+        "review_required": false
+      }
+    },
+    {
+      "id": "document",
+      "expected_answer_present": true,
+      "lexical_rank": 1,
+      "hybrid_rank": 1,
+      "citation_check": {
+        "version": "claim-evidence-v1",
+        "claims": 1,
+        "cited": 1,
+        "supported": 1,
+        "unsupported": 0,
+        "stale": 0,
+        "conflicts": 0,
+        "citation_coverage": 1.0,
+        "support_rate": 1.0,
+        "flags": [],
+        "review_required": false
+      }
+    },
+    {
+      "id": "lane",
+      "expected_answer_present": true,
+      "lexical_rank": 1,
+      "hybrid_rank": 1,
+      "citation_check": {
+        "version": "claim-evidence-v1",
+        "claims": 1,
+        "cited": 1,
+        "supported": 1,
+        "unsupported": 0,
+        "stale": 0,
+        "conflicts": 0,
+        "citation_coverage": 1.0,
+        "support_rate": 1.0,
+        "flags": [],
+        "review_required": false
+      }
+    }
+  ],
+  "metrics": {
+    "cases": 7,
+    "expected_answer_pass": 7,
+    "lexical_precision_at_1": 0.8571428571428571,
+    "hybrid_precision_at_1": 1.0,
+    "lexical_mrr": 0.9285714285714286,
+    "citation_checks_pass": 6
+  }
+}

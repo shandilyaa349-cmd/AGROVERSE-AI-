@@ -2,7 +2,10 @@
 param(
     [switch]$BackendOnly,
     [int]$BackendPort = 8001,
-    [int]$FrontendPort = 3001
+    [int]$FrontendPort = 3001,
+    [string]$PgBin = 'D:\pgsql16\bin',
+    [string]$PgData = 'D:\AGO AI\.local-pgdata',
+    [int]$PgPort = 5439
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -18,11 +21,17 @@ function Test-PreviewEndpoint([string]$Url) {
         $response = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 4 -MaximumRedirection 0
         if ($response.StatusCode -ne 200) { return $false }
         if ($Url -eq $site) { return $response.Content -match 'AGROVERSE AI' }
+        if ($Url -eq "$site/research-reports") { return $response.Content -match 'Research Reports' }
+        if ($Url -eq "$site/document-intelligence") { return $response.Content -match 'Document Intelligence' }
         return ($response.Content | ConvertFrom-Json).status -eq 'ready'
     } catch { return $false }
 }
 
 function Start-PreviewService($Name, $Directory, $Executable, $Arguments, $Url) {
+    $port = ([uri]$Url).Port
+    if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) {
+        throw "Port $port is already occupied and $Name failed its health check. Check the existing process before restarting."
+    }
     $process = Start-Process -FilePath $Executable -WorkingDirectory $Directory -ArgumentList $Arguments -PassThru -WindowStyle Hidden -RedirectStandardOutput "$logs\$Name.log" -RedirectStandardError "$logs\$Name.err.log"
     $deadline = (Get-Date).AddSeconds(90)
     do {
@@ -53,8 +62,14 @@ $settings = @{
     ASK_OPTIONAL_INTEGRATIONS_ENABLED = 'false'
     ASK_WORKER_POLL_SECONDS = '2'
     NEXT_PUBLIC_API_URL = '/api/v1'
+    AGROVERSE_LOCAL_PREVIEW_PROXY = 'true'
     LOCAL_API_PROXY_TARGET = $api
     NEXT_PUBLIC_TURNSTILE_SITE_KEY = ''
+}
+# This preview is loopback-only. Set the variable to 0 before launch to test
+# normal plan limits. Production and non-loopback databases ignore the override.
+if ($null -eq [Environment]::GetEnvironmentVariable('LOCAL_RESEARCH_TEST_ALLOWANCE')) {
+    $settings.LOCAL_RESEARCH_TEST_ALLOWANCE = '1000'
 }
 if (-not $env:OLLAMA_MODELS -and (Test-Path 'D:\Ollama\Models\manifests\registry.ollama.ai\library\qwen2.5\1.5b')) {
     $settings.OLLAMA_MODELS = 'D:\Ollama\Models'
@@ -63,6 +78,11 @@ if (-not $env:OLLAMA_MODELS -and (Test-Path 'D:\Ollama\Models\manifests\registry
 if (-not $env:DEMO_SEED_PASSWORD) { $settings.AGROVERSE_SKIP_DEMO_SEED = '1' }
 $previous = @{}
 try {
+    if (-not (Get-Command node.exe -ErrorAction SilentlyContinue)) { throw 'Node.js is required on PATH.' }
+    if (-not (Test-Path -LiteralPath (Join-Path $backend '.venv\Scripts\python.exe'))) { throw 'Create the backend virtual environment first.' }
+    if (-not $BackendOnly -and -not (Test-Path -LiteralPath (Join-Path $frontend 'node_modules\next\dist\bin\next'))) {
+        throw 'Frontend dependencies are missing. Install them in frontend before starting.'
+    }
     foreach ($key in $settings.Keys) {
         $previous[$key] = [Environment]::GetEnvironmentVariable($key)
         [Environment]::SetEnvironmentVariable($key, $settings[$key])
@@ -88,7 +108,7 @@ try {
     } catch {
         Write-Warning "Ollama unavailable. Check ollama list and restart the preview. $($_.Exception.Message)"
     }
-    & "$PSScriptRoot\start_local.ps1" -PrepareOnly
+    & "$PSScriptRoot\start_local.ps1" -PrepareOnly -PgBin $PgBin -PgData $PgData -PgPort $PgPort
     if (-not (Test-PreviewEndpoint "$api/ready")) {
         Start-PreviewService 'api' $backend "$backend\.venv\Scripts\python.exe" "-m uvicorn app.main:app --host 127.0.0.1 --port $BackendPort --no-access-log" "$api/ready"
     }
@@ -114,9 +134,30 @@ try {
             & node.exe node_modules/next/dist/bin/next build
             if ($LASTEXITCODE -ne 0) { throw 'Local frontend build failed.' }
         } finally { Pop-Location }
-        Start-PreviewService 'web' $frontend (Get-Command node.exe).Source "node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port $FrontendPort" $site
+        $nextCli = Join-Path $frontend 'node_modules/next/dist/bin/next'
+        Start-PreviewService 'web' $frontend (Get-Command node.exe).Source "`"$nextCli`" start --hostname 127.0.0.1 --port $FrontendPort" $site
     }
-    Write-Host "Open $site"
+    # A working HTML page alone does not establish that browser API calls work.
+    try {
+        $proxyHealth = Invoke-RestMethod -Uri "$site/api/v1/health" -TimeoutSec 5
+        if ($proxyHealth.status -ne 'ok') { throw 'Unexpected API health response' }
+    } catch {
+        throw "The preview page is running but its API proxy is unavailable. Stop the local frontend on port $FrontendPort and rerun start_preview.ps1 to rebuild it."
+    }
+    # A healthy homepage can still belong to an older build or API process.
+    $reportPageReady = Test-PreviewEndpoint "$site/research-reports"
+    $schema = Invoke-RestMethod -Uri "$api/openapi.json" -TimeoutSec 10
+    $reportApiReady = $schema.paths.PSObject.Properties.Name -contains '/api/v1/research-reports'
+    $documentsPageReady = Test-PreviewEndpoint "$site/document-intelligence"
+    $documentsApiReady = $schema.paths.PSObject.Properties.Name -contains '/api/v1/document-intelligence'
+    if (-not $reportPageReady -or -not $reportApiReady -or -not $documentsPageReady -or -not $documentsApiReady) {
+        throw "Preview is stale (reports page/API: $reportPageReady/$reportApiReady, documents page/API: $documentsPageReady/$documentsApiReady). Stop the AGROVERSE preview processes on ports $FrontendPort and $BackendPort, then rerun start_preview.ps1 to rebuild and restart."
+    }
+    Write-Host "Website: $site"
+    Write-Host "API: $api"
+    Write-Host "API docs: $api/docs"
+    Write-Host "AI providers: $site/settings/ai-providers"
+    Write-Host "Document Intelligence: $site/document-intelligence"
 } finally {
     foreach ($key in $previous.Keys) {
         [Environment]::SetEnvironmentVariable($key, $previous[$key])

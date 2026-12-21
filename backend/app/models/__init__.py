@@ -10,6 +10,8 @@ from app.models.agri_data import (
     PriceAlertRule,
     PriceRevision,
 )
+from app.models.ai_provider import AIComparison, AIProviderCall, AIProviderSetting, AIRoutingSettings
+from app.models.ai_workspace import WorkspaceDefinition, WorkspaceFavorite, WorkspaceRun, WorkspaceSchedule
 from app.models.ask import (
     AgentEvent,
     AgentMemory,
@@ -36,6 +38,7 @@ from app.models.ask import (
     ResearchTask,
     UsageRecord,
 )
+from app.models.ask_quality import AskAnswerFeedback
 from app.models.billing import (
     BillingInvoice,
     BillingRecord,
@@ -43,6 +46,7 @@ from app.models.billing import (
     BillingUsage,
     BillingWebhook,
 )
+from app.models.business_intelligence import BIArtifact
 from app.models.compliance import (
     AuditLog,
     DataRequest,
@@ -55,6 +59,16 @@ from app.models.compliance import (
     VerificationRecord,
     WebhookReceipt,
 )
+from app.models.developer import (
+    DeveloperApp,
+    DeveloperKey,
+    DeveloperPolicy,
+    DeveloperRequest,
+    DeveloperWindow,
+    SandboxResearch,
+    SandboxRFQ,
+)
+from app.models.document_intelligence import IntelligenceDocument, IntelligenceLink
 from app.models.integrations import (
     IntegrationCatalog,
     IntegrationCredential,
@@ -97,6 +111,7 @@ from app.models.outreach import (
     OutreachReply,
 )
 from app.models.recommendations import SourcingFeedback, SourcingPreference, SourcingSearch
+from app.models.research_report import ResearchReport, ResearchReportTemplate, ResearchReportVersion
 from app.models.support import (
     SupportArticle,
     SupportArticleRevision,
@@ -115,8 +130,23 @@ from app.models.trade import (
     RFQDraft,
     ShipmentDocumentStatus,
 )
+from app.models.trade_opportunity import TradeOpportunityAccess, TradeOpportunityMonitor
 
 __all__ = [
+    "IntelligenceDocument",
+    "IntelligenceLink",
+    "BIArtifact",
+    "AIComparison",
+    "AIRoutingSettings",
+    "AIProviderCall",
+    "AIProviderSetting",
+    "DeveloperApp",
+    "DeveloperKey",
+    "DeveloperPolicy",
+    "DeveloperRequest",
+    "DeveloperWindow",
+    "SandboxRFQ",
+    "SandboxResearch",
     "BillingInvoice",
     "BillingRecord",
     "BillingSubscription",
@@ -131,6 +161,8 @@ __all__ = [
     "MarketplaceQualityReview",
     "AgentApprovalRequest",
     "MarketWorkspaceEntry",
+    "TradeOpportunityMonitor",
+    "TradeOpportunityAccess",
     "AgentEvent",
     "RFQDraft",
     "AgentMemory",
@@ -141,6 +173,7 @@ __all__ = [
     "AskDocument",
     "AskDocumentChunk",
     "AskMessage",
+    "AskAnswerFeedback",
     "AuditLog",
     "Base",
     "BrowserProfileMetadata",
@@ -192,6 +225,9 @@ __all__ = [
     "RefreshToken",
     "RegistryCheck",
     "ResearchJob",
+    "ResearchReport",
+    "ResearchReportTemplate",
+    "ResearchReportVersion",
     "ResearchSource",
     "ResearchTask",
     "SavedLead",
@@ -217,6 +253,10 @@ __all__ = [
     "TradeObservation",
     "UsageRecord",
     "User",
+    "WorkspaceDefinition",
+    "WorkspaceFavorite",
+    "WorkspaceRun",
+    "WorkspaceSchedule",
     "VerificationEvidence",
     "VerificationRecord",
 ]

@@ -1,0 +1,110 @@
+.workspace :global(.ask-rich-text) {
+  min-width: 0;
+  width: 100%;
+  line-height: 1.7;
+}
+
+.workspace :global(.ask-rich-text) :is(ul, ol) {
+  padding-inline-start: 1.65rem;
+  display: grid;
+  gap: .35rem;
+}
+
+.workspace :global(.ask-rich-text) ul { list-style: disc; }
+.workspace :global(.ask-rich-text) ol { list-style: decimal; }
+.workspace :global(.ask-rich-text) li { padding-inline-start: .2rem; }
+.workspace :global(.ask-rich-text) code { overflow-wrap: anywhere; }
+.workspace :global(.ask-rich-text) pre code { overflow-wrap: normal; }
+.workspace :global(.ask-table-scroll) { min-width: 0; }
+.workspace :global(.ask-table-scroll) :is(th, td) { min-width: 8rem; }
+.workspace :global(.ask-source-item) { overflow-wrap: anywhere; }
+.workspace :global(.ask-country-control) { display: grid; gap: .3rem; min-width: 0; }
+.workspace :global(.ask-country-chips) { display: flex; flex-wrap: wrap; gap: .3rem; }
+.workspace :global(.ask-country-chips) button {
+  padding: .3rem .5rem;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+}
+
+.workspace :global(.ask-composer) :is(input, select, textarea, button, summary, a):focus-visible,
+.workspace :global(.ask-message) :is(button, summary, a):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Expanded controls need room to scroll with the page. */
+.workspace :global(.ask-chat-column):has(:global(.ask-composer) details[open]) :global(.ask-composer-dock) {
+  position: relative;
+  bottom: auto;
+}
+
+.workspace :global(.ask-composer) :global(.ai-model-control) {
+  min-width: 0;
+  align-items: stretch;
+}
+.workspace :global(.ask-composer) :global(.ai-model-control) > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.workspace :global(.ask-composer) :global(.ai-model-control) :is(select, input:not([type="checkbox"])) {
+  max-width: 100%;
+}
+
+@media (max-width: 800px) {
+  .workspace :global(.ask-thread) {
+    height: clamp(220px, 48dvh, 540px);
+    max-height: clamp(220px, 48dvh, 540px);
+    min-height: 220px;
+  }
+  .workspace :global(.is-new-chat) :global(.ask-thread) {
+    height: auto;
+    max-height: none;
+    min-height: 0;
+  }
+  .workspace :global(.ask-composer-dock) { position: relative; bottom: auto; }
+  .workspace :global(.ask-composer-toolbar) { align-items: stretch; }
+  .workspace :global(.ask-enter-hint) { width: 100%; }
+  .workspace :global(.ask-composer) :is(summary, button, select) { min-height: 44px; }
+  .workspace :global(.ask-composer) :global(.ai-model-control) { display: grid; width: 100%; }
+  .workspace :global(.ask-country-chips) button { min-height: 44px; }
+}
+
+/* Keep the conversation controls close to the input and the reading column calm. */
+.workspace :global(.ask-workspace-shell) { gap: clamp(16px, 2.5vw, 32px); }
+.workspace :global(.ask-sidebar) { gap: 10px; }
+.workspace :global(.ask-history-search) { border-color: var(--line); background: var(--paper); }
+.workspace :global(.ask-history-row) { border-radius: 9px; }
+.workspace :global(.ask-history-row):hover { background: var(--paper); }
+.workspace :global(.ask-history-actions) summary { width: 40px; }
+.workspace :global(.ask-sidebar-empty) button { color: var(--emerald); text-decoration: underline; }
+.workspace :global(.ask-composer) { border-color: var(--control-line); box-shadow: 0 3px 12px rgb(36 49 34 / 7%); }
+.workspace :global(.ask-composer):focus-within { border-color: var(--focus); }
+.workspace :global(.ask-composer-toolbar) { gap: 8px; align-items: center; }
+.workspace :global(.ask-composer-toolbar) :global(.ask-model-panel) { margin: 0; }
+.workspace :global(.ask-composer-toolbar) :global(.ask-model-panel) > summary {
+  min-height: 40px;
+  padding: 8px 10px;
+  background: var(--paper-soft);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--emerald);
+  font-weight: 600;
+}
+.workspace :global(.ask-composer-toolbar) :global(.ask-model-panel)[open] { flex: 1 0 100%; }
+.workspace :global(.ask-composer-toolbar) :global(.ask-enter-hint) { margin-inline-start: auto; }
+.workspace :global(.ask-rich-text) { line-height: 1.75; }
+.workspace :global(.ask-message.is-assistant) { padding-block: 18px; }
+.workspace :global(.ask-message-sources) { background: var(--paper-soft); }
+.workspace :global(.ask-source-item) { padding-block: 7px; }
+.workspace :global(.ask-attachment-list) :is(img, button) { flex-shrink: 0; }
+.workspace :global(.ask-attachment-list) img { object-fit: cover; border-radius: 5px; }
+
+@media (max-width: 800px) {
+  .workspace :global(.ask-composer-toolbar) :global(.ask-enter-hint) { margin-inline-start: 0; }
+  .workspace :global(.ask-composer-toolbar) :global(.ask-model-panel) > summary { min-height: 44px; }
+  .workspace :global(.ask-history-actions) summary { width: 44px; height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace :global(.ask-sidebar-item), .workspace :global(.ask-composer) { transition: none; }
+}

@@ -259,7 +259,8 @@ export default function AdminModerationPage() {
         </div>
       </div>
 
-      {role === "admin" && <><Link href="/admin/support" className="btn-secondary">Review support requests</Link><AdminOperations /></>}
+      {role === "admin" && <><Link href="/admin/support" className="btn-secondary">Review support requests</Link>
+        <Link href="/admin/ai-quality" className="btn-secondary">AI quality monitoring</Link><AdminOperations /></>}
 
       {notice && (
         <div className="mt-4 rounded-lg border border-[#00d084]/40 bg-[#00d084]/10 px-4 py-2 text-xs text-brand">

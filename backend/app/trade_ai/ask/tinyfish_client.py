@@ -33,6 +33,7 @@ from .schemas import (
     SearchResultItem,
     utc_now,
 )
+from .sourcing_sources import directory_source
 
 
 class TinyFishProviderError(RuntimeError):
@@ -130,7 +131,8 @@ class TinyFishClient:
                 "mode": self.mode,
                 "message": "TINYFISH_API_KEY is not configured on the server.",
             }
-        return {"status": "connected", "configured": True, "mode": self.mode}
+        return {"status": "configured_unverified", "configured": True, "mode": self.mode,
+                "message": "Credentials are configured. No live connection has been tested."}
 
     def _request(self, method: str, url: str, **kwargs: Any) -> dict[str, Any]:
         if not self.configured:
@@ -146,17 +148,8 @@ class TinyFishClient:
         except (httpx.HTTPError, ValueError, OSError) as exc:
             raise TinyFishProviderError(f"TinyFish request failed ({type(exc).__name__}).") from exc
         if response.status_code >= 400:
-            if isinstance(data, dict):
-                error = data.get("error")
-                if isinstance(error, dict):
-                    message = error.get("message") or error.get("code")
-                else:
-                    message = error or data.get("message")
-            else:
-                message = None
             raise TinyFishProviderError(
-                f"TinyFish returned HTTP {response.status_code}"
-                + (f": {str(message)[:220]}" if message else "."),
+                f"TinyFish returned HTTP {response.status_code}.",
                 status_code=response.status_code,
             )
         if not isinstance(data, dict):
@@ -181,6 +174,20 @@ class TinyFishClient:
             if not isinstance(raw, dict) or not raw.get("url"):
                 continue
             url = str(raw["url"])
+            try:
+                parsed = urlparse(url)
+                host = (parsed.hostname or "").lower().rstrip(".")
+            except ValueError:
+                continue
+            if parsed.scheme not in ("http", "https") or not host or parsed.username or parsed.password:
+                continue
+            def matches_domain(domain: str) -> bool:
+                domain = domain.lower().strip().rstrip(".")
+                return bool(domain and (host == domain or host.endswith("." + domain)))
+            if request.allowed_domains and not any(matches_domain(d) for d in request.allowed_domains):
+                continue
+            if any(matches_domain(d) for d in request.blocked_domains):
+                continue
             domain = str(raw.get("domain") or raw.get("site_name") or (urlparse(url).hostname or "")).lower()
             results.append(
                 SearchResultItem(
@@ -202,6 +209,8 @@ class TinyFishClient:
         )
 
     def fetch(self, request: FetchRequest) -> FetchResponse:
+        if request.discovery_only and any(directory_source(url) for url in request.urls):
+            raise TinyFishProviderError("Directory extraction requires separate permission.")
         validate_fetch_batch(request.urls, max_batch=10)
         for raw_url in request.urls:
             validate_public_url(raw_url)
@@ -231,6 +240,10 @@ class TinyFishClient:
         }
         for url in request.urls:
             raw = by_url.get(url)
+            if raw and request.discovery_only and directory_source(str(raw.get("final_url") or url)):
+                results.append(FetchUrlResult(url=url, ok=False, format=request.format,
+                    error="Redirect to a directory requires separate permission."))
+                continue
             if raw is None:
                 err = errors_by_url.get(url, {})
                 results.append(
@@ -254,6 +267,13 @@ class TinyFishClient:
                     structured_data = parsed if isinstance(parsed, dict) else {"data": parsed}
                 except ValueError:
                     structured_data = {"raw_text": fenced["wrapped_text"]}
+            page_metadata = raw.get("page_metadata") if isinstance(raw.get("page_metadata"), dict) else {}
+            raw_links = raw.get("links") if isinstance(raw.get("links"), list) else []
+            links = []
+            for item in raw_links:
+                link = item if isinstance(item, str) else (item.get("url") or item.get("href")) if isinstance(item, dict) else None
+                if isinstance(link, str) and link not in links:
+                    links.append(link)
             results.append(
                 FetchUrlResult(
                     url=url,
@@ -264,16 +284,18 @@ class TinyFishClient:
                     structured_data=structured_data,
                     metadata={
                         "provider": "tinyfish_fetch",
-                        "title": raw.get("title"),
+                        "title": raw.get("title") or page_metadata.get("title"),
                         "description": raw.get("description"),
                         "language": raw.get("language"),
                         "published_date": raw.get("published_date"),
+                        "published_at": raw.get("published_date") or page_metadata.get("published_at"),
+                        "canonical_url": raw.get("canonical_url") or page_metadata.get("canonical_url"),
                         "page_metadata": raw.get("page_metadata") if request.extract_metadata else None,
                         "injection_signals": fenced["injection_signals"],
                         "truncated": fenced["truncated"],
                         "request_id": data.get("request_id"),
                     },
-                    links=list(raw.get("links") or []) if request.extract_links else [],
+                    links=links[:50] if request.extract_links else [],
                     images=list(raw.get("image_links") or []) if request.extract_images else [],
                     retrieved_at=utc_now(),
                 )

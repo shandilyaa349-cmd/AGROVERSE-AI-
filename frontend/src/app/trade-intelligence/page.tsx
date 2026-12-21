@@ -5,6 +5,7 @@ import Link from "next/link";
 import { BarChart3, BookOpen, Download, FileText, Globe2, Search, ShieldCheck } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { askApi, subscribeJobEvents } from "@/lib/ask-api";
+import { createAskEventBatcher, mergeAskEvents } from "@/lib/ask-event-batch";
 import type { AskAgentEvent, AskJob } from "@/lib/ask-types";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/components/LocaleProvider";
@@ -16,6 +17,7 @@ import { AskJobProgress } from "@/components/ask/AskJobProgress";
 import { AskMessageContent } from "@/components/ask/AskMessageContent";
 import { EmptyState, ErrorBanner, LoadingSkeleton } from "@/components/StateFeedback";
 import TradeIntelTools from "@/components/TradeIntelTools";
+import { AIModelSelector, useAISelection } from "@/components/AIModelSelector";
 
 const commodities: Record<string, string> = {
   "": "All agriculture", basmati: "Basmati rice", rice: "Rice", wheat: "Wheat", turmeric: "Turmeric",
@@ -55,8 +57,8 @@ function Trend({ rows }: { rows: MarketRow[] }) {
     const max = Math.max(...points.map((p) => p.value_usd || 0), 1);
     const first = points[0];
     return <figure key={key} className="market-chart">
-      <figcaption><strong>{country(first.reporter)} â†’ {country(first.partner)} Â· {first.flow}</strong>
-        <span>{first.source} Â· HS {first.hs_code} Â· USD</span></figcaption>
+      <figcaption><strong>{country(first.reporter)} → {country(first.partner)} · {first.flow}</strong>
+        <span>{first.source} · HS {first.hs_code} · USD</span></figcaption>
       <ul>{points.map((p) => <li key={p.year}>
         <span>{p.year}</span><span className="market-bar-track" aria-hidden="true">
           <span className="market-bar" style={{ width: (100 * (p.value_usd || 0) / max) + "%" }} />
@@ -67,6 +69,7 @@ function Trend({ rows }: { rows: MarketRow[] }) {
 }
 
 export default function TradeIntelligencePage() {
+  const aiSelection = useAISelection();
   const { t, locale } = useI18n();
   const { isAuthenticated, loading: authLoading, org, canBuy } = useAuth();
   const [form, setForm] = useState<MarketScope>(INITIAL_MARKET_SCOPE);
@@ -150,32 +153,52 @@ export default function TradeIntelligencePage() {
   useEffect(() => {
     if (!jobId) return;
     let active = true;
-    let unsubscribe = () => {};
+    let timer: number | undefined;
+    let reconnectTimer: number | undefined;
+    let finished = false;
     let lastSeq = 0;
+    let retries = 0;
+    let unsubscribe = () => {};
+    const eventBatcher = createAskEventBatcher(batch => {
+      if (active) setEvents(previous => mergeAskEvents(previous, batch));
+    });
+    const connect = () => {
+      if (!active || finished) return;
+      unsubscribe = subscribeJobEvents(jobId, lastSeq, (event) => {
+        if (!active) return;
+        lastSeq = Math.max(lastSeq, event.seq);
+        retries = 0;
+        eventBatcher.push(event);
+      }, () => {
+        if (active && !finished) {
+          reconnectTimer = window.setTimeout(connect, Math.min(30000, 4000 * 2 ** Math.min(retries++, 3)));
+        }
+      });
+    };
+    connect();
     const update = async () => {
       try {
         const next = await askApi.getJob(jobId);
         if (!active) return;
         setJob(next); setResearchError(null);
-        unsubscribe();
-        unsubscribe = subscribeJobEvents(jobId, lastSeq, (event) => {
-          if (!active) return;
-          lastSeq = Math.max(lastSeq, event.seq);
-          setEvents((old) => old.some((e) => e.seq === event.seq) ? old : [...old, event]);
-        });
         if (["completed", "partial", "failed", "cancelled"].includes(next.status)) {
-          window.clearInterval(timer);
           if (["completed", "partial"].includes(next.status)) {
             const data = await apiFetch<MarketResearch>("/market-workspace/research/" + jobId);
             if (active) setResults(data);
           }
+          finished = true;
+          window.clearTimeout(reconnectTimer);
+          unsubscribe();
         }
       } catch (e) { if (active) setResearchError(e); }
+      finally {
+        // Schedule after the request completes to avoid overlapping slow polls.
+        if (active && !finished) timer = window.setTimeout(() => { void update(); }, 4000);
+      }
     };
-    const timer = window.setInterval(() => { void update(); }, 4000);
     void update();
-    return () => { active = false; window.clearInterval(timer); unsubscribe(); };
-  }, [jobId, jobPending]);
+    return () => { active = false; eventBatcher.dispose(); window.clearTimeout(timer); window.clearTimeout(reconnectTimer); unsubscribe(); };
+  }, [jobId]);
 
   const activeResearch = jobStatus === "queued" || jobStatus === "running";
   const matchingResearch = useMemo(() => researchScope && marketQuery(researchScope) === marketQuery(scope)
@@ -184,7 +207,7 @@ export default function TradeIntelligencePage() {
   const selectedView = selected?.kind === "report" ? selected.data : null;
   const displayed = selectedView || view;
   const displayedScope = displayed?.filters || scope;
-  const lane = country(displayedScope.origin) + " â†’ " + country(displayedScope.destination);
+  const lane = country(displayedScope.origin) + " → " + country(displayedScope.destination);
   const commodityLabel = commodities[displayedScope.commodity] || displayedScope.commodity || "Agriculture";
   const rfqHref = "/rfqs?" + new URLSearchParams({
     compose: "1", title: commodityLabel + " sourcing requirement",
@@ -211,7 +234,7 @@ export default function TradeIntelligencePage() {
       const current = displayedScope;
       const saved = await apiFetch<{ id: string }>("/market-workspace/entries", {
         method: "POST", body: JSON.stringify({
-          kind, title: (kind === "lane" ? "Trade lane Â· " : "Market report Â· ") + commodityLabel + " Â· " + lane,
+          kind, title: (kind === "lane" ? "Trade lane · " : "Market report · ") + commodityLabel + " · " + lane,
           scope: current, job_id: kind === "report" && matchingResearch &&
             ["completed", "partial"].includes(matchingResearch.status) ? matchingResearch.id : null,
         }),
@@ -236,11 +259,11 @@ export default function TradeIntelligencePage() {
   }
 
   async function research(text: string, isFollowup: boolean) {
-    if (!text.trim() || activeResearch || !orgId) return;
+    if (!text.trim() || activeResearch || !orgId || !aiSelection.ready) return;
     await action(async () => {
       const current = isFollowup && researchScope ? researchScope : scope;
       const conv = isFollowup && conversation ? conversation : (await askApi.createConversation({
-        title: "Market research Â· " + (commodities[current.commodity] || current.commodity || "Agriculture"),
+        title: "Market research · " + (commodities[current.commodity] || current.commodity || "Agriculture"),
         default_mode: "research",
       })).id;
       const prompt = text.trim() + " Scope: " + (commodities[current.commodity] || current.commodity || "agriculture")
@@ -253,13 +276,14 @@ export default function TradeIntelligencePage() {
           country: current.destination },
         budget: { max_records: 12, max_fetch_urls: 6, max_time_seconds: 90, max_llm_tokens: 800 },
         extra_params: {
-          policy_mode: "local_only", market_workspace: true,
+          policy_mode: "local_only", market_workspace: true, ...aiSelection.params,
           ...(current.origin === "IN" && current.destination === "AE" ? {
             allowed_domains: ["apeda.gov.in", "dgft.gov.in", "icp.gov.ae", "uaelegislation.gov.ae", "dm.gov.ae", "un.org"],
           } : {}),
         },
       });
       setJob(response.job); setConversation(conv); setResearchScope(current);
+      aiSelection.setConsent(false);
       setResults(null); setEvents([]); setResearchError(null); setFollowup("");
       if (!isFollowup) { setSelected(null); setQuestion(""); }
       try { sessionStorage.setItem(sessionKey(orgId), JSON.stringify({ job: response.job.id, conversation: conv, scope: current })); }
@@ -287,6 +311,11 @@ export default function TradeIntelligencePage() {
       <h1>{t("Agricultural market research")}</h1>
       <p>Explore reported trade flows, review official requirements and prepare your next sourcing decision.</p>
       <Link className="btn-secondary" href="/trade-intelligence/data">Open agricultural data workspace</Link>
+      {isAuthenticated && <Link className="btn-primary" href="/trade-intelligence/opportunities">Explore global trade opportunities</Link>}
+      {isAuthenticated && <Link className="btn-secondary" href={"/ai-workspace?" + new URLSearchParams({
+        agent: "builtin:trade_intelligence", commodity: commodities[form.commodity] || form.commodity,
+        origin: form.origin, destination: form.destination,
+      }).toString()}>Run trade intelligence agent</Link>}
     </header>
 
     {authLoading ? <LoadingSkeleton label="Checking your session" /> : !isAuthenticated ? (
@@ -320,24 +349,24 @@ export default function TradeIntelligencePage() {
       {error ? <ErrorBanner error={error} onRetry={() => setReload((n) => n + 1)} /> : null}
       {notice && <p className="market-notice" role="status">{notice}</p>}
       {selected && <div className="market-notice">
-        Viewing saved {selected.kind} Â· {selected.title}{" "}
+        Viewing saved {selected.kind} · {selected.title}{" "}
         <button className="market-link" type="button" onClick={() => setSelected(null)}>Return to current market</button>
       </div>}
       <div className="market-grid">
         <section className="market-panel market-wide">
           <div className="market-section-title"><BarChart3 size={19} aria-hidden="true" /><h2>{t("Trade statistics")}</h2></div>
-          <p className="market-muted">{commodityLabel} Â· {lane} Â· Published observations</p>
+          <p className="market-muted">{commodityLabel} · {lane} · Published observations</p>
           {loading && !selectedView ? <LoadingSkeleton rows={2} label="Loading market statistics" /> : displayed ? <>
             <Trend rows={displayed.rows} />
             {displayed.rows.length ? <div className="market-table-wrap"><table>
               <caption>Reported values and quantities by source. Import and export reports may differ.</caption>
               <thead><tr><th>Reporting period</th><th>Flow</th><th>Value (USD)</th><th>Quantity</th><th>Source</th></tr></thead>
               <tbody>{displayed.rows.map((row, i) => <tr key={row.id + "-" + i}>
-                <td>{row.year}{row.month ? "-" + String(row.month).padStart(2, "0") : " Â· annual"}</td>
-                <td>{country(row.reporter)} â†’ {country(row.partner)}<br /><small>{row.flow} Â· HS {row.hs_code}</small></td>
+                <td>{row.year}{row.month ? "-" + String(row.month).padStart(2, "0") : " · annual"}</td>
+                <td>{country(row.reporter)} → {country(row.partner)}<br /><small>{row.flow} · HS {row.hs_code}</small></td>
                 <td>{money(row.value_usd)}</td><td>{row.quantity == null ? "Not available" : row.quantity.toLocaleString() + " " + (row.unit || "(unit unknown)")}</td>
                 <td><SourceLink url={row.source_url}>{row.source}</SourceLink>
-                  <small>Retrieved {date(row.retrieved_at)} Â· {row.dataset_id}</small>
+                  <small>Retrieved {date(row.retrieved_at)} · {row.dataset_id}</small>
                   {row.published_at && <small>Published {date(row.published_at)}</small>}
                   {row.is_demo && <strong className="market-demo">Demo data</strong>}</td>
               </tr>)}</tbody>
@@ -356,9 +385,9 @@ export default function TradeIntelligencePage() {
           <div className="market-section-title"><ShieldCheck size={19} aria-hidden="true" /><h2>{t("Official requirements")}</h2></div>
           <p className="market-muted">Jurisdiction-specific references for manual review.</p>
           {displayed?.compliance.length ? <ul className="market-reference-list">{displayed.compliance.map((ref) =>
-            <li key={ref.title}><strong>{ref.title}</strong><span className="market-tag">{ref.jurisdiction} Â· Manual review</span>
+            <li key={ref.title}><strong>{ref.title}</strong><span className="market-tag">{ref.jurisdiction} · Manual review</span>
               <p>{ref.note}</p><SourceLink url={ref.url}>Official source</SourceLink>
-              <small>Reference checked {date(ref.checked_at)}{ref.published_at ? " Â· Published " + date(ref.published_at) : ""}</small>
+              <small>Reference checked {date(ref.checked_at)}{ref.published_at ? " · Published " + date(ref.published_at) : ""}</small>
               {ref.documents?.length ? <fieldset className="market-checklist">
                 <legend>Documents to review</legend>
                 {ref.documents.map((document) => {
@@ -374,7 +403,7 @@ export default function TradeIntelligencePage() {
 
         <section className="market-panel">
           <div className="market-section-title"><Globe2 size={19} aria-hidden="true" /><h2>Trade lane</h2></div>
-          <h3>{lane}</h3><p className="market-muted">{commodityLabel} Â· HS {displayedScope.hs || "not specified"}</p>
+          <h3>{lane}</h3><p className="market-muted">{commodityLabel} · HS {displayedScope.hs || "not specified"}</p>
           <dl className="market-lane-details">
             <div><dt>Origin jurisdiction</dt><dd>{country(displayedScope.origin)}</dd></div>
             <div><dt>Destination jurisdiction</dt><dd>{country(displayedScope.destination)}</dd></div>
@@ -394,7 +423,8 @@ export default function TradeIntelligencePage() {
             <label>Research question<textarea className="input-dark" value={question} maxLength={3200}
               placeholder="What should I verify before exporting Indian basmati rice to the UAE?"
               onChange={(e) => setQuestion(e.target.value)} /></label>
-            <div className="market-actions"><button type="submit" className="btn-primary" disabled={busy || activeResearch || !question.trim()}>Run research</button></div>
+            <AIModelSelector state={aiSelection} />
+            <div className="market-actions"><button type="submit" className="btn-primary" disabled={busy || activeResearch || !question.trim() || !aiSelection.ready}>Run research</button></div>
           </form>
           {job && <div className="market-research">
             <AskJobProgress job={job} events={events} />
@@ -416,7 +446,7 @@ export default function TradeIntelligencePage() {
               <h3>Evidence</h3>
               {citations.length ? <ul className="market-reference-list">{citations.map((c, i) => <li key={i}>
                 <SourceLink url={c.url}>{c.title || c.url || "Source"}</SourceLink>
-                <small>{c.source_type === "search_result" ? "Search result only" : c.source_type === "fetched" ? "Fetched page" : "Recorded citation"} Â· Retrieved {date(c.retrieved_at)}</small>
+                <small>{c.source_type === "search_result" ? "Search result only" : c.source_type === "fetched" ? "Fetched page" : "Recorded citation"} · Retrieved {date(c.retrieved_at)}</small>
               </li>)}</ul> : <p className="market-muted">No linked citations were returned. Treat the interpretation as unverified.</p>}
               <h3>Limitations</h3>
               {visibleResults.limitations?.length ? <ul className="market-list">{visibleResults.limitations.map((l, i) => <li key={i}>{l}</li>)}</ul>
@@ -425,20 +455,22 @@ export default function TradeIntelligencePage() {
               <form onSubmit={(e) => { e.preventDefault(); void research(followup, true); }}>
                 <label>Follow-up question<input className="input-dark" value={followup} maxLength={3200}
                   onChange={(e) => setFollowup(e.target.value)} /></label>
-                <button className="btn-secondary" disabled={busy || activeResearch || !followup.trim()}>Ask follow-up</button>
+                <AIModelSelector state={aiSelection} />
+                <button className="btn-secondary" disabled={busy || activeResearch || !followup.trim() || !aiSelection.ready}>Ask follow-up</button>
               </form>
             </>}
           </div>}
           <div className="market-actions"><button type="button" className="btn-primary" disabled={busy || jobPending || !displayed}
-            onClick={() => void save("report")}><FileText size={16} aria-hidden="true" /> Save research report</button></div>
+            onClick={() => void save("report")}><FileText size={16} aria-hidden="true" /> Save research report</button>
+            <Link className="btn-secondary" href="/research-reports">Open Report Builder</Link></div>
           </>}
           {selectedView?.research && <div className="market-research">
             <h3>Saved research interpretation</h3>
-            <p className="market-muted">{selectedView.research.goal} Â· {selectedView.research.provider || "Provider unavailable"}</p>
+            <p className="market-muted">{selectedView.research.goal} · {selectedView.research.provider || "Provider unavailable"}</p>
             <p className="whitespace-pre-wrap">{selectedView.research.answer || "No narrative was returned."}</p>
             <h3>Saved evidence</h3>
             <ul className="market-reference-list">{selectedView.research.citations.map((c, i) => <li key={i}>
-              <SourceLink url={c.url}>{c.title}</SourceLink><small>{c.source_type} Â· Retrieved {date(c.retrieved_at)}</small>
+              <SourceLink url={c.url}>{c.title}</SourceLink><small>{c.source_type} · Retrieved {date(c.retrieved_at)}</small>
             </li>)}</ul>
             <h3>Limitations</h3>
             {selectedView.research.limitations.length ? <ul className="market-list">{selectedView.research.limitations.map((l, i) => <li key={i}>{l}</li>)}</ul>
@@ -449,7 +481,7 @@ export default function TradeIntelligencePage() {
         <section className="market-panel market-wide">
           <div className="market-section-title"><FileText size={19} aria-hidden="true" /><h2>Organization library</h2></div>
           {entries.length ? <ul className="market-reference-list">{entries.map((entry) => <li key={entry.id}>
-            <strong>{entry.title}</strong><small>{entry.kind} Â· {date(entry.created_at)}</small>
+            <strong>{entry.title}</strong><small>{entry.kind} · {date(entry.created_at)}</small>
             <div className="market-actions">
               <button type="button" className="btn-secondary" onClick={() => {
                 setSelected(entry.kind === "report" ? entry : null);

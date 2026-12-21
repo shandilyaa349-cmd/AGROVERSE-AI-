@@ -2,6 +2,9 @@
 
 The [agricultural data workspace guide](AGRICULTURAL_DATA_WORKSPACE.md) documents current import controls, price provenance, source access and local verification.
 
+The [global trade opportunities guide](GLOBAL_TRADE_OPPORTUNITIES.md) covers
+market comparisons, public preview access, scoring and monitoring.
+
 **Date Checked:** 2026-12-08 | **Owner:** Role 1 (Research & Product)
 
 ---

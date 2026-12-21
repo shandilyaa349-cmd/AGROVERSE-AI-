@@ -1,0 +1,92 @@
+# Isolated staging only. Configure variables in Coolify; never commit their values.
+x-backend-env: &backend-env
+  APP_ENV: staging
+  DEBUG: "false"
+  FRONTEND_URL: ${STAGING_FRONTEND_ORIGIN:?Set HTTPS frontend origin}
+  CORS_ORIGINS: ${STAGING_FRONTEND_ORIGIN:?Set HTTPS frontend origin}
+  DATABASE_URL: postgresql+psycopg2://agroverse:${STAGING_DB_APP_PASSWORD:?Set URL-safe database password}@postgres:5432/agroverse
+  DATABASE_ADMIN_URL: postgresql+psycopg2://agro_admin:${STAGING_DB_ADMIN_PASSWORD:?Set URL-safe database password}@postgres:5432/agroverse
+  JWT_SECRET_KEY: ${STAGING_JWT_SECRET:?Set a strong JWT secret}
+  VAULT_MASTER_KEY: ${STAGING_VAULT_SECRET:?Set a distinct strong vault secret}
+  STORAGE_BACKEND: s3
+  S3_ENDPOINT_URL: ${STAGING_S3_ENDPOINT:?Set private S3 endpoint}
+  S3_BUCKET_NAME: ${STAGING_S3_BUCKET:?Set private staging bucket}
+  S3_ACCESS_KEY_ID: ${STAGING_S3_ACCESS_KEY:?Set scoped storage access key}
+  S3_SECRET_ACCESS_KEY: ${STAGING_S3_SECRET_KEY:?Set scoped storage secret}
+  S3_REGION: ${STAGING_S3_REGION:-auto}
+  TURNSTILE_SITE_KEY: ${STAGING_TURNSTILE_SITE_KEY:?Set staging Turnstile site key}
+  TURNSTILE_SECRET_KEY: ${STAGING_TURNSTILE_SECRET_KEY:?Set staging Turnstile secret}
+  TURNSTILE_ENFORCE: "true"
+  TURNSTILE_FAIL_CLOSED: "true"
+  STAGING_OFFLINE_PROVIDERS: "true"
+  AI_PROVIDER: deterministic
+  AI_ALLOW_DETERMINISTIC_FALLBACK: "false"
+  ASK_ALLOW_PAID_PROVIDERS: "false"
+  ASK_OPTIONAL_INTEGRATIONS_ENABLED: "false"
+  TINYFISH_ENABLED: "false"
+  EMAIL_BACKEND: disabled
+  OUTREACH_DELIVERY_ENABLED: "false"
+  AGROVERSE_SKIP_DEMO_SEED: "1"
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: agro_admin
+      POSTGRES_PASSWORD: ${STAGING_DB_ADMIN_PASSWORD:?Set URL-safe database password}
+      POSTGRES_DB: agroverse
+    volumes:
+      - staging_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "agro_admin", "-d", "agroverse"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    build: ./backend
+    environment: *backend-env
+    command: ["sh", "-c", "python -m scripts.ensure_runtime_role && alembic upgrade head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    healthcheck:
+      disable: true
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment: *backend-env
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    expose: ["8000"]
+
+  ask-worker:
+    build: ./backend
+    restart: unless-stopped
+    environment: *backend-env
+    command: ["python", "-m", "app.ask_worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: ${STAGING_API_ORIGIN:?Set HTTPS API origin}
+        NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${STAGING_TURNSTILE_SITE_KEY:?Set staging Turnstile site key}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    expose: ["3000"]
+
+volumes:
+  staging_pgdata:

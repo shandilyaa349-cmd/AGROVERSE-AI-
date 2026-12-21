@@ -133,8 +133,8 @@ def test_discovery_returns_only_fetched_company_pages_and_explicit_unknowns() ->
     assert prospect.category == "fruits_nuts"
     assert prospect.contact_state == ContactResearchState.OBSERVED_UNVERIFIED
     assert prospect.contacts[0].normalized_value == "buying@mango-imports.example"
-    assert prospect.contacts[0].mx_checked is False
-    assert prospect.contacts[0].is_published_official is True
+    assert prospect.contacts[0].mx_checked is None
+    assert prospect.contacts[0].is_published_official is False
     assert "primary_phone" in prospect.null_reasons
     assert prospect.null_reasons["registry_id"].value == "not_yet_checked"
     assert registry.calls == []
@@ -198,7 +198,7 @@ def test_contact_research_keeps_unknowns_and_never_promotes_ownership() -> None:
 
     assert response.contact_state == ContactResearchState.OBSERVED_UNVERIFIED
     assert response.contacts[0].normalized_value == "procurement@buyer.example"
-    assert response.contacts[0].mx_checked is False
+    assert response.contacts[0].mx_checked is None
     assert response.contacts[0].notes.endswith("Ownership and deliverability are not proven.")
     assert "phone" in response.unknown_fields
     assert response.evidences[0].verification_status == "observed_unverified"

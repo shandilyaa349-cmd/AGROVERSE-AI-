@@ -1,0 +1,13 @@
+{
+  "version": "agro-synthetic-v1",
+  "synthetic": true,
+  "cases": [
+    {"id":"basmati","question":"Which origin is recorded for basmati rice?","answer":"The synthetic basmati rice origin is India [1].","evidence":"The synthetic basmati rice origin is India.","expected":"india","relevant":0,"passages":["The synthetic basmati rice origin is India.","The synthetic turmeric origin is Nepal."]},
+    {"id":"turmeric","question":"Which turmeric supplier has a recorded MOQ?","answer":"Synthetic turmeric supplier A lists an MOQ of 5 tonnes [1].","evidence":"Synthetic turmeric supplier A lists an MOQ of 5 tonnes.","expected":"5 tonnes","relevant":0,"passages":["Synthetic turmeric supplier A lists an MOQ of 5 tonnes.","Synthetic rice supplier B lists an MOQ of 20 tonnes."]},
+    {"id":"statistics","question":"What trade volume was recorded?","answer":"The synthetic rice trade volume was 120 tonnes [1].","evidence":"The synthetic rice trade volume was 120 tonnes in 2025.","expected":"120 tonnes","relevant":0,"passages":["The synthetic rice trade volume was 120 tonnes in 2025.","The synthetic wheat trade volume was 60 tonnes."]},
+    {"id":"buyer","question":"Is the rice buyer active?","answer":"The synthetic rice buyer has unknown activity.","evidence":"The synthetic rice buyer has unknown activity.","expected":"unknown","relevant":0,"passages":["The synthetic rice buyer has unknown activity.","The synthetic rice supplier has a public profile."]},
+    {"id":"rfq","question":"What quantity does the RFQ request?","answer":"The synthetic rice RFQ requests 10 tonnes [1].","evidence":"The synthetic rice RFQ requests 10 tonnes.","expected":"10 tonnes","relevant":0,"passages":["The synthetic rice RFQ requests 10 tonnes.","The synthetic wheat RFQ requests 40 tonnes."]},
+    {"id":"document","question":"What delivery term is in the supplier document?","answer":"The synthetic supplier document specifies FOB Mumbai [1].","evidence":"The synthetic supplier document specifies FOB Mumbai.","expected":"FOB Mumbai","relevant":0,"passages":["The synthetic supplier document specifies FOB Mumbai.","The synthetic packing list specifies rice bags."]},
+    {"id":"lane","question":"What destination is recorded for India UAE rice trade?","answer":"The synthetic India rice shipment destination is UAE [1].","evidence":"The synthetic India rice shipment destination is UAE.","expected":"UAE","relevant":0,"passages":["The synthetic India rice shipment destination is UAE.","The synthetic India turmeric shipment destination is UK."]}
+  ]
+}

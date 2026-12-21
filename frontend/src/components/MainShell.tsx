@@ -10,7 +10,7 @@ export function MainShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isAsk = pathname === "/ask" || pathname.startsWith("/ask/");
   const { isAuthenticated } = useAuth();
-  const workspace = isAuthenticated && !isAsk && /^\/(dashboard|settings|onboarding|products|suppliers|buyers|categories|rfqs|orders|shortlist|sourcing|approvals|trade-intelligence|trade-operations|inquiries|notifications|verification)(\/|$)/.test(pathname);
+  const workspace = isAuthenticated && !isAsk && /^\/(dashboard|business-intelligence|ai-workspace|research-reports|document-intelligence|settings|onboarding|products|suppliers|buyers|categories|rfqs|orders|shortlist|sourcing|approvals|trade-intelligence|trade-operations|inquiries|notifications|verification)(\/|$)/.test(pathname);
 
   if (workspace) return <div className="workspace-layout"><WorkspaceSidebar />
     <main id="main-content" data-surface="marketplace" className="workspace-main">{children}<ContextHelp /></main></div>;

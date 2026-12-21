@@ -107,7 +107,7 @@ export default function OrderDetailPage() {
       <div className="mt-4">
         <OrderWorkflowPanel
           order={order}
-          onUpdated={() => void loadOrder()}
+          onUpdated={loadOrder}
           onNotice={(m) => {
             setError(null);
             setNotice(m);

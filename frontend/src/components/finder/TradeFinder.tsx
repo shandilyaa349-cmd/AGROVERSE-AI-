@@ -18,6 +18,7 @@ import { EmptyState, ErrorBanner, LoadingSkeleton } from "@/components/StateFeed
 import { SupplierComparison } from "./SupplierComparison";
 import { CommodityImage } from "@/components/CommodityImage";
 import { safeExternalUrl } from "@/components/CompanyCard";
+import { PublicSourcingResearch } from "./PublicSourcingResearch";
 
 type Filters = { q: string; category: string; country: string; hs: string; quantity: string; unit: string; verification: string; price: string; view: string; demo: string; specification: string };
 const defaults: Filters = { q: "", category: "", country: "", hs: "", quantity: "", unit: "mt", verification: "", price: "", view: "profiles", demo: "", specification: "" };
@@ -54,7 +55,7 @@ export function TradeFinder({ kind }: { kind: "buyer" | "supplier" }) {
   const [recent, setRecent] = useState<string[]>([]);
   const [compare, setCompare] = useState<ProductOut[]>([]);
   const [notice, setNotice] = useState("");
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user, org } = useAuth();
   const leads = useSessionData<SavedLeadOut[]>(isAuthenticated ? "/leads" : null);
   const opportunities = kind === "buyer" && applied.view === "rfqs";
   const countryName = COMMON_COUNTRIES.find(c => c.code === applied.country)?.name;
@@ -188,6 +189,9 @@ export function TradeFinder({ kind }: { kind: "buyer" | "supplier" }) {
           <button type="button" className="btn-secondary" onClick={() => { setDraft({ ...defaults, view: applied.view }); navigate({ ...defaults, view: applied.view }); }}>Reset</button></div>
       </div>
     </form>
+      {isAuthenticated && user && org && <PublicSourcingResearch key={user.id + ":" + org.id + ":" + kind + ":" + opportunities}
+        kind={kind} storageKey={user.id + ":" + org.id + ":" + kind + (opportunities ? ":requirements" : "")}
+        initialCommodity={draft.q} initialCountry={draft.country} requirementsOnly={opportunities} />}
     {notice && <p role="status" className="finder-notice">{notice} <Link href="/shortlist">View shortlist</Link></p>}
     <section aria-label="Search results">
       <div className="finder-section-heading"><div><h2>{kind === "supplier" ? "Supplier listings" : opportunities ? "Public buying requirements" : "Buyer organizations"}</h2>

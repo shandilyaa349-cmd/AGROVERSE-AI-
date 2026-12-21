@@ -26,7 +26,8 @@ import { ApiClientError, apiFetch, getStoredTokens } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import Link from "next/link";
 import { safeExternalUrl } from "@/components/CompanyCard";
-import { API_ORIGIN, ASK_API_BASE, askApi } from "@/lib/ask-api";
+import { BusinessContact, BuyingRequirementCard, DraftInquiryButton } from "@/components/finder/PublicSourcingResearch";
+import { API_ORIGIN, ASK_API_BASE, askApi, googleMapsSearchUrl, publishedBusinessContacts as publishedContacts } from "@/lib/ask-api";
 import {
   ContractTrackerView,
   DeepResearchAuditPanel,
@@ -184,7 +185,7 @@ export function AskResultsPane({
     { id: "datasets", label: `Datasets (${datasets.length})`, icon: <Table2 className="h-3.5 w-3.5" /> },
     {
       id: "leads",
-      label: `Leads (${results?.discovered_companies?.length || 0})`,
+      label: `Leads & requirements (${(results?.discovered_companies?.length || 0) + (results?.buying_requirements?.length || 0)})`,
       icon: <Building2 className="h-3.5 w-3.5" />,
     },
   ];
@@ -204,8 +205,8 @@ export function AskResultsPane({
     ...evidenceUrls,
   ]).size;
   const missingFieldCounts = discoveredCompanies.reduce<Record<string, number>>((counts, company) => {
-    const hasEmail = company.contacts?.some((contact) => contact.contact_type === "email");
-    const hasPhone = company.contacts?.some((contact) => contact.contact_type === "phone");
+    const hasEmail = publishedContacts(company).some(contact => contact.contact_type === "email");
+    const hasPhone = publishedContacts(company).some(contact => contact.contact_type === "phone");
     const hasRegistryVerification = company.registry_checks?.some((check) => check.status === "verified");
     if (!company.website) counts.website = (counts.website || 0) + 1;
     if (!hasEmail) counts.email = (counts.email || 0) + 1;
@@ -396,7 +397,7 @@ export function AskResultsPane({
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {discoveredCompanies.length > 0 && (
+              {(discoveredCompanies.length > 0 || !!results?.buying_requirements?.length) && (
                 <button
                   type="button"
                   onClick={() => setActiveTab("leads")}
@@ -1058,6 +1059,80 @@ export function AskResultsPane({
       {/* Tab 6: Leads & Evidence */}
       {activeTab === "leads" && (
         <div className="space-y-3 text-xs">
+          {!!results?.buying_requirements?.length && <div className="finder-grid">
+            {results.buying_requirements.map(item => <BuyingRequirementCard key={item.id} item={item} jobId={results.job.id} />)}
+          </div>}
+          {discoveredCompanies.length > 0 && (
+            <div className="overflow-x-auto rounded-lg border border-line bg-paper">
+              <table className="w-full text-left text-[11px]">
+                <caption className="px-3 py-2 text-left font-semibold text-ink">
+                  Public business contacts · potential leads
+                </caption>
+                <thead className="border-y border-line bg-canvas text-muted">
+                  <tr>{["Company", "Country / city", "Commodity evidence", "Email", "Phone / WhatsApp", "Website / Maps", "Actions"].map(label =>
+                    <th key={label} scope="col" className="px-3 py-2">{label}</th>)}</tr>
+                </thead>
+                <tbody>
+                  {discoveredCompanies.map(comp => {
+                    const evidence = comp.evidence?.find(e => e.field_name === "product");
+                    const contacts = publishedContacts(comp);
+                    const source = safeExternalUrl(evidence?.source_url || comp.website);
+                    return (
+                      <tr key={comp.id} className="border-b border-line align-top">
+                        <th scope="row" className="px-3 py-2 font-semibold text-ink">
+                          {comp.legal_name}
+                          {safeExternalUrl(comp.website) && <div><a className="font-normal text-brand underline"
+                            href={safeExternalUrl(comp.website) || undefined} target="_blank" rel="noopener noreferrer">Observed website</a></div>}
+                        </th>
+                        <td className="px-3 py-2">{[comp.city, comp.country_code].filter(Boolean).join(", ") || "Unconfirmed"}</td>
+                        <td className="max-w-xs px-3 py-2">{evidence?.excerpt || "Not recorded"}
+                          {evidence?.record_period && <div className="text-muted">Published {evidence.record_period}</div>}
+                        </td>
+                        <td className="px-3 py-2">
+                          {contacts.some(c => c.contact_type === "email")
+                            ? contacts.filter(c => c.contact_type === "email").map(c => <BusinessContact key={c.normalized_value} contact={c}
+                              conflicting={comp.evidence?.some(e => e.is_conflicting && e.field_name === "business_email" && e.field_value === c.normalized_value)} />)
+                            : "Not publicly available"}
+                        </td>
+                        <td className="px-3 py-2">
+                          {contacts.some(c => c.contact_type === "phone" || c.contact_type === "whatsapp")
+                            ? contacts.filter(c => c.contact_type !== "email").map(c => <BusinessContact key={c.contact_type + c.normalized_value} contact={c}
+                              conflicting={comp.evidence?.some(e => e.is_conflicting && e.field_name === "business_" + c.contact_type && e.field_value === c.normalized_value)} />)
+                            : "Not publicly available"}
+                        </td>
+                        <td className="px-3 py-2">
+                          {safeExternalUrl(comp.website) ? <a href={safeExternalUrl(comp.website) || undefined} target="_blank"
+                            rel="noopener noreferrer" className="break-all text-brand underline">{comp.website}</a> : "Unavailable"}
+                          {googleMapsSearchUrl(comp.legal_name, comp.city, comp.country_code) && <div><a
+                            href={googleMapsSearchUrl(comp.legal_name, comp.city, comp.country_code) || undefined}
+                            target="_blank" rel="noopener noreferrer" className="text-brand underline">Find on Google Maps</a></div>}
+                          {source && <div><a href={source} target="_blank" rel="noopener noreferrer" className="text-brand underline">Commodity source</a></div>}
+                          {comp.evidence?.filter(e => e.field_name === "directory_reference").map((e, index) => {
+                            const directoryUrl = safeExternalUrl(e.source_url);
+                            return <div key={index} className="text-muted">Directory only · unverified{" "}
+                              {directoryUrl && <a href={directoryUrl} target="_blank" rel="noopener noreferrer" className="text-brand underline">{e.provider_name || "Source"}</a>}
+                            </div>;
+                          })}
+                          {evidence?.retrieved_at && <div className="text-muted">Checked {new Date(evidence.retrieved_at).toLocaleDateString()}</div>}
+                        </td>
+                        <td className="px-3 py-2">
+                          <button type="button" disabled={savingCompany === comp.id} className="btn-secondary px-2 py-1"
+                            onClick={() => {
+                              setSavingCompany(comp.id);
+                              void apiFetch<{ dataset_id: string }>(`${ASK_API_BASE}/companies/${comp.id}/shortlist`, { method: "POST" })
+                                .then(() => { void trackEvent({ event_name: "shortlist_saved" }); onNotice("Saved to your research shortlist."); })
+                                .catch(onError).finally(() => setSavingCompany(null));
+                            }}>Save to shortlist</button>
+                          {results?.job?.id && <div className="mt-2"><DraftInquiryButton company={comp} jobId={results.job.id} /></div>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <p className="px-3 py-2 text-muted">Published contact details and commodity mentions do not establish current purchasing demand or verified ownership.</p>
+            </div>
+          )}
           {results?.discovered_companies && results.discovered_companies.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-leaf px-3 py-2">
               <span className="text-[11px] text-brand">
@@ -1079,12 +1154,12 @@ export function AskResultsPane({
               <a href="/verification" className="font-semibold underline underline-offset-2">verification vault</a>.
             </p>
           )}
-          {!results?.discovered_companies || results.discovered_companies.length === 0 ? (
+          {(!results?.discovered_companies || results.discovered_companies.length === 0) && !results?.buying_requirements?.length ? (
             <p className="text-muted">
               {hasResearchOutput ? guidance : "Describe the agricultural buyers or suppliers you want to find."}
             </p>
           ) : (
-            results.discovered_companies.map((comp) => (
+            (results?.discovered_companies || []).map((comp) => (
               <article key={comp.id} className="rounded-lg border border-line bg-canvas p-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
@@ -1096,9 +1171,12 @@ export function AskResultsPane({
                     </p>
                     {comp.company_type === "buyer" && <p className="mt-1 text-[11px] text-muted">
                       {comp.buyer_activity_status === "active"
-                        ? "Active intent evidence found in a live sourcing, RFQ, procurement, or buying-requirement statement."
+                        ? "An open published requirement was checked. Confirm its deadline and terms before acting."
                         : "Buyer intent not confirmed; product or import relevance alone does not mean this company wants your quantity."}
                     </p>}
+                    {googleMapsSearchUrl(comp.legal_name, comp.city, comp.country_code) && <a
+                      href={googleMapsSearchUrl(comp.legal_name, comp.city, comp.country_code) || undefined}
+                      target="_blank" rel="noopener noreferrer" className="text-[11px] text-brand underline">Find on Google Maps</a>}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {comp.lead_score && (
@@ -1138,11 +1216,7 @@ export function AskResultsPane({
 
                 {comp.lead_score && (
                   <p className="mt-2 text-[11px] text-muted">
-                    Breakdown — Identity: {(comp.lead_score.identity_score * 100).toFixed(0)}% · Relevance:{" "}
-                    {(comp.lead_score.product_relevance_score * 100).toFixed(0)}% · Contact:{" "}
-                    {(comp.lead_score.contact_availability_score * 100).toFixed(0)}% · Activity:{" "}
-                    {(comp.lead_score.activity_score * 100).toFixed(0)}% · Freshness:{" "}
-                    {(comp.lead_score.freshness_score * 100).toFixed(0)}%
+                    {comp.lead_score.explanation}
                   </p>
                 )}
 
@@ -1162,6 +1236,7 @@ export function AskResultsPane({
                           <strong className="text-ink">{e.field_name.replaceAll("_", " ")}</strong>
                           {" · "}{e.freshness || "unknown"}{e.retrieved_at ? ` · checked ${new Date(e.retrieved_at).toLocaleDateString()}` : " · date unavailable"}
                           {url && <a className="ml-2 text-brand underline" href={url} target="_blank" rel="noopener noreferrer">Source</a>}
+                          {e.record_period && <p>Published {e.record_period}</p>}
                           {e.excerpt && <p className="mt-1">{e.excerpt}</p>}
                         </li>;
                       })}
@@ -1169,27 +1244,13 @@ export function AskResultsPane({
                   </details>
                 )}
 
-                {comp.contacts && comp.contacts.length > 0 && (
+                {!!publishedContacts(comp).length && (
                   <div className="mt-2 flex flex-wrap gap-2">
-                    {comp.contacts.map((c, idx) => (
-                      <span
-                        key={idx}
-                        className="rounded border border-line bg-paper px-2 py-0.5 text-[11px]"
-                        title={c.notes || "Public contact observation; ownership and deliverability are not proven."}
-                      >
-                        {c.contact_type}: {c.normalized_value}
-                        {c.contact_type === "email" && (
-                          <span className="ml-1 text-[10px] text-muted">
-                            · domain {c.domain_matches_website === true ? "match" : c.domain_matches_website === false ? "differs" : "unknown"}
-                            {c.mx_checked === true ? " · MX" : c.mx_checked === false ? " · no MX" : " · MX unknown"}
-                          </span>
-                        )}
-                        {c.retrieved_at && (
-                          <span className="ml-1 text-[10px] text-muted">
-                            · checked {new Date(c.retrieved_at).toLocaleDateString()}
-                          </span>
-                        )}
-                      </span>
+                    {publishedContacts(comp).map(c => (
+                      <div key={c.contact_type + c.normalized_value} className="rounded border border-line bg-paper px-2 py-1 text-[11px]">
+                        {c.contact_type}<BusinessContact contact={c}
+                          conflicting={comp.evidence?.some(e => e.is_conflicting && e.field_name === "business_" + c.contact_type && e.field_value === c.normalized_value)} />
+                      </div>
                     ))}
                   </div>
                 )}

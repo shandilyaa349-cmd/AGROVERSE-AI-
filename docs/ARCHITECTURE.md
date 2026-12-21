@@ -235,3 +235,5 @@ All primary keys are `UUID` (`uuid4`). All timestamps are `TIMESTAMPTZ` (UTC).
    - Exposes `router` (`APIRouter`) and `matching_service.match_for_rfq(db, rfq)` so `/api/v1/rfqs/{id}/matches` can call `@trade-ai` cleanly.
 3. **`backend/app/security/`** (`@security`):
    - Exposes `RequestContextMiddleware`, `RateLimiter`, `TurnstileVerifier`, `QuotaEnforcer`, `sanitize_csv_cell(val)`, `validate_upload(...)`, and `redact_log_dict(...)`.
+
+The [Business Intelligence workspace](BUSINESS_INTELLIGENCE.md) documents tenant-scoped aggregates, exports, ASK handoffs and scheduled local summaries.

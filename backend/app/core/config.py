@@ -18,7 +18,13 @@ class Settings(BaseSettings):
 
     APP_NAME: str = "AGROVERSE AI"
     APP_ENV: str = "development"
+    DEVELOPER_LIVE_KEYS_ENABLED: bool = False
+    DEVELOPER_KEY_REQUESTS_PER_MINUTE: int = Field(default=60, ge=1, le=10000)
+    DEVELOPER_ORG_REQUESTS_PER_MINUTE: int = Field(default=300, ge=1, le=100000)
+    DEVELOPER_RESEARCH_REQUESTS_PER_MINUTE: int = Field(default=10, ge=1, le=1000)
     BILLING_SIMULATION_ENABLED: bool = True
+    # Local preview only. Zero keeps normal plan limits, including in development.
+    LOCAL_RESEARCH_TEST_ALLOWANCE: int = Field(default=0, ge=0, le=10000)
     BILLING_SIMULATION_WEBHOOK_SECRET: str = ""
     BILLING_MONTHLY_DIRECT_COST_USD: float | None = Field(default=None, ge=0)
     # Explicit opt-in for isolated staging without paid AI or outbound email.
@@ -79,6 +85,12 @@ class Settings(BaseSettings):
     AI_PROVIDER: str = "fallback"
     OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
     OLLAMA_MODEL: str = "llama3.2:3b"
+    GEMINI_API_KEY: str = Field(default="", repr=False)
+    GROQ_API_KEY: str = Field(default="", repr=False)
+    NVIDIA_API_KEY: str = Field(default="", repr=False)
+    OPENROUTER_API_KEY: str = Field(default="", repr=False)
+    OPENAI_API_KEY: str = Field(default="", repr=False)
+    AI_PROVIDER_ENV_ORGANIZATIONS: str = ""
     ASK_EMBEDDING_PROVIDER: str = "disabled"
     ASK_EMBEDDING_MODEL: str = "nomic-embed-text"
     ASK_EMBEDDING_BASE_URL: str = "http://127.0.0.1:11434"
@@ -86,9 +98,13 @@ class Settings(BaseSettings):
     ASK_ALLOW_PAID_PROVIDERS: bool = False
     # Disable public web search and retrieval for isolated/offline environments.
     ASK_PUBLIC_WEB_ENABLED: bool = True
+    # Exact registry domains licensed for automated search-index discovery.
+    # Empty by default. This does not authorize fetching directory pages.
+    ASK_DIRECTORY_SEARCH_ALLOWED_DOMAINS: str = ""
     ASK_MAX_ESTIMATED_COST_USD: float = Field(default=0.50, ge=0, le=1000)
     # Operator-supplied upper bound covering both input and output token pricing.
     ASK_CLOUD_MAX_USD_PER_1K_TOKENS: float = Field(default=0, ge=0, le=1000)
+    ASK_CLOUD_MAX_TOKENS_PER_IMAGE: int = Field(default=0, ge=0, le=1000000)
     ASK_EMBEDDING_TIMEOUT_SECONDS: float = Field(default=20, ge=1, le=120)
     SEARXNG_BASE_URL: str = ""
     OPENAI_COMPAT_BASE_URL: str = ""
@@ -119,6 +135,7 @@ class Settings(BaseSettings):
     # flag and TINYFISH_ENABLED are true and a server-side key is present.
     TINYFISH_ENABLED: bool = False
     TINYFISH_MODE: str = "off"  # off | fallback | primary
+    TINYFISH_MAX_PARALLEL_SEARCHES: int = Field(default=1, ge=1, le=3)
     TINYFISH_API_KEY: str = ""
     TINYFISH_TIMEOUT_SECONDS: float = 30.0
     TINYFISH_SEARCH_URL: str = "https://api.search.tinyfish.ai"

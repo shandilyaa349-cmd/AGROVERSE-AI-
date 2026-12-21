@@ -63,9 +63,7 @@ export default function HomePage() {
   );
 
   const allProducts = catalogue.data?.items ?? [];
-  const products = allProducts
-    .filter((item, index, all) => all.findIndex((other) => other.title === item.title) === index)
-    .slice(0, 6);
+  const products = allProducts.slice(0, 6);
   const companies = (suppliers.data?.items ?? []).slice(0, 3);
   const leadsList: PublicRFQOut[] = Array.isArray(publicLeads.data)
     ? publicLeads.data
@@ -276,12 +274,12 @@ export default function HomePage() {
 
       {/* Featured suppliers */}
       <section className="mt-8 pb-6">
-        <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Globe2 className="h-5 w-5 text-warning" aria-hidden="true" />
             <div>
               <h2 className="text-xl font-semibold text-ink">Featured suppliers</h2>
-              <p className="text-xs text-muted">
+              <p className="mt-1 text-sm text-muted">
                 Inspect supplier profiles, export markets, and active product catalogs.
               </p>
             </div>
@@ -321,10 +319,10 @@ export default function HomePage() {
 
       {/* Featured Products */}
       <section className="mt-8 pb-6">
-        <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-xl font-semibold text-ink">Featured Agricultural Products</h2>
-            <p className="text-xs text-muted">
+            <p className="mt-1 text-sm text-muted">
               Compare listing specifications, minimum order quantities, and indicative pricing.
             </p>
           </div>
@@ -446,7 +444,7 @@ export default function HomePage() {
               Let verified agricultural exporters quote your exact specification.
             </h2>
             <p className="mt-2 text-xs leading-relaxed text-muted sm:text-sm">
-              Specify your target commodity, HS code, volume, and destination port. Our deterministic matching engine ranks aligned suppliers automatically.
+              Start with a commodity and quantity, then review the full RFQ details before publishing.
             </p>
           </div>
           <form onSubmit={handleQuickRfq} className="panel space-y-3 p-4">
@@ -478,12 +476,12 @@ export default function HomePage() {
                 />
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="grid items-center gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto]">
               <select
                 aria-label="Quick RFQ Category"
                 value={quickRfqCategory}
                 onChange={(e) => setQuickRfqCategory(e.target.value)}
-                className="input-dark flex-1 text-xs"
+                className="input-dark w-full min-w-0 text-xs"
               >
                 {AG_CATEGORIES.map((c) => (
                   <option key={c.slug} value={c.slug}>{c.name}</option>

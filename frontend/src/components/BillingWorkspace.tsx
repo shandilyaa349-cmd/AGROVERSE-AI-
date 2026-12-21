@@ -58,6 +58,7 @@ export function BillingWorkspace() {
         <p>Status · {sub.status.replaceAll("_", " ")} {sub.legacy ? "· Existing allowance" : ""}</p>
         <p>{sub.cancel_at_end ? "Access ends" : "Period ends"} · {new Date(sub.period_end).toLocaleDateString()}</p>
         <p>{sub.simulation ? "Development simulation. No payment will be collected." : "Live billing is disabled."}</p>
+        {Boolean(sub.local_research_test_allowance) && <p role="status">Local preview research allowance is enabled for testing. Plan limits still apply outside this local preview.</p>}
         {sub.can_manage && sub.simulation && sub.plan !== "free" && !sub.cancel_at_end &&
           <button className="btn-secondary" disabled={busy} onClick={() => void action("/billing/subscription/cancel", {}, "Cancel renewal at the end of this period?")}>Cancel renewal</button>}
       </section>

@@ -4,7 +4,7 @@ import React, { useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, ArrowUpRight, Search, Sparkles } from "lucide-react";
+import { ArrowRight, CornerDownLeft, Search, Sparkles } from "lucide-react";
 import { saveHomeAskDraft } from "@/lib/ask-draft";
 import { useI18n } from "./LocaleProvider";
 
@@ -64,14 +64,16 @@ export function HomeSourcingSearch() {
           <form className="home-query-box" onSubmit={submit}>
             <label htmlFor="home-query" className="sr-only">{mode === "ask" ? "Research question" : "Marketplace search"}</label>
             <textarea
-              ref={inputRef} id="home-query" rows={2} maxLength={2000} value={query}
+              ref={inputRef} id="home-query" rows={2} maxLength={2000} value={query} required
               onChange={(event) => { setQuery(event.target.value); setError(""); }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault(); event.currentTarget.form?.requestSubmit();
                 }
               }}
-              placeholder={mode === "ask" ? "Ask about buyers, suppliers or a trade market..." : "Search a product, supplier or buying lead..."}
+              placeholder={mode === "ask" ? "Ask about buyers, suppliers or a trade market..." :
+                scope === "products" ? "Search products, e.g. basmati rice" :
+                scope === "suppliers" ? "Search suppliers or companies" : "Search buying requirements"}
             />
             <div className="home-query-actions">
               {mode === "marketplace" ? (
@@ -89,16 +91,23 @@ export function HomeSourcingSearch() {
           </div>
         </div>
         <div className="home-discovery-photo" aria-hidden="true">
-          <Image src="/agroverse-sourcing-detail.webp" alt="" width={1133} height={793} sizes="(max-width: 760px) 100vw, 44vw" preload />
-          <span>Illustrative commodity photography</span>
+          <picture>
+            <source media="(max-width: 760px)" sizes="100vw"
+              srcSet="/agroverse-sourcing-mobile-480.webp 480w, /agroverse-sourcing-mobile-768.webp 768w" />
+            <source sizes="100vw"
+              srcSet="/agroverse-sourcing-scene-1024.webp 1024w, /agroverse-sourcing-scene-1536.webp 1536w" />
+            <Image src="/agroverse-sourcing-scene-1536.webp" alt="" width={1984} height={793}
+              loading="eager" fetchPriority="high" unoptimized />
+          </picture>
         </div>
+        <span className="home-discovery-photo-credit">Illustrative commodity photography</span>
       </div>
       <div className="home-suggestions">
         <h2>{t("Explore a research question")}</h2>
         <div className="home-suggestion-grid">
           {QUESTIONS.map((question) => (
             <button type="button" key={question} onClick={() => chooseQuestion(question)}>
-              <span>{question}</span><ArrowUpRight size={17} aria-hidden="true" />
+              <span>{question}</span><CornerDownLeft size={17} aria-hidden="true" />
             </button>
           ))}
         </div>

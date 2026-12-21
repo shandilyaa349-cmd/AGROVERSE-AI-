@@ -10,7 +10,7 @@ async function main() {
     headless: true,
   });
   try {
-    for (const width of [390, 768, 1440]) {
+    for (const width of [375, 390, 768, 1440]) {
       const context = await browser.newContext({ viewport: { width, height: 850 } });
       const conversations = [];
       const messages = [];
@@ -31,6 +31,9 @@ async function main() {
         }
         const path = url.pathname;
         const method = request.method();
+        if (path.endsWith("/ai-providers")) return json(route, { can_manage: false, providers: [], cloud_inference_enabled: false });
+        if (path.endsWith("/ai-routing/policy")) return json(route, { config: { local_only: true, allowed_providers: [], fallbacks: [], custom_order: [] } });
+        if (path.endsWith("/ai-routing/preview")) return json(route, { reason: "Synthetic local routing" });
         if (path.endsWith("/auth/me")) return json(route, {
           user: { id: "user-1", full_name: "Test Buyer", email: "buyer@example.test" },
           org: { id: "org-1", name: "Test Org", org_type: "buyer" },
@@ -78,7 +81,7 @@ async function main() {
       });
       const page = await context.newPage();
       page.on("pageerror", (error) => console.error("Page error", error));
-      await page.goto("http://localhost:3001/ask", { waitUntil: "domcontentloaded" });
+      await page.goto(`${process.env.ASK_TEST_FRONTEND_URL || "http://localhost:3001"}/ask`, { waitUntil: "domcontentloaded" });
       const composer = page.getByRole("textbox", { name: "Research question" });
       await composer.waitFor({ timeout: 30000 });
       if (process.env.ASK_TEST_SCREENSHOT_DIR) {
@@ -129,7 +132,7 @@ async function main() {
       await page.waitForFunction(() => location.search.includes("conv=conv-1"));
       await page.getByText("Research · Validating").waitFor({ timeout: 15000 });
       assert.equal(submissions, 2);
-      await page.getByRole("button", { name: "Cancel Job" }).click();
+      await page.getByRole("button", { name: "Stop research" }).click();
       await page.getByText("Research · Cancelled").waitFor();
       await page.getByRole("button", { name: "Retry", exact: true }).click();
       await page.getByText("Research · Validating").waitFor();

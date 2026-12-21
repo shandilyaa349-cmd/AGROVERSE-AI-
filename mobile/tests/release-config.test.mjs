@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+const requirePlugin = createRequire(import.meta.url);
 
 function config(variant, origin) {
   const env = { ...process.env, APP_VARIANT: variant };
@@ -27,7 +29,8 @@ test("store configuration uses distinct build numbers and blocks unused permissi
   assert.equal(expo.ios.bundleIdentifier, "com.agroverse.mobile");
   assert.ok(expo.android.versionCode > 0);
   assert.ok(expo.ios.buildNumber);
-  for (const permission of ["CAMERA", "RECORD_AUDIO", "ACCESS_FINE_LOCATION", "SYSTEM_ALERT_WINDOW"]) {
+  for (const permission of ["CAMERA", "RECORD_AUDIO", "ACCESS_FINE_LOCATION", "SYSTEM_ALERT_WINDOW",
+    "READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "MANAGE_EXTERNAL_STORAGE"]) {
     assert.ok(expo.android.blockedPermissions.includes("android.permission." + permission));
   }
   assert.equal(expo.ios.infoPlist.NSAppTransportSecurity.NSAllowsArbitraryLoads, false);
@@ -35,4 +38,15 @@ test("store configuration uses distinct build numbers and blocks unused permissi
   const eas = JSON.parse(readFileSync(new URL("../eas.json", import.meta.url), "utf8"));
   assert.equal(eas.build.production.android.buildType, "app-bundle");
   assert.equal(eas.submit, undefined);
+});
+
+test("local release signing never falls back to the debug keystore", () => {
+  const { configureUploadSigning } = requirePlugin("../plugins/upload-signing.js");
+  const template = "signingConfigs { debug {} } buildTypes { debug {} release { signingConfig signingConfigs.debug } }";
+  const result = configureUploadSigning(template);
+  assert.match(result, /release\s*\{ signingConfig signingConfigs\.findByName\("upload"\)/);
+  assert.match(result, /AGROVERSE_UPLOAD_STORE_FILE/);
+  assert.match(result, /GradleException/);
+  assert.match(configureUploadSigning(template, true), /\&\& true\)/);
+  assert.throws(() => configureUploadSigning("unexpected template"), /template changed/);
 });

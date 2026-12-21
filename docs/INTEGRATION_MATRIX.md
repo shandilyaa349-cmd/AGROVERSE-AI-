@@ -1,5 +1,9 @@
 # Integration Matrix
 
+The local [Developer Portal](DEVELOPER_PORTAL.md) provides scoped partner
+credentials and a synthetic sandbox. Live read keys remain disabled by default.
+External webhook delivery is disabled.
+
 ## 2026-12-16 verification scope
 
 The [final integration audit](FINAL_INTEGRATION_AUDIT_2026-12-16.md) separates local and mocked checks from live verification. No live provider or cloud resource was tested.

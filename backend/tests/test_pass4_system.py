@@ -265,7 +265,7 @@ def test_ask_documents_list_agent_memory_and_tinyfish_status(client: TestClient)
     prov = client.get("/api/ask/providers/status", headers=h_a)
     assert prov.status_code == 200, prov.text
     tiny = prov.json()["local_runtime"]["tinyfish"]
-    assert tiny["status"] in {"disabled", "not_configured", "connected"}
+    assert tiny["status"] in {"disabled", "not_configured", "connected", "configured_unverified"}
 
 
 def test_verification_connectors_unavailable_verified_and_unverified(
@@ -416,7 +416,7 @@ def test_tinyfish_status_connected_contract_and_diagnostics_gate(
     assert diag_missing.json()["ask_flags"]["tinyfish_status"] == "unavailable"
 
     monkeypatch.setenv("TINYFISH_API_KEY", "tf-test-key")
-    assert TinyFishClient().status()["status"] == "connected"
+    assert TinyFishClient().status()["status"] == "configured_unverified"
     diag_ok = client.get("/api/v1/diagnostics", headers=admin)
     assert diag_ok.status_code == 200
     assert diag_ok.json()["ask_flags"]["tinyfish_status"] == "configured_unverified"

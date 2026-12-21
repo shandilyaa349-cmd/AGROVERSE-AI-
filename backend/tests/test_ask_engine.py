@@ -36,6 +36,79 @@ from app.trade_ai.schemas import AvailabilityStatus, MatchCandidate, Verificatio
 from app.trade_ai.taxonomy import NonAgriculturalGoodsError
 
 
+@pytest.mark.parametrize("question", [
+    "Summarize India–UAE basmati rice trade.",
+    "Compare my shortlisted turmeric suppliers.",
+    "Find UAE buyers for Indian basmati rice.",
+    "Draft a bulk rice RFQ from these requirements.",
+    "Summarize this agricultural trade document.",
+])
+@pytest.mark.parametrize("provider", ["gemini", "groq", "nvidia", "openrouter", "ollama"])
+def test_selected_provider_receives_grounding_and_recent_context(question: str, provider: str) -> None:
+    calls = []
+
+    def complete(prompt, system, tokens, on_delta):
+        calls.append((prompt, system))
+        return "Synthetic recorded quantity is 120 tonnes [1]. [Invented](https://fake.example/source)", f"{provider}:test", 12
+
+    result = ASKOrchestrator(selected_completion=complete, marketplace_candidate_provider=lambda: []).run(
+        ASKRunRequest(
+            goal=question, selected_provider=provider, selected_model="test", local_evidence_only=True,
+            document_context="[1] Synthetic invoice: basmati rice, 120 tonnes.",
+            conversation_context="user: Compare the UAE shipment requirements.",
+        ),
+        document_citations=[{"citation_numbers": [1], "excerpt": "Synthetic invoice: basmati rice, 120 tonnes."}],
+    )
+    assert calls
+    prompt, system = calls[0]
+    assert question in prompt and "120 tonnes" in prompt and "UAE shipment requirements" in prompt
+    assert "concise answer" in system and "Never invent" in system
+    assert "fake.example" not in result.answer_markdown
+    assert "[1]" in result.answer_markdown
+    assert result.provider_used == f"{provider}:test"
+
+
+def test_selected_provider_failure_has_recovery_and_no_fallback() -> None:
+    from app.services.ai_providers import ProviderError
+
+    def fail(*args):
+        raise ProviderError("rate_limited")
+
+    result = ASKOrchestrator(selected_completion=fail, marketplace_candidate_provider=lambda: []).run(
+        ASKRunRequest(goal="Summarize the rice invoice", selected_provider="groq", selected_model="test",
+                      local_evidence_only=True, document_context="Synthetic rice invoice.")
+    )
+    assert result.degraded
+    assert "Wait for the provider rate limit" in result.answer_markdown
+    assert "No other model was used" in result.answer_markdown
+
+
+def test_missing_evidence_does_not_generate_market_claims() -> None:
+    def unexpected_completion(*args):
+        pytest.fail("A factual answer must not be generated without evidence.")
+
+    result = ASKOrchestrator(selected_completion=unexpected_completion, marketplace_candidate_provider=lambda: []).run(
+        ASKRunRequest(goal="Find UAE buyers for Indian basmati rice.", selected_provider="ollama",
+                      selected_model="synthetic", local_evidence_only=True)
+    )
+    assert "could not verify" in result.answer_markdown
+
+
+def test_followup_changes_destination_and_keeps_commodity() -> None:
+    calls = []
+
+    class Search:
+        def search(self, request):
+            calls.append(request)
+            return SearchResponse(query=request.query, provider_used="synthetic", results=[])
+
+    ASKOrchestrator(search_provider=Search(), marketplace_candidate_provider=lambda: []).run(  # type: ignore[arg-type]
+        ASKRunRequest(goal="What about Saudi Arabia?", previous_question="Find UAE buyers for Indian basmati rice.")
+    )
+    assert calls and calls[0].country == "SA"
+    assert "rice" in calls[0].query
+
+
 def test_deterministic_planner_supports_english_hindi_hinglish_and_blocks_non_ag() -> None:
     en = DeterministicASKPlanner.parse_goal("Find genuine basmati rice buyers in UAE and shortlist 15")
     assert en["language"] == "en"
@@ -221,7 +294,7 @@ def test_search_provider_searxng_and_curated_fallback(monkeypatch: pytest.Monkey
     assert res2.results[0].domain == "apeda.gov.in"
 
 
-def test_supplier_fallback_requires_matching_live_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_supplier_fallback_requires_matching_live_evidence(monkeypatch: pytest.MonkeyPatch, mocked_public_web: None) -> None:
     monkeypatch.setenv("AGROVERSE_DISABLE_OLLAMA", "1")
     monkeypatch.delenv("SEARXNG_BASE_URL", raising=False)
     search = SearchProvider(tinyfish_mode="off")
@@ -238,7 +311,8 @@ def test_supplier_fallback_requires_matching_live_evidence(monkeypatch: pytest.M
     provider = FetchProvider()
     monkeypatch.setattr(provider, "fetch_batch", fetch)
     result = ASKOrchestrator(search_provider=search, fetch_provider=provider).run(
-        ASKRunRequest(goal="Find 2 sesame suppliers in India", mode=ASKMode.RESEARCH)
+        ASKRunRequest(goal="Find 2 sesame suppliers in India", mode=ASKMode.RESEARCH,
+                      policy_mode="auto_local_first", web_consent=True)
     )
     assert len(result.search_results) == 2
     assert [c.legal_name for c in result.discovered_companies] == ["Unjha Agro Company"]
@@ -663,7 +737,7 @@ def test_followup_uses_prior_question_without_overriding_new_commodity(monkeypat
     assert "turmeric" in provider.calls[0].query
 
 
-def test_ask_research_automatically_fetches_search_results_with_safe_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_ask_research_automatically_fetches_search_results_with_safe_cap(monkeypatch: pytest.MonkeyPatch, mocked_public_web: None) -> None:
     monkeypatch.setenv("AGROVERSE_DISABLE_OLLAMA", "1")
 
     class SearchResultsProvider:
@@ -702,6 +776,8 @@ def test_ask_research_automatically_fetches_search_results_with_safe_cap(monkeyp
     result = orch.run(
         ASKRunRequest(
             goal="Research wheat buyers worldwide",
+            policy_mode="auto_local_first",
+            web_consent=True,
             mode=ASKMode.RESEARCH,
             depth=ASKDepth.QUICK,
             budget=ASKBudgeConfig(max_fetch_urls=10),
@@ -709,12 +785,12 @@ def test_ask_research_automatically_fetches_search_results_with_safe_cap(monkeyp
     )
 
     assert len(fetch_provider.calls) == 1
-    assert len(fetch_provider.calls[0].urls) == 5  # quick-depth policy cap
+    assert len(fetch_provider.calls[0].urls) == 3  # two slots reserved for same-site contact pages
     assert all(url.startswith("https://") for url in fetch_provider.calls[0].urls)
-    assert any("automatically fetched the top 5 search results" in item for item in result.limitations)
+    assert any("automatically fetched the top 3 search results" in item for item in result.limitations)
 
 
-def test_ask_research_uses_browser_enrichment_before_http_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_ask_research_uses_browser_enrichment_before_http_fallback(monkeypatch: pytest.MonkeyPatch, mocked_public_web: None) -> None:
     monkeypatch.setenv("AGROVERSE_DISABLE_OLLAMA", "1")
     urls = [f"https://buyer-{index}.example.test/contact" for index in range(5)]
 
@@ -770,7 +846,9 @@ def test_ask_research_uses_browser_enrichment_before_http_fallback(monkeypatch: 
     )
     result = orch.run(
         ASKRunRequest(
-            goal="Research wheat buyers worldwide",
+            goal="Research wheat trade statistics worldwide",
+            policy_mode="auto_local_first",
+            web_consent=True,
             mode=ASKMode.RESEARCH,
             depth=ASKDepth.QUICK,
             budget=ASKBudgeConfig(max_fetch_urls=10),
@@ -785,7 +863,7 @@ def test_ask_research_uses_browser_enrichment_before_http_fallback(monkeypatch: 
     assert any("browser-enriched 1 public company page" in item for item in result.limitations)
 
 
-def test_ask_research_converts_fetched_company_page_into_evidence_backed_lead(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_ask_research_converts_fetched_company_page_into_evidence_backed_lead(monkeypatch: pytest.MonkeyPatch, mocked_public_web: None) -> None:
     monkeypatch.setenv("AGROVERSE_DISABLE_OLLAMA", "1")
     company_url = "https://alnoor-agro.example/contact"
 
@@ -812,7 +890,7 @@ def test_ask_research_converts_fetched_company_page_into_evidence_backed_lead(mo
                         url=company_url,
                         final_url=company_url,
                         ok=True,
-                        content="Al Noor Agro Imports\nProcurement: procurement@alnoor-agro.example\n+971 50 123 4567",
+                        content="Al Noor Agro Imports\nUAE wheat importer\nProcurement: procurement@alnoor-agro.example\nPhone: +971 50 123 4567",
                         metadata={"title": "Al Noor Agro Imports | Contact"},
                     )
                 ]
@@ -825,6 +903,8 @@ def test_ask_research_converts_fetched_company_page_into_evidence_backed_lead(mo
     result = orch.run(
         ASKRunRequest(
             goal="Research wheat buyers in UAE",
+            policy_mode="auto_local_first",
+            web_consent=True,
             mode=ASKMode.RESEARCH,
             depth=ASKDepth.QUICK,
         )
@@ -930,6 +1010,7 @@ def test_ask_orchestrator_honors_explicit_default_ollama_model(monkeypatch: pyte
             mode=ASKMode.RESEARCH,
             depth=ASKDepth.QUICK,
             ollama_model="llama3.2:3b",
+            document_context="Synthetic trade record: India exported 120 tonnes of pulses.",
         )
     )
 

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "./api";
 import { useAuth } from "./auth";
+import { invalidatePublicData, publicCacheGeneration, readPublicData, storePublicData } from "./public-data-cache";
+import { detectLocale, storedLocale } from "./i18n";
 
 // Do not send a guest request while the stored session is being restored.
 export function useSessionData<T>(path: string | null) {
@@ -11,10 +13,10 @@ export function useSessionData<T>(path: string | null) {
 }
 
 export function usePublicData<T>(path: string | null, delay = 0) {
-  return useData<T>(path, delay, null);
+  return useData<T>(path, delay, null, true);
 }
 
-function useData<T>(path: string | null, delay: number, scope: string | null) {
+function useData<T>(path: string | null, delay: number, scope: string | null, publicRead = false) {
   const [attempt, retry] = useState(0);
   const [result, setResult] = useState<{
     path: string;
@@ -29,8 +31,19 @@ function useData<T>(path: string | null, delay: number, scope: string | null) {
     const controller = new AbortController();
     const { signal } = controller;
     const timer = window.setTimeout(() => {
-      apiFetch<T>(path, { auth: scope !== null, signal }).then(
-        (data) => { if (!signal.aborted) setResult({ path, scope, attempt, data }); },
+      const locale = storedLocale() || detectLocale(navigator.languages);
+      const cached = publicRead ? readPublicData(path, locale) : undefined;
+      if (cached !== undefined) {
+        setResult({ path, scope, attempt, data: cached as T });
+        return;
+      }
+      const generation = publicCacheGeneration();
+      apiFetch<T>(path, { auth: scope !== null, signal, ...(publicRead ? { credentials: "omit" as const } : {}) }).then(
+        (data) => {
+          if (signal.aborted) return;
+          if (publicRead) storePublicData(path, data, generation, locale);
+          setResult({ path, scope, attempt, data });
+        },
         (error) => { if (!signal.aborted) setResult({ path, scope, attempt, error }); }
       );
     }, delay);
@@ -38,13 +51,16 @@ function useData<T>(path: string | null, delay: number, scope: string | null) {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [path, delay, attempt, scope]);
+  }, [path, delay, attempt, scope, publicRead]);
 
   const current = result?.path === path && result.scope === scope && result.attempt === attempt ? result : null;
   return {
     data: current?.data,
     loading: !!path && !current,
     error: current?.error,
-    retry: () => retry((n) => n + 1),
+    retry: () => {
+      if (publicRead) invalidatePublicData();
+      retry((n) => n + 1);
+    },
   };
 }

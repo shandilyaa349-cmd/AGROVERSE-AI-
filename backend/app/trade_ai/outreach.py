@@ -221,6 +221,8 @@ class OutreachDraftService:
                 system_prompt="Draft polite, concise B2B agricultural trade inquiries. Never invent certifications or pricing.",
                 max_tokens=300,
                 use_ai=True,
+                organization_id=org_id,
+                request_type="outreach_draft",
             )
             if provider_used != "deterministic":
                 body = generated

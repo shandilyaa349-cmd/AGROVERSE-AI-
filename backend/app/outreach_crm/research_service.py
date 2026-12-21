@@ -36,6 +36,7 @@ from app.trade_ai.ask.schemas import (
     RegistryCheckResult,
     SearchRequest,
 )
+from app.trade_ai.ask.sourcing_sources import country_evidence, product_evidence
 from app.trade_ai.taxonomy import normalize_hs_digits
 
 from .research_schemas import (
@@ -133,6 +134,7 @@ class OutreachResearchService:
                     format="markdown",
                     extract_links=True,
                     extract_metadata=True,
+                    discovery_only=True,
                 )
             )
             if company_results
@@ -147,6 +149,12 @@ class OutreachResearchService:
                 continue
 
             page_url = result.final_url or result.url
+            if _is_non_company_source(page_url):
+                continue
+            if request.commodity and not product_evidence(result.content, request.commodity, request.role.value):
+                limitations.append(f"Skipped {page_url}: commodity and trading role were not supported by page text.")
+                continue
+            observed_country = country_evidence(result.content, request.country)
             source = search_by_url.get(result.url)
             name = _title_from_metadata(result.metadata, source.title if source else "")
             if not _usable_identity(name):
@@ -155,7 +163,7 @@ class OutreachResearchService:
 
             contacts = _dedupe_contacts(_extract_contacts_from_text(result.content, page_url))
             active_intent = _extract_active_buyer_intent(result.content)
-            activity = BuyerActivityStatus.ACTIVE if active_intent else BuyerActivityStatus.UNKNOWN
+            activity = BuyerActivityStatus.POTENTIAL if active_intent else BuyerActivityStatus.UNKNOWN
             category = request.resolved_category()
             hs_code = normalize_hs_digits(request.hs_code) if request.hs_code else None
             evidences = self._build_evidence(
@@ -164,14 +172,14 @@ class OutreachResearchService:
                 content=result.content,
                 category=category,
                 hs_code=hs_code,
-                country=request.country,
+                country=observed_country,
                 contacts=contacts,
                 active_intent=active_intent,
             )
             profile = self._build_ask_profile(
                 name=name,
                 page_url=page_url,
-                country=request.country,
+                country=observed_country,
                 request=request,
                 contacts=contacts,
                 evidences=evidences,
@@ -204,7 +212,7 @@ class OutreachResearchService:
                 ResearchProspect(
                     name=name,
                     website=page_url,
-                    country_code=request.country,
+                    country_code=observed_country,
                     role=request.role,
                     category=category,
                     hs_code=hs_code,
@@ -220,7 +228,7 @@ class OutreachResearchService:
                     registry_checks=registry_checks,
                     null_reasons=self._null_reasons(
                         contacts=contacts,
-                        country=request.country,
+                        country=observed_country,
                         registry_checks=registry_checks,
                         active_intent=active_intent,
                     ),
@@ -251,7 +259,7 @@ class OutreachResearchService:
         if request.website_url and request.website_url not in urls:
             urls.insert(0, request.website_url)
         fetch = self.fetch_provider.fetch_batch(
-            FetchRequest(urls=urls[:5], format="markdown", extract_metadata=True)
+            FetchRequest(urls=urls[:5], format="markdown", extract_metadata=True, discovery_only=True)
         )
         contacts: list[ContactObservation] = []
         evidences: list[FieldEvidence] = []
@@ -261,6 +269,8 @@ class OutreachResearchService:
                 limitations.append(f"Fetch failed for {result.url}: {result.error or 'unknown error'}")
                 continue
             page_url = result.final_url or result.url
+            if _is_non_company_source(page_url):
+                continue
             page_contacts = _dedupe_contacts(_extract_contacts_from_text(result.content, page_url))
             contacts.extend(page_contacts)
             if page_contacts:
@@ -565,7 +575,7 @@ class OutreachResearchService:
                     source_type="public_web",
                     provider_name="ask_fetch",
                     excerpt=active_intent,
-                    confidence_reason="Active status requires an explicit sourcing, RFQ, procurement, or buying statement.",
+                    confidence_reason="A sourcing statement was observed. Current purchasing demand and its deadline are unverified.",
                 )
             )
         return evidence
@@ -593,11 +603,7 @@ class OutreachResearchService:
             contacts=contacts,
             evidences=evidences,
             verification_state=CompanyVerificationState.EVIDENCE_SUPPORTED,
-            documented_rfq=(
-                {"evidence_type": "active_sourcing_statement", "excerpt": active_intent, "source_url": page_url}
-                if active_intent
-                else None
-            ),
+            documented_rfq=None,
         )
 
     @staticmethod
@@ -619,6 +625,5 @@ class OutreachResearchService:
             reasons["registry_id"] = NullFieldReason.NOT_YET_CHECKED
         elif not any(check.status == "verified" for check in registry_checks):
             reasons["registry_id"] = NullFieldReason.RESTRICTED_MANUAL
-        if not active_intent:
-            reasons["documented_rfq"] = NullFieldReason.NOT_FOUND
+        reasons["documented_rfq"] = NullFieldReason.NOT_FOUND
         return reasons

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { KeyboardAvoidingView, Linking, Platform, ScrollView, Text, View } from "react-native";
+import { Alert, AppState, FlatList, KeyboardAvoidingView, Linking, Platform, Text, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
 import { useRouter } from "expo-router";
 import { Button, Card, Field, Gate, Heading, Label, Screen, State, errorText, useResource } from "../components/ui";
@@ -24,6 +24,20 @@ function Citation({ item }: { item: Record<string, unknown> }) {
     {title} · {formatDate(String(item.retrieved_at || item.checked_at || ""), locale)}{!url ? " · Link unavailable" : ""}
   </Text>;
 }
+const ChatMessage = React.memo(function ChatMessage({ message }: { message: Message }) {
+  return <Card><Heading>{message.role === "user" ? "You" : "ASK AI"}</Heading><Label>{message.content}</Label>
+    {message.citations_json?.map((c, i) => <Citation key={i} item={c} />)}
+    {message.role === "assistant" && <Button secondary label="Report offensive content" onPress={() =>
+      Alert.alert("Report offensive content?", "The answer excerpt will be shared with authorized support staff for review.", [
+        { text: "Cancel", style: "cancel" }, { text: "Report", onPress: () => {
+          void trade.reportAnswer(message.id, message.content)
+            .then(() => Alert.alert("Report submitted", "Support can review your report."))
+            .catch(() => Alert.alert("Report failed", "Please try again later."));
+        } }
+      ])} />}</Card>;
+});
+const renderChatMessage = ({ item }: { item: Message }) => <ChatMessage message={item} />;
+
 function Chat() {
   const { colors } = useApp();
   const [historyInput, setHistoryInput] = useState(""); const [historyQuery, setHistoryQuery] = useState(""); const [historyOffset, setHistoryOffset] = useState(0);
@@ -36,11 +50,12 @@ function Chat() {
   const [attachment, setAttachment] = useState<{ id: string; name: string } | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  const [pollError, setPollError] = useState("");
   const lock = useRef(false); const key = useRef<string | null>(null);
   const selection = useRef(0);
   async function open(id: string) {
     const version = ++selection.current;
-    setError(""); setShowHistory(false); setConversation(id); setMessages([]); setHasOlder(false); setJob(null); setAttachment(null);
+    setError(""); setPollError(""); setShowHistory(false); setConversation(id); setMessages([]); setHasOlder(false); setJob(null); setAttachment(null);
     try {
       const rows = await trade.messages(id);
       if (version !== selection.current) return;
@@ -52,7 +67,7 @@ function Chat() {
       }
     } catch (e) { if (version === selection.current) setError(errorText(e)); }
   }
-  function fresh() { selection.current++; setConversation(null); setMessages([]); setHasOlder(false); setJob(null); setShowHistory(false); setError(""); setAttachment(null); setText(""); key.current = null; }
+  function fresh() { selection.current++; setConversation(null); setMessages([]); setHasOlder(false); setJob(null); setShowHistory(false); setError(""); setPollError(""); setAttachment(null); setText(""); key.current = null; }
   async function older() {
     const first = messages[0]; if (!conversation || !first || olderBusy) return;
     const version = selection.current; setOlderBusy(true);
@@ -64,25 +79,46 @@ function Chat() {
   const jobId = job?.id; const jobStatus = job?.status;
   useEffect(() => {
     if (!jobId || !conversation || !jobStatus || !["queued", "running", "validating", "processing", "pending"].includes(jobStatus)) return;
-    let live = true; let running = false;
+    let live = true; let running = false; let failures = 0; let complete = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (live && !complete && AppState.currentState === "active") {
+        clearTimeout(timer);
+        timer = setTimeout(() => void tick(), Math.min(5000 * 2 ** failures, 30000));
+      }
+    };
     const tick = async () => {
-      if (running) return;
+      if (running || !live || AppState.currentState !== "active") return;
       running = true;
       try {
         const next = await trade.job(jobId);
         if (!live) return;
-        setJob(next);
         if (!["queued", "running", "validating", "processing", "pending"].includes(next.status)) {
           const rows = await trade.messages(conversation);
           if (live) setMessages(prev => {
             const ids = new Set(rows.map(m => m.id));
             return [...prev.filter(m => !ids.has(m.id)), ...rows];
           });
+          if (live) { complete = true; setPollError(""); setJob(next); }
+          return;
         }
-      } catch (e) { if (live) setError(errorText(e)); } finally { running = false; }
+        failures = 0;
+        setPollError("");
+        setJob(previous => previous?.id === next.id && previous.status === next.status ? previous : next);
+      } catch (e) {
+        failures = Math.min(failures + 1, 3);
+        if (live) setPollError(errorText(e));
+      } finally {
+        running = false;
+        schedule();
+      }
     };
-    const timer = setInterval(() => void tick(), 2500); void tick();
-    return () => { live = false; clearInterval(timer); };
+    const subscription = AppState.addEventListener("change", state => {
+      clearTimeout(timer);
+      if (state === "active") void tick();
+    });
+    void tick();
+    return () => { live = false; clearTimeout(timer); subscription.remove(); };
   }, [jobId, jobStatus, conversation]);
   async function send() {
     if (lock.current || !text.trim()) return;
@@ -122,17 +158,20 @@ function Chat() {
         <Button secondary label="Previous" disabled={!historyOffset} onPress={() => setHistoryOffset(n => Math.max(0, n - 50))} />
         <Button secondary label="Next" disabled={history.data?.length !== 50} onPress={() => setHistoryOffset(n => n + 50)} /></Card>}
     </View>
-    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
+    <FlatList style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16, gap: 12 }}
+      keyboardShouldPersistTaps="handled" data={messages} keyExtractor={item => item.id} renderItem={renderChatMessage}
+      initialNumToRender={8} maxToRenderPerBatch={8} windowSize={7}
+      ListHeaderComponent={<>
       {hasOlder && <Button secondary label="Load older messages" disabled={olderBusy} onPress={() => void older()} />}
       {!messages.length && <Card><Heading>Research agricultural trade</Heading><Label muted>Ask a question and review the evidence returned by your workspace.</Label>
         {["Find UAE buyers for Indian basmati rice", "Compare turmeric suppliers in India", "Research agricultural export requirements"].map(p =>
           <Button key={p} secondary label={p} onPress={() => { setText(p); key.current = null; }} />)}</Card>}
-      {messages.map(m => <Card key={m.id}><Heading>{m.role === "user" ? "You" : "ASK AI"}</Heading><Label>{m.content}</Label>
-        {m.citations_json?.map((c, i) => <Citation key={i} item={c} />)}</Card>)}
+      </>}
+      ListFooterComponent={<>
       {job && <Card><Label muted>Research job · {job.status}</Label>
         {["queued", "running", "validating", "processing", "pending"].includes(job.status) && <Button secondary label="Cancel research" onPress={() => void trade.cancelJob(job.id).then(setJob).catch(e => setError(errorText(e)))} />}</Card>}
-      <State error={error} retry={conversation ? () => void open(conversation) : undefined} />
-    </ScrollView>
+      <State error={error || pollError} retry={conversation ? () => void open(conversation) : undefined} />
+      </>} />
     <View style={{ backgroundColor: colors.surface, padding: 12, gap: 8, borderTopWidth: 1, borderColor: colors.line }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
         {["auto", "search", "research"].map(m => <Button key={m} secondary={mode !== m} label={m} onPress={() => { setMode(m); key.current = null; }} />)}

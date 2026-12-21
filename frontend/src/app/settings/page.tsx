@@ -58,6 +58,12 @@ function SettingsContent() {
   }
   return <div className="account-page"><header className="account-heading"><div><p className="account-eyebrow">Workspace</p>
     <h1>Account settings</h1><p>Manage your profile, organization and privacy controls.</p></div></header>
+    <section className="account-card"><h2>AI providers</h2><p>Configure workspace models and secure credentials.</p>
+      <Link className="account-link" href="/settings/ai-providers">Manage AI providers</Link>
+      <Link className="account-link" href="/settings/ai-routing">Routing settings</Link>
+      <Link className="account-link" href="/settings/ai-provider-health">AI Provider Health</Link>
+      <Link className="account-link" href="/settings/ai-costs">Cost controls</Link>
+      <Link className="account-link" href="/model-arena">Model Arena</Link></section>
     <nav className="account-anchors" aria-label="Settings sections">{["Profile", "Organization", "Appearance", "Notifications", "Privacy", "Security", "AI memory"].map(label =>
       <a key={label} href={`#${label.toLowerCase().replace(" ", "-")}`}>{label}</a>)}</nav>
     <section className="account-card"><h2>Billing and usage</h2><p>Review organization allowances, plan options and invoices.</p>

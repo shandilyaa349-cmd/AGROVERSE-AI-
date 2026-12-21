@@ -227,8 +227,8 @@ def create_trade_ai_router(
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @router.get("/ai/status", response_model=AIStatusResponse)
-    def get_ai_status(_ctx: AuthCtx) -> AIStatusResponse:
-        return container.ai_manager.get_status()
+    def get_ai_status(ctx: AuthCtx) -> AIStatusResponse:
+        return container.ai_manager.get_status(organization_id=ctx.org_id)
 
     @router.post("/research-jobs", response_model=ResearchJobRecord, status_code=status.HTTP_201_CREATED)
     def create_and_run_research_job(

@@ -31,7 +31,7 @@ Buttons use forest fill for the single main action and a white outlined secondar
 
 Use specific agricultural commodity photography where it helps buyers understand the material. Keep headings and controls as real page content, never baked into images. The current generated hero photograph is a visual stand-in for the commodity sourcing context.
 
-The homepage uses `agroverse-sourcing-detail.webp`, a crop of the generated panoramic sampling scene. Desktop copy sits beside the photograph. Smaller screens place the scene beneath the search controls and retain the bowl in the visible crop. Commodity images remain illustrative and do not establish supplier stock or grade.
+The homepage uses `agroverse-sourcing-scene.webp` as a continuous desktop backdrop, with a warm stone tint behind the search controls. Smaller screens place the full `agroverse-sourcing-detail.webp` composition beneath the controls. Commodity images remain illustrative and do not establish supplier stock or grade.
 
 ## Navigation and feedback
 
@@ -83,3 +83,23 @@ Menus and dialogs use short opacity and movement transitions. Reduced-motion set
 ## Catalogue and directory review
 
 Product and company cards lead with the item or company name. Product details show the full illustrative image alongside key trade terms on desktop, with a direct inquiry link on smaller screens. Missing specifications and websites are labeled as unavailable. Directory introductions describe the available information and preserve verification labels.
+
+## Interface reference review
+
+The following official guidance informed this refinement. AGROVERSE retains its own colors, assets and layouts.
+
+| Reference | Pattern applied to AGROVERSE |
+| --- | --- |
+| [OpenAI](https://help.openai.com/en/articles/20001354-choosing-a-model-in-chatgpt) | Keep model selection close to the conversation. |
+| [Apple](https://developer.apple.com/design/human-interface-guidelines/typography) | Use a readable hierarchy and responsive text. |
+| [Linear](https://linear.app/changelog/2021-03-25-keyboard-shortcuts-help) | Keep navigation predictable and keyboard accessible. |
+| [Stripe](https://docs.stripe.com/stripe-apps/design) | Present financial information with explicit units and status. |
+| [Notion](https://www.notion.com/help/search) | Make saved work easy to find. |
+| [Shopify](https://shopify.dev/docs/storefronts/themes/navigation-search/filtering/storefront-filtering) | Keep applied catalogue filters visible and shareable. |
+| [Vercel](https://vercel.com/docs/observability) | Surface actionable operational status. |
+| [GitHub](https://docs.github.com/en/search-github/getting-started-with-searching-on-github/about-searching-on-github) | Use clear search filters and result context. |
+| [Figma](https://www.figma.com/best-practices/component-architecture/) | Reuse consistent components and contextual controls. |
+| [Microsoft](https://learn.microsoft.com/en-us/windows/apps/design/) | Adapt navigation to screen size and input. |
+| [Google](https://developers.google.com/search/docs/appearance/core-web-vitals) | Measure loading and layout stability. |
+
+The checked text and action token pairs range from 5.90:1 to 14.88:1 in light mode and 9.14:1 to 13.39:1 in dark mode. Error text pairs exceed 8:1 in both themes. These checks cover the listed tokens only. Full WCAG conformance requires screen and assistive-technology testing.

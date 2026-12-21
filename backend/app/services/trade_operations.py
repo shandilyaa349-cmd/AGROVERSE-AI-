@@ -170,7 +170,7 @@ def notify_trade(db, organization_id, kind, title, body, shipment_id):
 
 
 def authorized_ask_summary(db, org_id, user_id, raw_id):
-    """Read only after checking the job owner's current membership. Never send this data to providers."""
+    """Read after checking membership; ASK separately enforces private-provider consent and policy."""
     from uuid import UUID
 
     from sqlalchemy import or_

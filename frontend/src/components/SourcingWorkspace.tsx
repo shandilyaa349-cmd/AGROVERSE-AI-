@@ -294,6 +294,11 @@ function Workspace() {
         onSave={p => shortlist("products", { id: p.id } as Recommendation)} />
       {comparison.length > 1 && <><h3>Comparison notes</h3><ul className="sourcing-factors">
         {comparisonNotes().map(note => <li key={note}>{note}</li>)}</ul></>}
+      <button className="btn-secondary" onClick={() => {
+        if (saveHomeAskDraft("Compare these selected supplier listings. Explain trade-offs and missing information.")) {
+          router.push("/ask?listings=" + comparison.map(p => p.id).join(","));
+        } else setNotice("Unable to transfer the comparison. Please try again.");
+      }}>Compare with ASK AI</button>
     </section>}
     <section className="sourcing-panel"><h2>Saved sourcing searches</h2><p>Daily checks notify you in the app when new public matches appear. External notifications are disabled.</p>
       <form className="sourcing-actions" onSubmit={e => { e.preventDefault(); void action(async () => {

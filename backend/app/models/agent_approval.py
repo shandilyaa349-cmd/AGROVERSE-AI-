@@ -13,7 +13,7 @@ from app.core.database import Base
 class AgentApprovalRequest(Base):
     __tablename__ = "agent_approval_requests"
     __table_args__ = (
-        CheckConstraint("action_type IN ('outreach_draft', 'mcp_call')", name="ck_agent_approval_action"),
+        CheckConstraint("action_type IN ('outreach_draft', 'mcp_call', 'workspace_action')", name="ck_agent_approval_action"),
         CheckConstraint("status IN ('pending', 'approved', 'rejected', 'superseded', 'consumed')", name="ck_agent_approval_status"),
         Index("ix_agent_approval_target", "organization_id", "action_type", "target_id"),
         Index("ix_agent_approval_org_status", "organization_id", "status", "created_at"),

@@ -101,6 +101,8 @@ class AggregateTradeFlow(BaseModel):
     quantity: float | None = Field(default=None, ge=0)
     quantity_unit: str | None = Field(default=None, max_length=32)
     value_usd: float | None = Field(default=None, ge=0)
+    hs_version: str | None = Field(default=None, max_length=20)
+    is_estimate: bool | None = None
     export_allowed: bool = False
     provenance: ProvenanceMetadata
 

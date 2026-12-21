@@ -552,7 +552,7 @@ def search_products(
         include_demo=include_demo,
         sort=sort,
     )
-    total = query.count()
+    total = query.order_by(None).count()
     rows = query.offset((page - 1) * page_size).limit(page_size).all()
     trust = _trust_map(db, [p.company for p in rows if p.company], auth)
     items = [_to_product_out(p, trust=trust.get(p.company_id, {})) for p in rows]
@@ -907,7 +907,7 @@ def list_companies(
     else:
         query = query.order_by(desc(Company.id.in_(_current_verified_ids(db, auth))), asc(Company.display_name), asc(Company.id))
 
-    total = query.count()
+    total = query.order_by(None).count()
     rows = query.offset((page - 1) * page_size).limit(page_size).all()
     company_ids = [c.id for c in rows]
     counts = _company_product_counts(db, company_ids, approved_only=True)

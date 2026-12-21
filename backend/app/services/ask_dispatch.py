@@ -30,7 +30,7 @@ def claim_next_job(job_id: uuid.UUID | None = None) -> tuple[uuid.UUID, uuid.UUI
         query = (
             db.query(ResearchJob)
             .filter(
-                ResearchJob.job_type.like("ask_%"),
+                or_(ResearchJob.job_type.like("ask_%"), ResearchJob.job_type == "bi_summary"),
                 ResearchJob.query_params["dispatch_mode"].as_string() == "worker_cron",
                 or_(
                     (ResearchJob.status == "queued") &
@@ -49,6 +49,10 @@ def claim_next_job(job_id: uuid.UUID | None = None) -> tuple[uuid.UUID, uuid.UUI
         )
         for job in jobs:
             params = getattr(job, "query_params", None) or {}
+            if (getattr(job, "idempotency_key", None) or "").startswith("workspace:"):
+                from app.services.ai_workspace import authorize_job
+                if not authorize_job(db, job):
+                    job.cancel_requested = True
             if getattr(job, "idempotency_key", None) and job.idempotency_key.startswith("monitor:") and params.get("monitor_rule_id"):
                 rule = db.query(MonitorRule).filter_by(id=uuid.UUID(params["monitor_rule_id"]),
                     organization_id=job.organization_id, user_id=job.requested_by_user_id).first()
@@ -135,7 +139,10 @@ def run_next_job(job_id: uuid.UUID | None = None) -> bool:
                 return True
             queue_ms = (_now() - job.created_at).total_seconds() * 1000
             from app.services.tinyfish_research import start_tinyfish_research_job
-            if start_tinyfish_research_job(db, job=job, user_id=user_id, role=role):
+            if job.job_type == "bi_summary":
+                from app.services.bi_scheduler import execute_bi_job
+                execute_bi_job(db, job, token)
+            elif not (job.idempotency_key or "").startswith("workspace:") and start_tinyfish_research_job(db, job=job, user_id=user_id, role=role):
                 # Remote research has its own persisted run ID and polling state.
                 # Do not reclaim/restart the non-idempotent provider call.
                 if job.lease_token == token:
@@ -154,9 +161,9 @@ def run_next_job(job_id: uuid.UUID | None = None) -> bool:
                     dataset_id = candidate.id
                 execute_ask_job(db, job=job, org_id=org_id, user_id=user_id,
                                 role=role, lease_token=token, dataset_id=dataset_id)
-    except Exception:
+    except Exception as exc:
         outcome = "failed"
-        logger.exception("ASK background execution failed", extra={"job_id": str(job_id)})
+        logger.warning("ASK background execution failed (%s)", type(exc).__name__, extra={"job_id": str(job_id)})
         with get_admin_session() as db:
             job = db.query(ResearchJob).filter(ResearchJob.id == job_id).with_for_update().first()
             if job and job.lease_token == token and job.status == "running":

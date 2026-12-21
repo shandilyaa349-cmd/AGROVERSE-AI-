@@ -8,6 +8,7 @@ import pytest
 from reportlab.pdfgen import canvas
 
 from app.models.ask import AskDocumentChunk
+from app.models.document_intelligence import IntelligenceDocument
 from app.services.ask_documents import (
     DocumentExtractionError,
     RankedDocumentChunk,
@@ -118,8 +119,16 @@ def test_retrieval_is_scoped_to_requested_tenant_and_documents() -> None:
 
     class FakeDb:
         def query(self, model):
+            if model is IntelligenceDocument.id:
+                return self
             assert model is AskDocumentChunk
             return Query(rows)
+
+        def filter(self, *clauses):
+            return self
+
+        def first(self):
+            return None  # This fixture contains ordinary ASK documents.
 
     results = retrieve_document_chunks(
         FakeDb(),

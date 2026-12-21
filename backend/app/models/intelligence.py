@@ -36,7 +36,7 @@ class ResearchJob(Base):
             "job_type IN ("
             "'buyer_discovery', 'supplier_discovery', 'trade_flow_sync', 'rfq_matching', "
             "'ask_auto', 'ask_agent', 'ask_search', 'ask_fetch', 'ask_browser', "
-            "'ask_monitor', 'ask_research', 'ask_datasets'"
+            "'ask_monitor', 'ask_research', 'ask_datasets', 'bi_summary'"
             ")",
             name="ck_research_job_type",
         ),

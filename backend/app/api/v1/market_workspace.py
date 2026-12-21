@@ -159,6 +159,9 @@ def public_preview(payload: PreviewRequest, auth: AuthContext = Depends(get_curr
 
 @router.get("/entries")
 def list_entries(auth: AuthContext = Depends(get_current_auth), db: Session = Depends(tenant_db)) -> list[dict]:
+    from app.services.workspace_policy import require
+
+    require(auth.membership, "research.read")
     entries = (db.query(MarketWorkspaceEntry)
                .filter(MarketWorkspaceEntry.organization_id == auth.org_id, MarketWorkspaceEntry.kind.in_(["lane", "report"]))
                .order_by(MarketWorkspaceEntry.created_at.desc()).limit(100).all())
@@ -169,6 +172,9 @@ def list_entries(auth: AuthContext = Depends(get_current_auth), db: Session = De
 @router.get("/research/{job_id}")
 def get_research(job_id: uuid.UUID, auth: AuthContext = Depends(get_current_auth),
                  db: Session = Depends(tenant_db)) -> dict:
+    from app.services.workspace_policy import require
+
+    require(auth.membership, "research.read")
     job = db.get(ResearchJob, job_id)
     if (not job or job.organization_id != auth.org_id or job.requested_by_user_id != auth.user_id
             or not job.job_type.startswith("ask_")):
@@ -217,6 +223,9 @@ def save_entry(payload: SaveEntry, auth: AuthContext = Depends(get_current_auth)
 
 
 def owned_entry(db: Session, auth: AuthContext, entry_id: uuid.UUID) -> MarketWorkspaceEntry:
+    from app.services.workspace_policy import require
+
+    require(auth.membership, "research.read")
     entry = db.get(MarketWorkspaceEntry, entry_id)
     if not entry or entry.organization_id != auth.org_id or entry.kind not in {"lane", "report"}:
         raise HTTPException(404, "Market workspace entry not found.")

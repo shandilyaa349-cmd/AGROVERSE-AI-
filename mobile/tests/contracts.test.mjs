@@ -52,3 +52,12 @@ test("account deletion uses the authenticated privacy endpoint", async () => {
   assert.equal(calls[0].options.body.request_type, "deletion");
   assert.equal(calls[0].options.body.password, "synthetic-password");
 });
+
+test("offensive answer reports use the private support queue after confirmation", async () => {
+  const { trade, calls } = client();
+  await trade.reportAnswer("message-1", "Synthetic answer");
+  assert.equal(calls[0].path, "/api/v1/support/requests");
+  assert.equal(calls[0].options.body.topic, "research");
+  assert.match(calls[0].options.body.message, /message-1/);
+  assert.throws(() => trade.reportAnswer("../other", "text"));
+});
