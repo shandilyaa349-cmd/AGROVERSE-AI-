@@ -32,6 +32,12 @@ import type {
   ProductOut,
   SavedLeadOut,
 } from "@/lib/types";
+
+const EMPTY_TRADE_DETAILS = {
+  available_quantity: "", gst_rate_percent: "", incoterm: "", incoterms_edition: "2020",
+  named_place: "", lead_time_days: "", payment_terms: "",
+};
+const INCOTERMS = ["EXW", "FCA", "CPT", "CIP", "DAP", "DPU", "DDP", "FAS", "FOB", "CFR", "CIF"];
 import { ApprovalBadge, DemoBadge, StatusPill, VerificationBadge } from "@/components/StatusBadges";
 import { EmptyState, ErrorBanner, LoadingSkeleton } from "@/components/StateFeedback";
 import { HsSuggestInput } from "@/components/HsSuggestInput";
@@ -106,6 +112,7 @@ function DashboardContent() {
   const [prodPackaging, setProdPackaging] = useState("");
   const [prodCerts, setProdCerts] = useState<string[]>([]);
   const [prodDesc, setProdDesc] = useState("");
+  const [prodTrade, setProdTrade] = useState(EMPTY_TRADE_DETAILS);
   const [savingProduct, setSavingProduct] = useState(false);
 
   const loadWorkspace = useCallback(async () => {
@@ -282,6 +289,7 @@ function DashboardContent() {
     setProdPackaging("");
     setProdCerts([]);
     setProdDesc("");
+    setProdTrade(EMPTY_TRADE_DETAILS);
   };
 
   const startEditProduct = (p: ProductOut) => {
@@ -302,6 +310,13 @@ function DashboardContent() {
     setProdPackaging(p.packaging_details || "");
     setProdCerts(p.certifications || []);
     setProdDesc(p.description || "");
+    setProdTrade({
+      available_quantity: p.available_quantity == null ? "" : String(p.available_quantity),
+      gst_rate_percent: p.gst_rate_percent == null ? "" : String(p.gst_rate_percent),
+      incoterm: p.incoterm || "", incoterms_edition: p.incoterms_edition || "2020",
+      named_place: p.named_place || "", lead_time_days: p.lead_time_days == null ? "" : String(p.lead_time_days),
+      payment_terms: p.payment_terms || "",
+    });
   };
 
   const toggleProdCert = (cert: string) => {
@@ -337,6 +352,13 @@ function DashboardContent() {
       packaging_details: prodPackaging.trim() || null,
       certifications: prodCerts,
       description: prodDesc.trim() || null,
+      available_quantity: prodTrade.available_quantity === "" ? null : Number(prodTrade.available_quantity),
+      gst_rate_percent: prodTrade.gst_rate_percent === "" ? null : Number(prodTrade.gst_rate_percent),
+      incoterm: prodTrade.incoterm || null,
+      incoterms_edition: prodTrade.incoterm ? prodTrade.incoterms_edition : null,
+      named_place: prodTrade.named_place.trim() || null,
+      lead_time_days: prodTrade.lead_time_days === "" ? null : Number(prodTrade.lead_time_days),
+      payment_terms: prodTrade.payment_terms.trim() || null,
     };
 
     try {
@@ -1235,6 +1257,42 @@ function DashboardContent() {
                 />
               </div>
             </div>
+
+            <fieldset className="rounded-xl border border-line bg-canvas p-4">
+              <legend className="px-1 text-sm font-semibold text-ink">Stock, GST &amp; trade details</legend>
+              <p className="mb-3 text-xs text-muted">Optional seller-declared details. Stock uses the listing unit above. Enter the applicable tax rate only if known.</p>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {([
+                  ["available_quantity", "Available quantity", "number", "0.001", "0", undefined],
+                  ["gst_rate_percent", "GST rate (%)", "number", "0.01", "0", "100"],
+                  ["lead_time_days", "Lead time (days)", "number", "1", "0", "3650"],
+                  ["named_place", "Named place / port", "text", undefined, undefined, undefined],
+                  ["payment_terms", "Payment terms", "text", undefined, undefined, undefined],
+                ] as const).map(([field, label, type, step, min, max]) => (
+                  <label key={field} className="block text-xs text-muted">
+                    {label}
+                    <input className="input-dark mt-1" type={type} step={step} min={min} max={max}
+                      maxLength={field === "named_place" ? 160 : field === "payment_terms" ? 255 : undefined}
+                      value={prodTrade[field]}
+                      onChange={e => setProdTrade(prev => ({ ...prev, [field]: e.target.value }))} />
+                  </label>
+                ))}
+                <label className="block text-xs text-muted">Incoterm
+                  <select className="input-dark mt-1" value={prodTrade.incoterm}
+                    onChange={e => setProdTrade(prev => ({ ...prev, incoterm: e.target.value }))}>
+                    <option value="">Not specified</option>
+                    {INCOTERMS.map(term => <option key={term} value={term}>{term}</option>)}
+                  </select>
+                </label>
+                {prodTrade.incoterm && <label className="block text-xs text-muted">Incoterms edition
+                  <select className="input-dark mt-1" value={prodTrade.incoterms_edition}
+                    onChange={e => setProdTrade(prev => ({ ...prev, incoterms_edition: e.target.value }))}>
+                    <option value="2020">2020</option><option value="2010">2010</option>
+                  </select>
+                </label>}
+              </div>
+              <p className="mt-3 text-xs text-muted">Company GSTIN belongs in your company profile. GST rate is separate and may depend on the transaction.</p>
+            </fieldset>
 
             <div>
               <p className="mb-1.5 text-xs font-medium text-muted">Certifications</p>

@@ -95,13 +95,19 @@ COUNTRY_NAMES = {
 _NEGATIVE_ACTIVITY = re.compile(r"\b(?:not|never|no longer|doesn't|don't|ceased|stopped|formerly|former)\b", re.I)
 
 
+def _public_page_text(text: str) -> str:
+    """Exclude fetch envelope metadata from evidence matching."""
+    return "\n".join(line for line in (text or "").splitlines()
+                     if not line.strip().startswith(("<untrusted_external_data", "</untrusted_external_data")))
+
+
 def country_evidence(text: str, requested: str | None) -> str | None:
     """Return a country mentioned in a location or company-role context."""
     if not requested:
         return None
     code = requested.upper()
     aliases = COUNTRY_NAMES.get(code) or ((COUNTRIES[code],) if code in COUNTRIES else ())
-    for line in re.split(r"[\n.!?]", text):
+    for line in re.split(r"[\n.!?]", _public_page_text(text)):
         if _NEGATIVE_ACTIVITY.search(line):
             continue
         for alias in aliases:
@@ -113,6 +119,54 @@ def country_evidence(text: str, requested: str | None) -> str | None:
     return None
 
 
+def company_location_excerpt(text: str, requested: str | None, name: str = "") -> str | None:
+    """Require a location statement or address for a public company lead."""
+    if not requested:
+        return None
+    text = _public_page_text(text)
+    code = requested.upper()
+    aliases = COUNTRY_NAMES.get(code) or ((COUNTRIES[code],) if code in COUNTRIES else ())
+    if not aliases:
+        return None
+    # A city in an explicit office/address statement can establish location.
+    # Keep this list limited to unambiguous trade hubs.
+    cities = {
+        "AE": ("Dubai", "Abu Dhabi", "Sharjah", "Ajman", "Ras Al Khaimah"),
+        "SA": ("Riyadh", "Jeddah", "Dammam"),
+        "IN": ("New Delhi", "Mumbai", "Kolkata", "Chennai"),
+    }.get(code, ())
+    country = r"\b(?:" + "|".join(re.escape(alias) for alias in aliases) + r")\b"
+    city = r"\b(?:" + "|".join(re.escape(alias) for alias in cities) + r")\b" if cities else r"(?!)"
+    location = re.compile(
+        r"\b(?:based|located|established|headquartered|registered)\s+in\s+[^\n.!?]{0,70}" + country
+        + r"|\b(?:address|head office|registered office|headquarters|office location)\s*[:\-]?\s*"
+        + r"[^\n.!?]{0,100}" + country
+        + r"|\b(?:based|located|established|headquartered|registered)\s+in\s+(?:the\s+)?" + city
+        + r"|\b(?:address|head office|registered office|headquarters|office location)\s*[:\-]?\s*"
+        + r"[^\n.!?]{0,100}" + city, re.I,
+    )
+    for match in location.finditer(text or ""):
+        prefix = re.split(r"[\n.!?]", text[max(0, match.start() - 140):match.start()])[-1]
+        label = re.match(r"(?:address|head office|registered office|headquarters|office location)\b", match.group(), re.I)
+        if not label and re.search(r"\b(?:to|from|for|and|export\w*|ship\w*|serving)\b", match.group(), re.I):
+            continue
+        subject = rf"(?:\b{re.escape(name)}|\bwe|\bour company|\bour business|\bour office)" if name else (
+            r"(?:\bwe|\bour company|\bour business|\bour office)"
+        )
+        if not label and not re.search(subject + r"\s+(?:(?:is|are|was|were)\s+)?$", prefix, re.I):
+            continue
+        excerpt = (prefix + match.group()).strip()
+        if not _NEGATIVE_ACTIVITY.search(excerpt):
+            return excerpt[:320]
+    return None
+
+
+def _activity_clauses(text: str) -> list[str]:
+    """Keep separate trading activities from lending evidence to each other."""
+    return re.split(r"[\n.!?;]|\s+(?:and|but)\s+(?=(?:we\s+)?(?:import\w*|export\w*|"
+                    r"suppl\w*|buy\w*|purchas\w*|procur\w*|sourc\w*|manufactur\w*)\b)", _public_page_text(text), flags=re.I)
+
+
 def product_evidence(text: str, commodity: str | None, role: str) -> str | None:
     """Require product and trading-role evidence in nearby public text."""
     if not commodity:
@@ -120,13 +174,19 @@ def product_evidence(text: str, commodity: str | None, role: str) -> str | None:
     terms = [word for word in re.findall(r"[a-z0-9]+", commodity.lower()) if len(word) > 2]
     if not terms:
         return None
-    buyer = r"import\w*|buy\w*|purchas\w*|procur\w*|distribut\w*|sourc\w*"
+    buyer = r"import\w*|buy(?:s|ing)?|buyers?|bought|purchas\w*|procur\w*|sourc\w*"
     supplier = r"export\w*|suppl\w*|manufactur\w*|producer\w*"
     role_pattern = r"\b(?:" + (buyer if role == "buyer" else supplier if role == "supplier" else buyer + "|" + supplier) + r")\b"
-    for line in re.split(r"[\n.!?]", text):
+    for line in _activity_clauses(text):
         if _NEGATIVE_ACTIVITY.search(line):
             continue
-        if all(re.search(r"\b" + re.escape(term) + r"(?:s|es)?\b", line, re.I) for term in terms) and re.search(role_pattern, line, re.I):
+        candidate = line
+        if role == "buyer":
+            recipient = r"(?:qualified\s+)?(?:buyers?|importers?|purchasers?|wholesalers?|distributors?|retailers?)"
+            candidate = re.sub(r"\b(?:to|for|serve|serving|help|with)\s+" + recipient
+                               + r"(?:\s*(?:,\s*(?:and\s+)?|\band\s+|\bor\s+|&\s*)" + recipient + r")*\b",
+                               "", line, flags=re.I)
+        if all(re.search(r"\b" + re.escape(term) + r"(?:s|es)?\b", candidate, re.I) for term in terms) and re.search(role_pattern, candidate, re.I):
             return line.strip()[:320]
     return None
 
@@ -147,7 +207,7 @@ def trade_lane_evidence(text: str, commodity: str | None, role: str, counterpart
         direction = rf"\b(?:from\s+(?:{names})|(?:{names})\s+(?:[\w-]+\s+){{0,3}}{product})\b"
     else:
         direction = rf"\b(?:to|into|for)\s+(?:{names})\b"
-    for line in re.split(r"[\n.!?]", text):
+    for line in _activity_clauses(text):
         if re.search(direction, line, re.I) and product_evidence(line, commodity, role):
             return line.strip()[:320]
     return None
@@ -251,9 +311,9 @@ def extract_buying_requirements(pages: list[Any], *, commodity: str | None, filt
         if not page.ok:
             continue
         url = _posting_url(page.final_url or page.url)
-        if not url or directory_source(url) or url in seen:
+        if not url or directory_source(url) or directory_source(page.url) or url in seen:
             continue
-        text = re.sub(r"(?m)^\s*#{1,6}\s*", "", (page.content or "").replace("**", ""))
+        text = re.sub(r"(?m)^\s*#{1,6}\s*", "", _public_page_text(page.content).replace("**", ""))
         title = str(page.metadata.get("title") or "").strip()[:200]
         if not title or not re.search(r"\b(?:rfq|request for quotation|invitation to bid|tender|procurement notice)\b",
                                       title, re.I):
@@ -275,8 +335,7 @@ def extract_buying_requirements(pages: list[Any], *, commodity: str | None, filt
         issuer_site = _posting_url(issuer_url.group(0) if issuer_url else "")
         host = (urlsplit(url).hostname or "").removeprefix("www.")
         issuer_host = (urlsplit(issuer_site).hostname or "").removeprefix("www.") if issuer_site else ""
-        government_host = bool(re.search(r"(?:\.gov|\.gov\.[a-z]{2})$", host))
-        issuer_page = bool((issuer_host and issuer_host == host) or government_host)
+        issuer_page = bool(issuer_host and issuer_host == host)
         original = bool((not canonical_raw or canonical == url) and _posting_url(page.url) == url
                         and reference and buyer and issuer_page)
         reference_key = (str(buyer or "").casefold(), str(reference or "").casefold())
@@ -315,7 +374,22 @@ def extract_buying_requirements(pages: list[Any], *, commodity: str | None, filt
             continue
         if filters.get("closing_to") and (not closing or closing > filters["closing_to"]):
             continue
-        contacts = contact_extractor(text, url) if contact_extractor else []
+        contacts = []
+        for contact in contact_extractor(text, url) if contact_extractor else []:
+            if (contact.source_url != url or not contact.syntax_valid or contact.opt_out_status != "active"
+                    or contact.contact_type not in {"email", "phone", "whatsapp"}):
+                continue
+            value = contact.normalized_value
+            if contact.contact_type == "email":
+                present = bool(value and re.search(r"(?<![\w.+-])" + re.escape(value) + r"(?![\w.-])", text, re.I))
+            else:
+                digits = re.sub(r"\D", "", value)
+                present = len(digits) >= 7 and any(
+                    re.sub(r"\D", "", candidate) == digits
+                    for candidate in re.findall(r"\+?\d[\d \t().-]{5,}\d", text)
+                )
+            if present:
+                contacts.append(contact)
         seen.add(url)
         if original:
             seen_references.add(reference_key)
@@ -328,7 +402,7 @@ def extract_buying_requirements(pages: list[Any], *, commodity: str | None, filt
             "published_at": published.isoformat() if published else None,
             "closing_date": closing.isoformat() if closing else None, "status": "unknown",
             "original_page_checked": original, "publication_state": publication_state,
-            "source_identity_basis": "government_domain" if government_host else "matching_published_issuer_host" if issuer_page else "unconfirmed",
+            "source_identity_basis": "matching_published_issuer_host" if issuer_page else "unconfirmed",
             "reference": reference, "source_url": url,
             "checked_at": page.retrieved_at.isoformat(),
             "contacts": [{"type": c.contact_type, "value": c.normalized_value, "source_url": c.source_url}

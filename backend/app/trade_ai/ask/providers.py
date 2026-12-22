@@ -393,7 +393,10 @@ class SearchProvider:
             "tradewheel.com", "trademo.com", "exportbusinessmart.com", "atninfo.com",
             "impexq.com", "revenuebase.ai", "en.kompass.com", "go4worldbusiness.com",
         }
-        query = re.sub(r"\b\d{6,10}\b", "", request.query)
+        # Never forward the raw question or conversation to a public search engine.
+        if not request.public_query:
+            return []
+        query = re.sub(r"\b\d{6,10}\b", "", request.public_query)
         query = re.sub(r"\bsuppliers\b", "exporters", query, flags=re.IGNORECASE)
         query = re.sub(r"\bbuyers\b", "importers", query, flags=re.IGNORECASE)
         if request.country and request.country.upper() in iso_country_names:
@@ -481,7 +484,10 @@ class SearchProvider:
         # 1. Try private SearXNG JSON if configured
         if self.searxng_base_url and request.allow_web_search:
             try:
-                query = request.query
+                query = request.public_query if request.include_public_web else request.query
+                if not query:
+                    return SearchResponse(query=request.query, provider_used="searxng", degraded=True,
+                                          upstream_errors=["No approved public search terms were available."])
                 if request.allowed_domains:
                     sites = " OR ".join(f"site:{d}" for d in request.allowed_domains[:5])
                     query = f"({query}) ({sites})"
@@ -883,6 +889,20 @@ class FetchProvider:
             soup = BeautifulSoup(html, "lxml" if _module_available("lxml") else "html.parser")
             if soup.title and soup.title.string:
                 meta["title"] = soup.title.string.strip()
+            site_name = soup.select_one('meta[property="og:site_name"]')
+            if site_name and site_name.get("content"):
+                meta["site_name"] = str(site_name["content"])[:160]
+            # Retain bounded, public price tables before the HTML extractor flattens
+            # their columns. Other page content remains subject to the usual limits.
+            price_tables = []
+            for table in soup.find_all("table", limit=12):
+                rows = [[cell.get_text(" ", strip=True)[:180] for cell in row.find_all(["th", "td"], limit=12)]
+                        for row in table.find_all("tr", limit=40)]
+                if len(rows) > 1 and any(re.search(r"\b(?:price|prices|rate|rates|FOB|CIF)\b", cell, re.I)
+                                         for row in rows[:2] for cell in row):
+                    price_tables.append(rows)
+            if price_tables:
+                meta["price_tables"] = price_tables
             canonical = soup.select_one('link[rel~="canonical"][href]')
             if canonical:
                 meta["canonical_url"] = urljoin(base_url, str(canonical["href"]))

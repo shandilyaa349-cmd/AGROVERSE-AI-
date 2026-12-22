@@ -1,0 +1,65 @@
+{
+  "checked_at": "2026-12-22T08:53:18.431939+00:00",
+  "cases": [
+    {
+      "question": "Find 3 UAE basmati rice buyers with public business contacts.",
+      "status": "partial",
+      "degraded": true,
+      "usage": {
+        "budget_max_records": 3,
+        "budget_max_urls": 8,
+        "steps_used": 1,
+        "urls_fetched": 8,
+        "records_collected": 0,
+        "llm_tokens_used": 0,
+        "estimated_cost_usd": 0.0,
+        "elapsed_seconds": 6.61,
+        "duration_seconds": 6.61,
+        "first_result_seconds": null,
+        "search_attempts": 4,
+        "successful_searches": 4,
+        "failed_searches": 0,
+        "provider_errors": 0,
+        "ai_provider_attempts": 0,
+        "ai_provider_failures": 0
+      },
+      "limitations": [
+        "Running in zero-key deterministic mode (no external API keys required).",
+        "Public research stopped at page_limit: 0 of 3 distinct companies had a published business email or phone. Missing contacts were not inferred.",
+        "Fetch failed for https://www.khademtrading.ae/: Upstream returned HTTP 429"
+      ],
+      "companies": [],
+      "answer": "Returned 21 search sources and 7 successfully fetched pages. No company records were established from this run.\n\n### ASK Research Summary (research)\n- **Runtime Engine:** `deterministic`\n- **Commodity / HS:** basmati (`HS 100630`)\n- **Sources Queried:** 21 search items, 8 fetched URLs\n- **Evidence-Backed Companies Found:** 0 (missing fields kept null with reasons; zero synthetic records)\n- **Origin / Destination:** not specified → AE\n- **Requested Quantity:** not specified\n- **Search filters:** Commodity: basmati rice · Variety: basmati · Company type: buyer · Company country: AE\n- **Coverage & Limitations:** Running in zero-key deterministic mode (no external API keys required).; Public research stopped at page_limit: 0 of 3 distinct companies had a published business email or phone. Missing contacts were not inferred.; Fetch failed for https://www.khademtrading.ae/: Upstream returned HTTP 429\n- **Requested lead count:** 3; returned 0 evidence-backed records\n- **Lead details:** No company lead was created. Government statistics and source portals are intentionally kept separate from buyer/supplier records until a public company page provides identity and contact evidence.\n\n### Source links\n- https://www.grainmart.in/basmati-rice-importers-united-arab-emirates\n- https://eximhub.pro/rice-importers-in-united-arab-emirates.html\n- https://eximhub.pro/rice-buyers-in-united-arab-emirates.html\n- https://www.khademtrading.ae/\n- https://punjabnaturalfoodstuff.ae/\n- https://www.sst.ae/Rice.html\n- https://agrisea.ae/\n- https://aljeseralfidhi.ae/indian-rice/\n- https://puregraintrading.ae/\n- https://gulfneeds.ae/\n- https://kindafoods.ae/\n- https://sourceinternational.ae/rice-supplier-in-dubai-uae-middle-east/\n- https://pureroots.ae/product/basmati-rice/\n- https://maajee.ae/product/premium-basmati-rice/\n- https://kindafoods.ae/rice/\n- https://www.yello.ae/company/61287/s-j-s-foodstuff-trading-l-l-c\n- https://greencity.ae/products/rice/\n- https://vefood.ae/\n- https://vefood.ae/wholesale-sella-basmati-rice/\n- https://tradedubai.ae/product-tag/basmati-rice/\n- https://excellencefoodstuff.ae/product/asad-basmati-rice/"
+    },
+    {
+      "question": "Find 3 Indian onion suppliers with public business contacts.",
+      "status": "partial",
+      "degraded": true,
+      "usage": {
+        "budget_max_records": 3,
+        "budget_max_urls": 8,
+        "steps_used": 1,
+        "urls_fetched": 8,
+        "records_collected": 0,
+        "llm_tokens_used": 0,
+        "estimated_cost_usd": 0.0,
+        "elapsed_seconds": 18.475,
+        "duration_seconds": 18.475,
+        "first_result_seconds": null,
+        "search_attempts": 4,
+        "successful_searches": 4,
+        "failed_searches": 0,
+        "provider_errors": 0,
+        "ai_provider_attempts": 0,
+        "ai_provider_failures": 0
+      },
+      "limitations": [
+        "Running in zero-key deterministic mode (no external API keys required).",
+        "Public research stopped at page_limit: 0 of 3 distinct companies had a published business email or phone. Missing contacts were not inferred.",
+        "Fetch failed for https://www.botanikabharat.com/fresh-onions.php: HTTP fetch failed: ReadTimeout"
+      ],
+      "companies": [],
+      "answer": "Returned 26 search sources and 7 successfully fetched pages. No company records were established from this run.\n\n### ASK Research Summary (research)\n- **Runtime Engine:** `deterministic`\n- **Commodity / HS:** onion (`HS 070310`)\n- **Sources Queried:** 26 search items, 8 fetched URLs\n- **Evidence-Backed Companies Found:** 0 (missing fields kept null with reasons; zero synthetic records)\n- **Origin / Destination:** IN → IN\n- **Requested Quantity:** not specified\n- **Search filters:** Commodity: onion · Company type: supplier · Origin: IN · Company country: IN\n- **Coverage & Limitations:** Running in zero-key deterministic mode (no external API keys required).; Public research stopped at page_limit: 0 of 3 distinct companies had a published business email or phone. Missing contacts were not inferred.; Fetch failed for https://www.botanikabharat.com/fresh-onions.php: HTTP fetch failed: ReadTimeout\n- **Requested lead count:** 3; returned 0 evidence-backed records\n- **Lead details:** No company lead was created. Government statistics and source portals are intentionally kept separate from buyer/supplier records until a public company page provides identity and contact evidence.\n\n### Source links\n- https://jainexport.com/\n- https://www.modiexporters.com/\n- https://www.botanikabharat.com/fresh-onions.php\n- https://www.indianmanufacturers.co.in/mumbai/onion.html\n- https://mumbai.idbf.in/in/394357/Onion-Distributors\n- https://mumbai.idbf.in/in/394371/Onion-Retailers\n- https://www.balajifruitcompany.in/onions/mumbai\n- https://www.wizdomeximport.in/\n- https://desirefoods.in/\n- https://www.chamundaimportandexport.co.in/organic-onion.htm\n- https://crestviatrade.in/\n- https://www.samvedexport.co.in/\n- https://saglobalexport.in/onion\n- https://www.famousfoodstockist.in/\n- https://centuryfoods.in/\n- https://aurafood.co.in/\n- https://vaishnaviagrofarm.co.in/market/mumbai/onion\n- https://www.shaktifood.co.in/\n- https://www.aarkayfoods.in/\n- https://www.mahadevfoods.in/\n- https://venturatrading.in/\n- https://www.natureexports.co.in/\n- https://www.ekainternational.in/\n- https://vaishnaviagrofarm.co.in/market/maharashtra/onion\n- http://www.vinayakfoods.in/\n- https://www.natureexports.co.in/fresh-white-onion.php"
+    }
+  ]
+}

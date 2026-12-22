@@ -422,12 +422,15 @@ def test_repo_and_frontend_bundle_have_no_leaked_secrets() -> None:
     from app.security.secret_scanner import DEFAULT_EXCLUDE_DIRS, scan_directory_for_secrets
 
     repo_root = BACKEND_ROOT.parent
-    repo_findings = scan_directory_for_secrets(repo_root)
+    frontend = repo_root / "frontend"
+    generated = {p.name for p in frontend.iterdir() if p.is_dir() and p.name.startswith((".next", ".vinext"))}
+    # Scan application source and active bundles separately. Local databases,
+    # model artifacts and old build caches are outside the source tree.
+    excludes = DEFAULT_EXCLUDE_DIRS | generated | {"tmp", "artifacts", "storage_data", ".ruff_cache", ".turbo"}
+    repo_findings = scan_directory_for_secrets(repo_root, exclude_dirs=excludes)
     assert repo_findings == [], f"Unexpected secrets in repo: {repo_findings}"
 
-    bundle_dir = repo_root / "frontend" / ".next"
-    if bundle_dir.exists():
-        bundle_findings = scan_directory_for_secrets(
-            bundle_dir, exclude_dirs=DEFAULT_EXCLUDE_DIRS - {".next"}
-        )
-        assert bundle_findings == [], f"Unexpected secrets in .next bundle: {bundle_findings}"
+    for bundle in (".next/static", ".next/server", ".next/dev/static", ".next/dev/server",
+                   ".vinext/server", ".vinext/dev/server"):
+        bundle_findings = scan_directory_for_secrets(frontend / bundle)
+        assert bundle_findings == [], f"Unexpected secrets in {bundle}: {bundle_findings}"

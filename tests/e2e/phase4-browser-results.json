@@ -1,0 +1,74 @@
+[
+  {
+    "name": "1440px login and protected return",
+    "result": "pass"
+  },
+  {
+    "name": "1440px ASK calculation and persistence",
+    "result": "pass"
+  },
+  {
+    "name": "1440px ASK upload validation",
+    "result": "pass"
+  },
+  {
+    "name": "1440px temporary session failure recovery",
+    "result": "pass"
+  },
+  {
+    "name": "1440px research report create, edit and export",
+    "result": "pass"
+  },
+  {
+    "name": "1440px document upload",
+    "result": "pass"
+  },
+  {
+    "name": "1440px responsive layouts",
+    "result": "pass"
+  },
+  {
+    "name": "1440px workspace navigation and local model controls",
+    "result": "pass"
+  },
+  {
+    "name": "1440px registration form",
+    "result": "pass"
+  },
+  {
+    "name": "375px login and protected return",
+    "result": "pass"
+  },
+  {
+    "name": "375px ASK calculation and persistence",
+    "result": "pass"
+  },
+  {
+    "name": "375px ASK upload validation",
+    "result": "pass"
+  },
+  {
+    "name": "375px temporary session failure recovery",
+    "result": "pass"
+  },
+  {
+    "name": "375px research report create, edit and export",
+    "result": "pass"
+  },
+  {
+    "name": "375px document upload",
+    "result": "pass"
+  },
+  {
+    "name": "375px responsive layouts",
+    "result": "pass"
+  },
+  {
+    "name": "375px workspace navigation and local model controls",
+    "result": "pass"
+  },
+  {
+    "name": "375px registration form",
+    "result": "pass"
+  }
+]

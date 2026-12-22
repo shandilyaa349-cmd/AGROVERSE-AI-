@@ -3,6 +3,7 @@
 import React from "react";
 import { AlertCircle, Inbox, RefreshCw } from "lucide-react";
 import { ApiClientError } from "@/lib/api";
+import { isTemporaryConnectionError } from "@/lib/connection-recovery";
 
 export function LoadingSkeleton({
   rows = 3,
@@ -63,14 +64,40 @@ export function EmptyState({
 export function ErrorBanner({
   error,
   onRetry,
+  autoRetry = false,
 }: {
   error: unknown;
   onRetry?: () => void;
+  autoRetry?: boolean;
 }) {
   if (!error) return null;
   const message = error instanceof Error ? error.message : String(error);
   const code = error instanceof ApiClientError ? error.code : undefined;
   const reqId = error instanceof ApiClientError ? error.requestId : undefined;
+
+  if (isTemporaryConnectionError(error)) {
+    const serviceError = error instanceof ApiClientError && error.status >= 500;
+    return (
+      <div role="status" aria-live="polite" className="rounded-xl border border-line bg-canvas p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-elevated text-xl">🛠️</span>
+            <div>
+              <p className="font-semibold text-ink">{serviceError ? "Service temporarily unavailable" : "Connection interrupted"}</p>
+              <p className="mt-1 text-sm text-muted">
+                {autoRetry ? "We’ll retry automatically. You can also try again now." : serviceError
+                  ? "Please try again when the service is available."
+                  : "Check your connection and try again when the service is available."}
+              </p>
+            </div>
+          </div>
+          {onRetry && <button type="button" onClick={onRetry} className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs">
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Retry now
+          </button>}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

@@ -433,7 +433,7 @@ def import_from_ask(
         )
         from app.trade_ai.ask.orchestrator import supported_business_contact
         eligible_emails = [c for c in contacts if c.contact_type == "email"
-            and supported_business_contact(c, evidences)
+            and supported_business_contact(c, evidences, comp.legal_name)
             and not any(e.is_conflicting and e.field_name == "business_email"
                         and e.field_value == c.normalized_value for e in evidences)]
         eligible_emails.sort(key=lambda c: not c.is_published_official)

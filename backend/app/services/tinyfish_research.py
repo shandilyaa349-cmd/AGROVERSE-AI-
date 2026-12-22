@@ -80,7 +80,7 @@ def start_tinyfish_research_job(
         return False
     params = dict(job.query_params or {})
     extra = params.get("extra_params") or {}
-    if extra.get("selected_provider"):
+    if extra.get("selected_provider") or extra.get("public_leads_only") is True:
         return False
     policy = extra.get("policy_mode", "local_only")
     settings = get_settings()

@@ -1,0 +1,7 @@
+# Tested Windows CPU environment. Install torch from the official CPU index first.
+torch==2.6.0
+accelerate==1.16.0
+transformers==4.57.6
+peft==0.17.1
+safetensors==0.8.0
+tokenizers==0.22.2

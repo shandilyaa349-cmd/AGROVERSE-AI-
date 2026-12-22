@@ -31,12 +31,14 @@ def test_offline_research_never_fetches_public_pages(monkeypatch):
 
 
 def test_research_browser_defers_navigation_until_extraction(monkeypatch):
+    monkeypatch.setattr(get_settings(), "ASK_PUBLIC_WEB_ENABLED", True)
+    monkeypatch.setattr(get_settings(), "STAGING_OFFLINE_PROVIDERS", False)
     url = "https://example.org/rice"
     db = Mock()
     db.query.return_value.filter.return_value.count.return_value = 0
     monkeypatch.setattr(browser_sessions, "validate_public_url", lambda value: SimpleNamespace(url=value))
     visit = Mock(return_value=(url, None, None))
-    monkeypatch.setattr(browser_sessions, "_try_playwright_visit", visit)
+    monkeypatch.setattr(browser_sessions, "_session_visit", visit)
     session = browser_sessions.start_browser_session(
         db, org_id=uuid4(), user_id=uuid4(), start_url=url, timeout_minutes=5, navigate_on_start=False
     )

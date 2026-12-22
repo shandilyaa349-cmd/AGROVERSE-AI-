@@ -42,6 +42,16 @@ export function InquiryForm({
   const [sending, setSending] = useState(false);
   const [approved, setApproved] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [tradeRequest, setTradeRequest] = useState({ quantity: "", unit: "", destination: "", incoterm: "" });
+  const [confirmItems, setConfirmItems] = useState(["Available stock", "Price and currency", "GST applicability", "Shipping and payment terms"]);
+  const confirmationOptions = ["Available stock", "Price and currency", "GST applicability", "Shipping and payment terms"];
+  const requestLines = product ? [
+    tradeRequest.quantity && `Requested quantity: ${tradeRequest.quantity} ${tradeRequest.unit}`.trim(),
+    tradeRequest.destination && `Delivery destination: ${tradeRequest.destination}`,
+    tradeRequest.incoterm && `Preferred Incoterm / place: ${tradeRequest.incoterm}`,
+    confirmItems.length > 0 && `Please confirm: ${confirmItems.join(", ")}`,
+  ].filter(Boolean).join("\n") : "";
+  const fullMessage = [message.trim(), requestLines].filter(Boolean).join("\n\n");
   const returnPath = `/${product ? "products" : "companies"}/${targetId}?draft=1#inquiry`;
 
   const actAsSupplier =
@@ -73,7 +83,7 @@ export function InquiryForm({
 
   async function send(event: React.FormEvent) {
     event.preventDefault();
-    if (!canContact || !approved || sending || (TURNSTILE_ENABLED && !token)) return;
+    if (!canContact || !approved || sending || !fullMessage || fullMessage.length > 4000 || (TURNSTILE_ENABLED && !token)) return;
     setSending(true);
     setError(null);
     try {
@@ -84,7 +94,7 @@ export function InquiryForm({
           [sendAsSupplier ? "buyer_org_id" : "supplier_org_id"]: organizationId,
           product_id: product ? targetId : undefined,
           subject: subject.trim(),
-          initial_message: message.trim(),
+          initial_message: fullMessage,
           turnstile_token: token || undefined,
         }),
       });
@@ -116,6 +126,27 @@ export function InquiryForm({
         </p>
       ) : (
         <form onSubmit={send} className="space-y-3">
+          {product && <fieldset className="space-y-3 rounded-lg border border-line bg-canvas p-3">
+            <legend className="px-1 text-xs font-semibold text-ink">Trade inquiry details</legend>
+            {([
+              ["quantity", "Requested quantity", "number"],
+              ["unit", "Unit (e.g. MT or kg)", "text"],
+              ["destination", "Delivery destination / port", "text"],
+              ["incoterm", "Preferred Incoterm and place", "text"],
+            ] as const).map(([field, label, type]) => <label key={field} className="block text-xs text-muted">
+              {label}
+              <input type={type} min={type === "number" ? "0.001" : undefined} step={type === "number" ? "any" : undefined}
+                maxLength={120} className="input-dark mt-1" value={tradeRequest[field]}
+                onChange={e => { setTradeRequest(prev => ({ ...prev, [field]: e.target.value })); setApproved(false); }} />
+            </label>)}
+            <p className="text-xs font-medium text-muted">Ask supplier to confirm</p>
+            {confirmationOptions.map(item => <label key={item} className="flex items-center gap-2 text-xs text-ink">
+              <input type="checkbox" checked={confirmItems.includes(item)} onChange={e => {
+                setConfirmItems(prev => e.target.checked ? [...prev, item] : prev.filter(value => value !== item));
+                setApproved(false);
+              }} />{item}
+            </label>)}
+          </fieldset>}
           <label className="block text-xs text-muted">
             Subject
             <input
@@ -133,13 +164,14 @@ export function InquiryForm({
             <textarea
               id="inq-msg"
               rows={4}
-              required
+              required={!product}
               maxLength={4000}
               className="input-dark mt-1"
               value={message}
               onChange={(event) => { setMessage(event.target.value); setApproved(false); }}
             />
           </label>
+          {fullMessage.length > 4000 && <p role="alert" className="text-xs text-danger">Please shorten the inquiry to 4,000 characters.</p>}
           <TurnstileField value={token} onChange={setToken} action="inquiry" />
           <label className="flex items-start gap-2 text-sm text-muted">
             <input type="checkbox" checked={approved} onChange={event => setApproved(event.target.checked)} />
@@ -152,7 +184,8 @@ export function InquiryForm({
             disabled={
               sending ||
               subject.trim().length < 2 ||
-              !message.trim() ||
+              !fullMessage ||
+              fullMessage.length > 4000 ||
               !approved ||
               (TURNSTILE_ENABLED && !token)
             }

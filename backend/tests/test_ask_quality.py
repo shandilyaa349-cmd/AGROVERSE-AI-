@@ -120,6 +120,7 @@ def test_local_embedding_retry_is_bounded(monkeypatch):
     def fail(*args, **kwargs):
         attempts.append(kwargs["timeout"])
         raise httpx.ConnectError("offline")
+    monkeypatch.setattr(ask_embeddings.httpx.Client, "post", fail)
     monkeypatch.setattr(ask_embeddings.httpx, "post", fail)
     monkeypatch.setattr(ask_embeddings.time, "sleep", lambda _: None)
     with pytest.raises(httpx.ConnectError):

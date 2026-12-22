@@ -71,7 +71,7 @@ export interface ComposerSubmitPayload {
   reasoningEffort: AskReasoningEffort;
   filters: Record<string, unknown>;
   maxRecords: number;
-  budget: { max_seconds: number; max_cost_usd: number; max_urls: number };
+  budget: { max_seconds: number; max_cost_usd: number; max_urls: number; max_time_seconds?: number; max_fetch_urls?: number };
   outputSchema: Record<string, unknown> | null;
   vaultSecretRefs: string[];
   browserProfileId: string | null;

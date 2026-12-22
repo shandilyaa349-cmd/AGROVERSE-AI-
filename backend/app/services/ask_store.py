@@ -407,6 +407,8 @@ def execute_ask_job(
             require_vision(db, org_id, extra)
     req = ASKRunRequest(
         goal=goal,
+        public_leads_only=extra.get("public_leads_only") is True and extra.get("web_consent") is True,
+        public_fetch_only=extra.get("public_fetch_only") is True and extra.get("web_consent") is True,
         local_evidence_only=params.get("local_evidence_only") is True or shortlist_compare,
         workspace_bounded=(job.idempotency_key or "").startswith("workspace:"),
         response_language=extra.get("response_language") if isinstance(extra.get("response_language"), str) and extra.get("response_language") in
@@ -442,9 +444,11 @@ def execute_ask_job(
         exclude_sites=list(params.get("exclude_sites") or extra.get("blocked_domains") or []),
         budget=ASKBudgeConfig(
             max_records=max(1, min(50, max_records)),
-            max_time_seconds=max(5, min(300, max_time)),
+            max_time_seconds=max(5, min(900 if extra.get("public_leads_only") is True
+                                         and extra.get("web_consent") is True and depth_val == "deep" else 300, max_time)),
             max_llm_tokens=max(128, min(16384, max_tokens)),
-            max_fetch_urls=max(1, min(10, max_fetch)),
+            max_fetch_urls=max(1, min(600 if extra.get("public_leads_only") is True
+                                     and extra.get("web_consent") is True and depth_val == "deep" else 10, max_fetch)),
         ),
         ollama_model=extra.get("ollama_model") or settings.OLLAMA_MODEL,
         selected_provider=extra.get("selected_provider") or None,
@@ -711,6 +715,7 @@ def execute_ask_job(
         "fetch_results": [r.model_dump(mode="json") for r in run_res.fetch_results],
         "buying_requirements": run_res.buying_requirements,
         "search_requirements": run_res.search_requirements,
+        "public_price_rows": run_res.public_price_rows,
         "lead_snapshot": [c.model_dump(mode="json") for c in run_res.discovered_companies[:50]],
         "outreach_draft_preview": run_res.outreach_draft_preview,
         "limitations": [*run_res.limitations, *([retrieval_diagnostics["warning"]] if retrieval_diagnostics else [])],

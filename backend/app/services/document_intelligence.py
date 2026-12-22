@@ -28,6 +28,10 @@ KINDS = ("commercial_invoice", "proforma_invoice", "packing_list", "certificate_
 
 def local_embeddings_allowed():
     settings = get_settings()
+    if settings.ASK_EMBEDDING_PROVIDER.strip().lower() == "native":
+        # The native provider loads local files only after fingerprint verification.
+        import os
+        return bool(os.getenv("AGROVERSE_NATIVE_EMBEDDING_MANIFEST"))
     url = urlsplit(settings.ASK_EMBEDDING_BASE_URL)
     model = settings.ASK_EMBEDDING_MODEL.lower()
     return (settings.ASK_EMBEDDING_PROVIDER.lower() == "ollama" and url.scheme == "http"

@@ -42,7 +42,8 @@ export const ASK_API_BASE = `${API_ORIGIN}/api/ask`;
 
 /** Opens a Maps search using our own recorded name and location, without reading Maps data. */
 export function googleMapsSearchUrl(name: string, city?: string | null, country?: string | null): string | null {
-  const parts = [name, city, country].map(value => value?.trim()).filter(Boolean);
+  const parts = [name, city, country].map(value => value?.trim())
+    .filter(value => value && !["XX", "UNK", "UNKNOWN"].includes(value.toUpperCase()));
   if (!name.trim() || parts.join(" ").length > 1500) return null;
   const url = new URL("https://www.google.com/maps/search/");
   url.searchParams.set("api", "1");
@@ -350,7 +351,7 @@ export const askApi = {
     apiFetch<void>(`${ASK_API_BASE}/monitors/${ruleId}`, { method: "DELETE" }),
 
   runMonitorNow: (ruleId: string) =>
-    apiFetch<MonitorRun>(`${ASK_API_BASE}/monitors/${ruleId}/run`, {
+    apiFetch<MonitorRun | { status: "queued"; job_id: string }>(`${ASK_API_BASE}/monitors/${ruleId}/run`, {
       method: "POST",
     }),
 

@@ -410,7 +410,15 @@ def test_spreadsheet_formula_injection_neutralized() -> None:
 def test_frontend_env_and_bundles_contain_no_private_secrets() -> None:
     repo_root = BACKEND_ROOT.parent
     frontend_dir = repo_root / "frontend"
-    findings = scan_directory_for_secrets(frontend_dir, exclude_dirs=DEFAULT_EXCLUDE_DIRS - {".next"})
+    old_builds = {p.name for p in frontend_dir.iterdir()
+                  if p.is_dir() and p.name.startswith((".next-", ".vinext-"))}
+    findings = scan_directory_for_secrets(frontend_dir,
+        exclude_dirs=DEFAULT_EXCLUDE_DIRS | old_builds | {".next", ".vinext"})
+    # Scan served bundles and server output. Turbopack's private disk caches can
+    # be hundreds of megabytes and are not application bundles.
+    for build_dir in (".next/static", ".next/server", ".next/dev/static", ".next/dev/server",
+                      ".vinext/server", ".vinext/dev/server"):
+        findings.extend(scan_directory_for_secrets(frontend_dir / build_dir))
     assert findings == [], f"Secret findings in frontend: {findings}"
 
     # Ensure NEXT_PUBLIC_* env definitions never mention secret/private keys

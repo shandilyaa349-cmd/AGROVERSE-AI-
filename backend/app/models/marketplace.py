@@ -81,6 +81,9 @@ class Product(Base):
     __tablename__ = "products"
     __table_args__ = (
         CheckConstraint("moq > 0", name="ck_product_moq_positive"),
+        CheckConstraint("available_quantity IS NULL OR available_quantity >= 0", name="ck_product_available_quantity"),
+        CheckConstraint("gst_rate_percent IS NULL OR gst_rate_percent BETWEEN 0 AND 100", name="ck_product_gst_rate"),
+        CheckConstraint("lead_time_days IS NULL OR lead_time_days BETWEEN 0 AND 3650", name="ck_product_lead_time"),
         CheckConstraint(
             "availability_status IN ('in_stock', 'seasonal', 'made_to_order', 'out_of_stock')",
             name="ck_product_availability",
@@ -113,6 +116,13 @@ class Product(Base):
     unit: Mapped[str] = mapped_column(String(30), nullable=False, default="MT")
     price_min_usd: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2), nullable=True)
     price_max_usd: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2), nullable=True)
+    available_quantity: Mapped[Optional[Decimal]] = mapped_column(Numeric(14, 3), nullable=True)
+    gst_rate_percent: Mapped[Optional[Decimal]] = mapped_column(Numeric(5, 2), nullable=True)
+    incoterm: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    incoterms_edition: Mapped[Optional[str]] = mapped_column(String(4), nullable=True)
+    named_place: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    lead_time_days: Mapped[Optional[int]] = mapped_column(nullable=True)
+    payment_terms: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     availability_status: Mapped[str] = mapped_column(String(30), nullable=False, default="in_stock", index=True)
     harvest_season: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     packaging_details: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)

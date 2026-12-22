@@ -840,6 +840,14 @@ img { max-width: 100%; }
 .ask-thread:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* Mobile navigation and installed-app surfaces */
+.whatsapp-contact {
+  position: fixed; right: max(20px, env(safe-area-inset-right, 0px));
+  bottom: max(20px, env(safe-area-inset-bottom, 0px)); z-index: 40;
+  display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%;
+  background: #087f43; color: white; box-shadow: 0 3px 12px rgb(0 0 0 / 20%);
+}
+.whatsapp-contact:hover { background: #066b38; }
+.whatsapp-contact:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 .mobile-bottom-nav { display: none; }
 .mobile-more-dialog { color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 16px; }
 .mobile-more-dialog::backdrop { background: rgb(20 30 20 / 45%); }
@@ -856,6 +864,8 @@ img { max-width: 100%; }
 .pwa-notice button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 4px 10px; text-decoration: underline; }
 
 @media (max-width: 800px) {
+  .whatsapp-contact { bottom: calc(78px + env(safe-area-inset-bottom, 0px)); right: 14px; }
+  [data-keyboard-open] .whatsapp-contact { display: none; }
   body { padding-bottom: calc(66px + env(safe-area-inset-bottom, 0px)); }
   .mobile-bottom-nav {
     display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); position: fixed; z-index: 50;

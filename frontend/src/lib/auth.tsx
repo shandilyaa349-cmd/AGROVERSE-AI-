@@ -64,10 +64,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [org, setOrg] = useState<OrgOut | null>(null);
   const [membership, setMembership] = useState<MembershipOut | null>(null);
   const [quota, setQuota] = useState<QuotaOut | null>(null);
+  const [sessionError, setSessionError] = useState(false);
+  const [retryingSession, setRetryingSession] = useState(false);
 
   const hydrateMe = useCallback(async () => {
     const { accessToken, refreshToken } = getStoredTokens();
     if (!accessToken && !refreshToken) {
+      setSessionError(false);
       setUser(null);
       setOrg(null);
       setMembership(null);
@@ -78,17 +81,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     try {
       const me = await apiFetch<AuthMeResponse>("/auth/me");
+      setSessionError(false);
       setUser(me.user);
       setOrg(me.org);
       setMembership(me.membership);
       setQuota(me.quota || null);
     } catch (error) {
       if (isConfirmedAuthenticationFailure(error)) {
+        setSessionError(false);
         clearStoredTokens();
         setUser(null);
         setOrg(null);
         setMembership(null);
         setQuota(null);
+      } else {
+        // A temporary outage or rate limit does not invalidate saved credentials.
+        setSessionError(true);
       }
     } finally {
       setLoading(false);
@@ -237,6 +245,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         logout,
       }}
     >
+      {sessionError && <div role="alert" className="mx-auto my-3 flex max-w-3xl flex-wrap items-center gap-3 rounded-lg border border-line bg-paper p-3 text-sm text-ink">
+        <span>Session verification is temporarily unavailable. Your saved session has been kept.</span>
+        <button type="button" className="btn-secondary" disabled={retryingSession} onClick={() => {
+          setRetryingSession(true);
+          void hydrateMe().finally(() => setRetryingSession(false));
+        }}>{retryingSession ? "Retrying…" : "Retry session verification"}</button>
+      </div>}
       {children}
     </AuthContext.Provider>
   );

@@ -1,7 +1,8 @@
 """Private ASK answer feedback."""
-from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
+
+from alembic import op
 
 revision = "a4b5c6d7e8f9"
 down_revision = "f9a1b2c3d4e5"

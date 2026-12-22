@@ -1,0 +1,67 @@
+{
+  "suite": "phase5_synthetic_v1",
+  "fixture_sha256": "47a4c8acbabd79e3ccde91db1367dcc6b2e3c385f254df255da69da88b47cf8d",
+  "deterministic": {
+    "mode": "deterministic_router",
+    "total": 140,
+    "passed": 140,
+    "accuracy": 1.0,
+    "by_decision": {
+      "ambiguous": {
+        "total": 6,
+        "passed": 6
+      },
+      "blocked": {
+        "total": 4,
+        "passed": 4
+      },
+      "compare_quotes": {
+        "total": 10,
+        "passed": 10
+      },
+      "get_document_status": {
+        "total": 10,
+        "passed": 10
+      },
+      "get_inspection_result": {
+        "total": 10,
+        "passed": 10
+      },
+      "get_market_price": {
+        "total": 10,
+        "passed": 10
+      },
+      "get_policy_notice": {
+        "total": 10,
+        "passed": 10
+      },
+      "get_quote": {
+        "total": 10,
+        "passed": 10
+      },
+      "get_shipment_status": {
+        "total": 10,
+        "passed": 10
+      },
+      "get_trade_observation": {
+        "total": 10,
+        "passed": 10
+      },
+      "no_match": {
+        "total": 30,
+        "passed": 30
+      },
+      "search_requirements": {
+        "total": 10,
+        "passed": 10
+      },
+      "search_suppliers": {
+        "total": 10,
+        "passed": 10
+      }
+    },
+    "failures": []
+  },
+  "native_api": null,
+  "prompted_v3": null
+}

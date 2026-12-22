@@ -1,0 +1,207 @@
+{
+  "mode": "llama_cpp_native_api_jinja",
+  "model_sha256": "bc209d37d3caeae7bfa3d12adabd84661b19535f73f751b9102abcb77d34fe25",
+  "server_sha256": "b1f75620d147c83e6523dc904310403652cb2d89e5f55184df708049f1b34b82",
+  "sample": {
+    "mode": "native_api_jinja_sample",
+    "suite_total": 10,
+    "evaluated": 10,
+    "complete": true,
+    "tool_cases": 7,
+    "no_tool_cases": 3,
+    "valid": 10,
+    "tool_name_pass": 7,
+    "tool_arguments_exact_pass": 7,
+    "no_tool_pass": 1,
+    "exact_pass": 8,
+    "by_decision": {
+      "ambiguous": {
+        "total": 1,
+        "passed": 0
+      },
+      "blocked": {
+        "total": 1,
+        "passed": 1
+      },
+      "compare_quotes": {
+        "total": 1,
+        "passed": 1
+      },
+      "get_document_status": {
+        "total": 1,
+        "passed": 1
+      },
+      "get_market_price": {
+        "total": 1,
+        "passed": 1
+      },
+      "get_quote": {
+        "total": 1,
+        "passed": 1
+      },
+      "get_trade_observation": {
+        "total": 1,
+        "passed": 1
+      },
+      "no_match": {
+        "total": 1,
+        "passed": 0
+      },
+      "search_requirements": {
+        "total": 1,
+        "passed": 1
+      },
+      "search_suppliers": {
+        "total": 1,
+        "passed": 1
+      }
+    },
+    "failures": [
+      "p5-111",
+      "p5-131"
+    ]
+  },
+  "synthetic_responses": [
+    {
+      "id": "p5-001",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_suppliers",
+            "arguments": "{\"commodity\": \"basmati rice\", \"country\": \"India\"}"
+          },
+          "id": "j9jTYGFFkeA2plz3EXeef3brzq3ii6cS"
+        }
+      ]
+    },
+    {
+      "id": "p5-011",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_requirements",
+            "arguments": "{\"commodity\": \"rice\", \"country\": \"UAE\"}"
+          },
+          "id": "4aD4KXC1B2lsQ2o0JeknPXg2X1EYU3ot"
+        }
+      ]
+    },
+    {
+      "id": "p5-021",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_market_price",
+            "arguments": "{\"commodity\": \"rice\", \"country\": \"India\", \"date\": \"2025-03-12\"}"
+          },
+          "id": "dPGXjUUiTe70TWp3DEUIDnLeqSWtaEVD"
+        }
+      ]
+    },
+    {
+      "id": "p5-031",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_trade_observation",
+            "arguments": "{\"commodity\": \"rice\", \"origin\": \"India\", \"destination\": \"UAE\", \"year\": 2023}"
+          },
+          "id": "QgfhDngh4vJb24ReHybyCbrbh9Hz4nMx"
+        }
+      ]
+    },
+    {
+      "id": "p5-041",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_document_status",
+            "arguments": "{\"lot\": \"LOT-101\", \"document\": \"phytosanitary\"}"
+          },
+          "id": "QS03SsaSfDRnCs0Yc529Hpq2ioFBh5Xq"
+        }
+      ]
+    },
+    {
+      "id": "p5-051",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_quote",
+            "arguments": "{\"quote_id\": \"QT-101\"}"
+          },
+          "id": "emzxgbgN5Ai8JkxaW26zxCGuk0gYhFgm"
+        }
+      ]
+    },
+    {
+      "id": "p5-061",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "compare_quotes",
+            "arguments": "{\"quote_a\": \"QT-201\", \"quote_b\": \"QT-202\"}"
+          },
+          "id": "IkTvMZPEksIRRx2IJw5tO4ECbz4E8tm7"
+        }
+      ]
+    },
+    {
+      "id": "p5-111",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_suppliers",
+            "arguments": "{\"commodity\": \"tonnes\", \"country\": \"Australia\"}"
+          },
+          "id": "VewJf5Ude7Vce4BQ6XAyMwlJwc1LPUHS"
+        }
+      ]
+    },
+    {
+      "id": "p5-131",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_suppliers",
+            "arguments": "{\"commodity\": \"rice\", \"country\": \"China\"}"
+          },
+          "id": "tWbWebjuPoZwQw9v432GrbxYsAehdJBj"
+        }
+      ]
+    },
+    {
+      "id": "p5-137",
+      "finish_reason": "stop",
+      "content": "Request a current supply list. [1]",
+      "tool_calls": null
+    }
+  ]
+}

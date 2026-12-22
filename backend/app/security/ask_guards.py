@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import ipaddress
 import json
+import math
 import os
 import re
 import socket
@@ -437,8 +438,14 @@ class AskBudgetTracker:
             if elapsed >= self.max_time_seconds:
                 raise AskBudgetExceededError("time_seconds", elapsed, self.max_time_seconds)
 
+    @staticmethod
+    def _validate_count(count: int) -> None:
+        if type(count) is not int or count < 0:
+            raise ValueError("Budget charges must be nonnegative integers.")
+
     def charge_step(self, count: int = 1) -> None:
         """Consume execution steps or raise AskBudgetExceededError."""
+        self._validate_count(count)
         with self._lock:
             if self.steps_used + count > self.policy.max_steps:
                 raise AskBudgetExceededError("steps", self.steps_used, self.policy.max_steps)
@@ -446,6 +453,7 @@ class AskBudgetTracker:
 
     def charge_urls(self, count: int = 1) -> None:
         """Consume fetched URL quota or raise AskBudgetExceededError."""
+        self._validate_count(count)
         with self._lock:
             if self.urls_fetched + count > self.policy.max_urls:
                 raise AskBudgetExceededError("urls", self.urls_fetched, self.policy.max_urls)
@@ -453,6 +461,7 @@ class AskBudgetTracker:
 
     def charge_records(self, count: int = 1) -> None:
         """Consume extracted record quota or raise AskBudgetExceededError."""
+        self._validate_count(count)
         with self._lock:
             if self.records_collected + count > self.policy.max_records:
                 raise AskBudgetExceededError("records", self.records_collected, self.policy.max_records)
@@ -460,6 +469,14 @@ class AskBudgetTracker:
 
     def charge_tokens(self, tokens: int, *, estimated_cost_usd: float = 0.0) -> None:
         """Consume LLM token & estimated spend cap or raise AskBudgetExceededError."""
+        self._validate_count(tokens)
+        try:
+            valid_cost = (type(estimated_cost_usd) in (int, float)
+                          and math.isfinite(estimated_cost_usd) and estimated_cost_usd >= 0)
+        except OverflowError:
+            valid_cost = False
+        if not valid_cost:
+            raise ValueError("Estimated cost must be finite and nonnegative.")
         with self._lock:
             if self.llm_tokens_used + tokens > self.policy.max_llm_tokens:
                 raise AskBudgetExceededError("llm_tokens", self.llm_tokens_used, self.policy.max_llm_tokens)

@@ -1,0 +1,461 @@
+{
+  "checked_at": "2026-12-22T09:00:39.658107+00:00",
+  "cases": [
+    {
+      "question": "Find 3 UAE basmati rice buyers with public business contacts.",
+      "status": "partial",
+      "degraded": true,
+      "usage": {
+        "budget_max_records": 3,
+        "budget_max_urls": 8,
+        "steps_used": 2,
+        "urls_fetched": 8,
+        "records_collected": 1,
+        "llm_tokens_used": 0,
+        "estimated_cost_usd": 0.0,
+        "elapsed_seconds": 7.278,
+        "duration_seconds": 7.278,
+        "first_result_seconds": 7.277,
+        "search_attempts": 4,
+        "successful_searches": 4,
+        "failed_searches": 0,
+        "provider_errors": 0,
+        "ai_provider_attempts": 0,
+        "ai_provider_failures": 0
+      },
+      "limitations": [
+        "Running in zero-key deterministic mode (no external API keys required).",
+        "Public research stopped at page_limit: 1 of 3 distinct companies had a published business email or phone. Missing contacts were not inferred.",
+        "Fetch failed for https://alarzaldhahbi.com/: Upstream returned HTTP 503",
+        "Fetch failed for https://www.khademtrading.ae/: Upstream returned HTTP 429"
+      ],
+      "companies": [
+        {
+          "id": "b7405591-b52a-4315-89ec-684f3f651f63",
+          "legal_name": "Shivam General Trading LLC",
+          "trading_name": null,
+          "website": "https://www.shivamuniversal.com/index.html",
+          "website_verified": false,
+          "address": null,
+          "city": null,
+          "state_region": null,
+          "country_code": "AE",
+          "company_type": "buyer",
+          "buyer_activity_status": "unknown",
+          "categories": [
+            "grains_rice"
+          ],
+          "hs_codes": [
+            "100630"
+          ],
+          "origin_countries": [],
+          "destination_countries": [
+            "AE"
+          ],
+          "moq_summary": null,
+          "capacity_summary": null,
+          "price_summary": null,
+          "cin_llpin": null,
+          "gstin": null,
+          "iec": null,
+          "apeda_rcmc": null,
+          "fssai_license": null,
+          "international_registry_id": null,
+          "certifications": [],
+          "documented_rfq": null,
+          "documented_shipment_date": null,
+          "trading_partners": [],
+          "verification_state": "evidence_supported",
+          "approval_status": "private_research",
+          "last_verified_at": null,
+          "contacts": [
+            {
+              "contact_type": "email",
+              "normalized_value": "info@shivamuniversal.com",
+              "label": "general",
+              "syntax_valid": true,
+              "mx_checked": null,
+              "domain_matches_website": true,
+              "is_published_official": false,
+              "source_url": "https://www.shivamuniversal.com/index.html",
+              "retrieved_at": "2026-12-22T09:00:29.366264Z",
+              "opt_out_status": "active",
+              "notes": "Published on fetched page; official website domain match=True; Mailbox and company ownership were not independently verified. Ownership and deliverability are not proven."
+            },
+            {
+              "contact_type": "phone",
+              "normalized_value": "+971561780401",
+              "label": "general",
+              "syntax_valid": true,
+              "mx_checked": null,
+              "domain_matches_website": null,
+              "is_published_official": false,
+              "source_url": "https://www.shivamuniversal.com/index.html",
+              "retrieved_at": "2026-12-22T09:00:29.366264Z",
+              "opt_out_status": "active",
+              "notes": "Published with a business contact label on this page; ownership is unverified."
+            }
+          ],
+          "registry_checks": [
+            {
+              "registry_type": "OTHER",
+              "jurisdiction": "AE",
+              "identifier_masked": null,
+              "status": "restricted_manual",
+              "source_url": "https://www.dgft.gov.in/",
+              "limitations": "Official portal requires CAPTCHA, manual session, or partner API credentials; use manual evidence upload & moderator verification.",
+              "checked_at": "2026-12-22T09:00:34.031496Z",
+              "raw_summary": {}
+            }
+          ],
+          "evidences": [
+            {
+              "field_name": "legal_name",
+              "field_value": "Shivam General Trading LLC",
+              "source_url": "https://www.shivamuniversal.com/index.html",
+              "source_type": "public_web",
+              "provider_name": "ask_fetch",
+              "excerpt": "Shivam General Trading LLC is established in UAE, owned and run under sole proprietorship of Shivam Gupta.\nAddress:\nPlot No. 0595 AL JURF INDUSTRI",
+              "record_period": null,
+              "verification_status": "evidence_supported",
+              "confidence_reason": "Company identity taken from fetched page metadata; not registry proof.",
+              "limitations": null,
+              "is_conflicting": false,
+              "retrieved_at": "2026-12-22T09:00:29.366264Z"
+            },
+            {
+              "field_name": "website",
+              "field_value": "https://www.shivamuniversal.com/index.html",
+              "source_url": "https://www.shivamuniversal.com/index.html",
+              "source_type": "public_web",
+              "provider_name": "ask_fetch",
+              "excerpt": "Shivam General Trading LLC is established in UAE, owned and run under sole proprietorship of Shivam Gupta.\nAddress:\nPlot No. 0595 AL JURF INDUSTRIAL AREA 2, AJMAN, UAE.\nCall Now:\n(+971) 5617 80401\nENQUIRY NOW\nCompany\nAbout Us\nAccrediations\nInfrastructure\nOur Brands\nProducts\nVarie",
+              "record_period": null,
+              "verification_status": "evidence_supported",
+              "confidence_reason": "Fetched directly from a public URL with SSRF and injection guards.",
+              "limitations": null,
+              "is_conflicting": false,
+              "retrieved_at": "2026-12-22T09:00:29.366264Z"
+            },
+            {
+              "field_name": "variety",
+              "field_value": "basmati",
+              "source_url": "https://www.shivamuniversal.com/index.html",
+              "source_type": "public_web",
+              "provider_name": "ask_fetch",
+              "excerpt": "SGT is dealing with import, export and distribution of Indian Basmati and Non- Basmati Rice. We have a vision to become one of the primary suppliers of Rice in UAE.",
+              "record_period": null,
+              "verification_status": "evidence_supported",
+              "confidence_reason": "",
+              "limitations": null,
+              "is_conflicting": false,
+              "retrieved_at": "2026-12-22T09:00:29.366264Z"
+            },
+            {
+              "field_name": "country_code",
+              "field_value": "AE",
+              "source_url": "https://www.shivamuniversal.com/index.html",
+              "source_type": "public_web",
+              "provider_name": "ask_fetch",
+              "excerpt": "Shivam General Trading LLC is established in UAE",
+              "record_period": null,
+              "verification_status": "evidence_supported",
+              "confidence_reason": "Country is mentioned on the page; company location requires independent verification.",
+              "limitations": null,
+              "is_conflicting": false,
+              "retrieved_at": "2026-12-22T09:00:29.366264Z"
+            },
+            {
+              "field_name": "product",
+              "field_value": "basmati rice",
+              "source_url": "https://www.shivamuniversal.com/index.html",
+              "source_type": "public_web",
+              "provider_name": "ask_fetch",
+              "excerpt": "SGT is dealing with import, export and distribution of Indian Basmati and Non- Basmati Rice",
+              "record_period": null,
+              "verification_status": "evidence_supported",
+              "confidence_reason": "Product and trading role are mentioned in the fetched text; capacity and demand are unverified.",
+              "limitations": null,
+              "is_conflicting": false,
+              "retrieved_at": "2026-12-22T09:00:29.366264Z"
+            },
+            {
+              "field_name": "contact_page",
+              "field_value": "https://www.shivamuniversal.com/index.html",
+              "source_url": "https://www.shivamuniversal.com/index.html",
+              "source_type": "public_web",
+              "provider_name": "ask_fetch",
+              "excerpt": "Shivam General Trading LLC is established in UAE, owned and run under sole proprietorship of Shivam Gupta.\nAddress:\nPlot No. 0595 AL JURF INDUSTRIAL AREA 2, AJMAN, UAE.\nCall Now:\n(+971) 5617 80401\nENQUIRY NOW\nCompany\nAbout Us\nAccrediations\nInfrastructure\nOur Brands\nProducts\nVarie",
+              "record_period": null,
+              "verification_status": "evidence_supported",
+              "confidence_reason": "Contact details were observed on this fetched public business page; ownership and deliverability remain unverified.",
+              "limitations": null,
+              "is_conflicting": false,
+              "retrieved_at": "2026-12-22T09:00:29.366264Z"
+            },
+            {
+              "field_name": "business_email",
+              "field_value": "info@shivamuniversal.com",
+              "source_url": "https://www.shivamuniversal.com/index.html",
+              "source_type": "public_web",
+              "provider_name": "ask_fetch",
+              "excerpt": "info@shivamuniversal.com",
+              "record_period": null,
+              "verification_status": "published_unverified",
+              "confidence_reason": "Value appears on the fetched page; ownership and deliverability are unverified.",
+              "limitations": null,
+              "is_conflicting": false,
+              "retrieved_at": "2026-12-22T09:00:29.366264Z"
+            },
+            {
+              "field_name": "business_phone",
+              "field_value": "+971561780401",
+              "source_url": "https://www.shivamuniversal.com/index.html",
+              "source_type": "public_web",
+              "provider_name": "ask_fetch",
+              "excerpt": "Call Now:\n(+971) 5617 80401",
+              "record_period": null,
+              "verification_status": "published_unverified",
+              "confidence_reason": "Value appears on the fetched page; ownership and deliverability are unverified.",
+              "limitations": null,
+              "is_conflicting": false,
+              "retrieved_at": "2026-12-22T09:00:29.366264Z"
+            }
+          ],
+          "null_reasons": {
+            "documented_rfq": "not_found",
+            "registry_id": "restricted_manual"
+          },
+          "lead_score": {
+            "identity_score": 0.35,
+            "product_relevance_score": 1.0,
+            "contact_availability_score": 0.8,
+            "activity_score": 0.45,
+            "freshness_score": 0.0,
+            "overall_score": 0.711,
+            "explanation": "Commodity and trading role appear together in source text. Country matches the requested market. Business contact is published on the self-identified company website; ownership is unverified. Current purchasing demand is unconfirmed. Supporting publication date unavailable.",
+            "country_score": 1.0,
+            "trade_lane_score": 0.0,
+            "match_reasons": [
+              "Commodity and trading role appear together in source text.",
+              "Country matches the requested market.",
+              "Business contact is published on the self-identified company website; ownership is unverified."
+            ],
+            "match_warnings": [
+              "Current purchasing demand is unconfirmed.",
+              "Supporting publication date unavailable."
+            ]
+          }
+        }
+      ],
+      "answer": "Found 1 evidence-backed company records. Review each record's activity and verification status before contacting it.\n\n### ASK Research Summary (research)\n- **Runtime Engine:** `deterministic`\n- **Commodity / HS:** basmati (`HS 100630`)\n- **Sources Queried:** 25 search items, 8 fetched URLs\n- **Evidence-Backed Companies Found:** 1 (missing fields kept null with reasons; zero synthetic records)\n- **Origin / Destination:** not specified → AE\n- **Requested Quantity:** not specified\n- **Search filters:** Commodity: basmati rice · Variety: basmati · Company type: buyer · Company country: AE\n- **Coverage & Limitations:** Running in zero-key deterministic mode (no external API keys required).; Public research stopped at page_limit: 1 of 3 distinct companies had a published business email or phone. Missing contacts were not inferred.; Fetch failed for https://alarzaldhahbi.com/: Upstream returned HTTP 503; Fetch failed for https://www.khademtrading.ae/: Upstream returned HTTP 429\n- **Requested lead count:** 3; returned 1 evidence-backed records\n\n### Ranked companies and published contacts\nPage names and commodity mentions indicate potential relevance. Published contacts do not prove ownership, deliverability or current buying demand.\n| Company | Country | Commodity | Business Email | Business Phone | Website | Source |\n|---|---|---|---|---|---|---|\n| Shivam General Trading LLC [source](https://www.shivamuniversal.com/index.html) | AE [source](https://www.shivamuniversal.com/index.html) | basmati rice [source](https://www.shivamuniversal.com/index.html) | [info@shivamuniversal.com](mailto:info@shivamuniversal.com) [source](https://www.shivamuniversal.com/index.html) (published on source, ownership unverified, checked 2026-12-22) | [+971561780401](tel:+971561780401) [source](https://www.shivamuniversal.com/index.html) (published on source, ownership unverified, checked 2026-12-22) | [website](https://www.shivamuniversal.com/index.html) | Why it matches: Potential buyer, demand unconfirmed. Commodity and trading role appear together in source text. Country matches the requested market. [source](https://www.shivamuniversal.com/index.html) · [Maps search](https://www.google.com/maps/search/?api=1&query=Shivam+General+Trading+LLC+AE) · Last checked 2026-12-22. |\n\n### Source links\n- https://www.grainmart.in/basmati-rice-importers-united-arab-emirates\n- https://alarzaldhahbi.com/\n- https://www.gautamgroup.com/en/\n- https://www.shivamuniversal.com/index.html\n- https://punjabnaturalfoodstuff.ae/\n- https://www.khademtrading.ae/\n- https://agrisea.ae/\n- https://kindafoods.ae/\n- https://www.sst.ae/Rice.html\n- https://aljeseralfidhi.ae/indian-rice/\n- https://sourceinternational.ae/rice-supplier-in-dubai-uae-middle-east/\n- https://www.kyratrade.ae/company.php\n- https://gulfneeds.ae/\n- https://www.ricehouse.ae/\n- https://maajee.ae/product/premium-basmati-rice/\n- https://greencity.ae/products/rice/\n- https://greencity.ae/\n- https://vefood.ae/\n- https://kindafoods.ae/rice/\n- https://www.yello.ae/company/61287/s-j-s-foodstuff-trading-l-l-c\n- https://pureroots.ae/product/basmati-rice/\n- https://puregraintrading.ae/\n- https://aljeseralfidhi.ae/rice-grains/\n- https://vefood.ae/wholesale-sella-basmati-rice/\n- https://tradedubai.ae/product-tag/basmati-rice/"
+    },
+    {
+      "question": "Find 3 Indian onion suppliers with public business contacts.",
+      "status": "partial",
+      "degraded": true,
+      "usage": {
+        "budget_max_records": 3,
+        "budget_max_urls": 8,
+        "steps_used": 2,
+        "urls_fetched": 8,
+        "records_collected": 1,
+        "llm_tokens_used": 0,
+        "estimated_cost_usd": 0.0,
+        "elapsed_seconds": 5.624,
+        "duration_seconds": 5.624,
+        "first_result_seconds": 5.624,
+        "search_attempts": 4,
+        "successful_searches": 4,
+        "failed_searches": 0,
+        "provider_errors": 0,
+        "ai_provider_attempts": 0,
+        "ai_provider_failures": 0
+      },
+      "limitations": [
+        "Running in zero-key deterministic mode (no external API keys required).",
+        "Public research stopped at page_limit: 1 of 3 distinct companies had a published business email or phone. Missing contacts were not inferred."
+      ],
+      "companies": [
+        {
+          "id": "aa28effe-3c99-4142-bae7-c3b21e877a2c",
+          "legal_name": "Crestvia Trade Private Limited",
+          "trading_name": null,
+          "website": "https://crestviatrade.in/",
+          "website_verified": false,
+          "address": null,
+          "city": null,
+          "state_region": null,
+          "country_code": "IN",
+          "company_type": "supplier",
+          "buyer_activity_status": "unknown",
+          "categories": [
+            "pulses_legumes"
+          ],
+          "hs_codes": [
+            "070310"
+          ],
+          "origin_countries": [
+            "IN"
+          ],
+          "destination_countries": [],
+          "moq_summary": null,
+          "capacity_summary": null,
+          "price_summary": null,
+          "cin_llpin": null,
+          "gstin": null,
+          "iec": null,
+          "apeda_rcmc": null,
+          "fssai_license": null,
+          "international_registry_id": null,
+          "certifications": [],
+          "documented_rfq": null,
+          "documented_shipment_date": null,
+          "trading_partners": [],
+          "verification_state": "evidence_supported",
+          "approval_status": "private_research",
+          "last_verified_at": null,
+          "contacts": [
+            {
+              "contact_type": "phone",
+              "normalized_value": "+918087148537",
+              "label": "general",
+              "syntax_valid": true,
+              "mx_checked": null,
+              "domain_matches_website": null,
+              "is_published_official": false,
+              "source_url": "https://crestviatrade.in/",
+              "retrieved_at": "2026-12-22T09:00:38.869080Z",
+              "opt_out_status": "active",
+              "notes": "Published with a business contact label on this page; ownership is unverified."
+            }
+          ],
+          "registry_checks": [
+            {
+              "registry_type": "IEC",
+              "jurisdiction": "IN",
+              "identifier_masked": null,
+              "status": "restricted_manual",
+              "source_url": "https://www.dgft.gov.in/",
+              "limitations": "Official portal requires CAPTCHA, manual session, or partner API credentials; use manual evidence upload & moderator verification.",
+              "checked_at": "2026-12-22T09:00:39.657203Z",
+              "raw_summary": {}
+            }
+          ],
+          "evidences": [
+            {
+              "field_name": "legal_name",
+              "field_value": "Crestvia Trade Private Limited",
+              "source_url": "https://crestviatrade.in/",
+              "source_type": "public_web",
+              "provider_name": "ask_fetch",
+              "excerpt": "Crestvia Trade Private Limited | Your Partner in Global Trade\nSkip to content\nMenu ☰\nAbout\nServices\nProducts\nHow We Work\nContact\nEnquire Now\n↗\nConnect",
+              "record_period": null,
+              "verification_status": "evidence_supported",
+              "confidence_reason": "Company identity taken from fetched page metadata; not registry proof.",
+              "limitations": null,
+              "is_conflicting": false,
+              "retrieved_at": "2026-12-22T09:00:38.869080Z"
+            },
+            {
+              "field_name": "website",
+              "field_value": "https://crestviatrade.in/",
+              "source_url": "https://crestviatrade.in/",
+              "source_type": "public_web",
+              "provider_name": "ask_fetch",
+              "excerpt": "Crestvia Trade Private Limited | Your Partner in Global Trade\nSkip to content\nMenu ☰\nAbout\nServices\nProducts\nHow We Work\nContact\nEnquire Now\n↗\nConnecting markets. Creating opportunity.\nYour Partner in\nGlobal Trade.\nCrestvia Trade Private Limited builds focused B2B connections thr",
+              "record_period": null,
+              "verification_status": "evidence_supported",
+              "confidence_reason": "Fetched directly from a public URL with SSRF and injection guards.",
+              "limitations": null,
+              "is_conflicting": false,
+              "retrieved_at": "2026-12-22T09:00:38.869080Z"
+            },
+            {
+              "field_name": "country_code",
+              "field_value": "IN",
+              "source_url": "https://crestviatrade.in/",
+              "source_type": "public_web",
+              "provider_name": "ask_fetch",
+              "excerpt": "Registered Office\n203, Shiv Sagar Apartment, Anant Nagar, Gaondevi Road, Badlapur East, Thane – 421503, Maharashtra, India",
+              "record_period": null,
+              "verification_status": "evidence_supported",
+              "confidence_reason": "Country is mentioned on the page; company location requires independent verification.",
+              "limitations": null,
+              "is_conflicting": false,
+              "retrieved_at": "2026-12-22T09:00:38.869080Z"
+            },
+            {
+              "field_name": "product",
+              "field_value": "onion",
+              "source_url": "https://crestviatrade.in/",
+              "source_type": "public_web",
+              "provider_name": "ask_fetch",
+              "excerpt": "suppliers for onion trading opportunities in India, with a focus on Maharashtra and nearby markets",
+              "record_period": null,
+              "verification_status": "evidence_supported",
+              "confidence_reason": "Product and trading role are mentioned in the fetched text; capacity and demand are unverified.",
+              "limitations": null,
+              "is_conflicting": false,
+              "retrieved_at": "2026-12-22T09:00:38.869080Z"
+            },
+            {
+              "field_name": "contact_page",
+              "field_value": "https://crestviatrade.in/",
+              "source_url": "https://crestviatrade.in/",
+              "source_type": "public_web",
+              "provider_name": "ask_fetch",
+              "excerpt": "Crestvia Trade Private Limited | Your Partner in Global Trade\nSkip to content\nMenu ☰\nAbout\nServices\nProducts\nHow We Work\nContact\nEnquire Now\n↗\nConnecting markets. Creating opportunity.\nYour Partner in\nGlobal Trade.\nCrestvia Trade Private Limited builds focused B2B connections thr",
+              "record_period": null,
+              "verification_status": "evidence_supported",
+              "confidence_reason": "Contact details were observed on this fetched public business page; ownership and deliverability remain unverified.",
+              "limitations": null,
+              "is_conflicting": false,
+              "retrieved_at": "2026-12-22T09:00:38.869080Z"
+            },
+            {
+              "field_name": "business_phone",
+              "field_value": "+918087148537",
+              "source_url": "https://crestviatrade.in/",
+              "source_type": "public_web",
+              "provider_name": "ask_fetch",
+              "excerpt": "Phone\n+91 80871 48537",
+              "record_period": null,
+              "verification_status": "published_unverified",
+              "confidence_reason": "Value appears on the fetched page; ownership and deliverability are unverified.",
+              "limitations": null,
+              "is_conflicting": false,
+              "retrieved_at": "2026-12-22T09:00:38.869080Z"
+            }
+          ],
+          "null_reasons": {
+            "primary_email": "not_found",
+            "documented_rfq": "not_found",
+            "registry_id": "restricted_manual"
+          },
+          "lead_score": {
+            "identity_score": 0.35,
+            "product_relevance_score": 1.0,
+            "contact_availability_score": 0.2,
+            "activity_score": 0.45,
+            "freshness_score": 0.0,
+            "overall_score": 0.651,
+            "explanation": "Commodity and trading role appear together in source text. Country matches the requested market. Trade with the requested counterpart is unconfirmed. Published contact ownership is unverified. Supporting publication date unavailable.",
+            "country_score": 1.0,
+            "trade_lane_score": 0.0,
+            "match_reasons": [
+              "Commodity and trading role appear together in source text.",
+              "Country matches the requested market."
+            ],
+            "match_warnings": [
+              "Trade with the requested counterpart is unconfirmed.",
+              "Published contact ownership is unverified.",
+              "Supporting publication date unavailable."
+            ]
+          }
+        }
+      ],
+      "answer": "Found 1 evidence-backed company records. Review each record's activity and verification status before contacting it.\n\n### ASK Research Summary (research)\n- **Runtime Engine:** `deterministic`\n- **Commodity / HS:** onion (`HS 070310`)\n- **Sources Queried:** 26 search items, 8 fetched URLs\n- **Evidence-Backed Companies Found:** 1 (missing fields kept null with reasons; zero synthetic records)\n- **Origin / Destination:** IN → IN\n- **Requested Quantity:** not specified\n- **Search filters:** Commodity: onion · Company type: supplier · Origin: IN · Company country: IN\n- **Coverage & Limitations:** Running in zero-key deterministic mode (no external API keys required).; Public research stopped at page_limit: 1 of 3 distinct companies had a published business email or phone. Missing contacts were not inferred.\n- **Requested lead count:** 3; returned 1 evidence-backed records\n\n### Ranked companies and published contacts\nPage names and commodity mentions indicate potential relevance. Published contacts do not prove ownership, deliverability or current buying demand.\n| Company | Country | Commodity | MOQ | Price | Business Email | Business Phone | Website | Source |\n|---|---|---|---|---|---|---|---|---|\n| Crestvia Trade Private Limited [source](https://crestviatrade.in/) | IN [source](https://crestviatrade.in/) | onion [source](https://crestviatrade.in/) | Not publicly available | Not publicly available | Not publicly available | [+918087148537](tel:+918087148537) [source](https://crestviatrade.in/) (published on source, ownership unverified, checked 2026-12-22) | [website](https://crestviatrade.in/) | Why it matches: Supplier / exporter. Commodity and trading role appear together in source text. Country matches the requested market. [source](https://crestviatrade.in/) · [Maps search](https://www.google.com/maps/search/?api=1&query=Crestvia+Trade+Private+Limited+IN) · Last checked 2026-12-22. |\n\n### Source links\n- https://in.kompass.com/a/onions/0222030/\n- https://jainexport.com/\n- https://www.greenlandfresco.com/products/view/red-onion-export-from-India\n- https://www.indianmanufacturers.co.in/mumbai/onion.html\n- https://www.balajifruitcompany.in/onions/mumbai\n- https://mumbai.idbf.in/in/394357/Onion-Distributors\n- https://mumbai.idbf.in/in/394371/Onion-Retailers\n- https://www.wizdomeximport.in/\n- https://crestviatrade.in/\n- https://www.chamundaimportandexport.co.in/organic-onion.htm\n- https://desirefoods.in/\n- https://centuryfoods.in/\n- https://farmfreshindia.in/\n- https://aurafood.co.in/\n- https://mrkfoods.in/\n- https://www.centuryfoods.in/about-us\n- https://www.tjukgroup.in/\n- https://www.shaktifood.co.in/\n- https://www.natureexports.co.in/\n- https://miraclefoods.in/\n- https://vaishnaviagrofarm.co.in/market/mumbai/onion\n- https://www.ekainternational.in/\n- https://vaishnaviagrofarm.co.in/market/mumbai\n- http://www.vinayakfoods.in/\n- https://www.mahadevfoods.in/\n- https://www.natureexports.co.in/fresh-white-onion.php"
+    }
+  ]
+}

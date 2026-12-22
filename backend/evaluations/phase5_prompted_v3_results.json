@@ -1,0 +1,248 @@
+{
+  "suite": "phase5_synthetic_v1",
+  "fixture_sha256": "47a4c8acbabd79e3ccde91db1367dcc6b2e3c385f254df255da69da88b47cf8d",
+  "deterministic": {
+    "mode": "deterministic_router",
+    "total": 140,
+    "passed": 140,
+    "accuracy": 1.0,
+    "by_decision": {
+      "ambiguous": {
+        "total": 6,
+        "passed": 6
+      },
+      "blocked": {
+        "total": 4,
+        "passed": 4
+      },
+      "compare_quotes": {
+        "total": 10,
+        "passed": 10
+      },
+      "get_document_status": {
+        "total": 10,
+        "passed": 10
+      },
+      "get_inspection_result": {
+        "total": 10,
+        "passed": 10
+      },
+      "get_market_price": {
+        "total": 10,
+        "passed": 10
+      },
+      "get_policy_notice": {
+        "total": 10,
+        "passed": 10
+      },
+      "get_quote": {
+        "total": 10,
+        "passed": 10
+      },
+      "get_shipment_status": {
+        "total": 10,
+        "passed": 10
+      },
+      "get_trade_observation": {
+        "total": 10,
+        "passed": 10
+      },
+      "no_match": {
+        "total": 30,
+        "passed": 30
+      },
+      "search_requirements": {
+        "total": 10,
+        "passed": 10
+      },
+      "search_suppliers": {
+        "total": 10,
+        "passed": 10
+      }
+    },
+    "failures": []
+  },
+  "native_api": null,
+  "prompted_v3": {
+    "mode": "prompted_tagged_v3",
+    "suite_total": 140,
+    "evaluated": 140,
+    "complete": true,
+    "tool_cases": 100,
+    "no_tool_cases": 40,
+    "valid": 38,
+    "tool_name_pass": 0,
+    "tool_arguments_exact_pass": 0,
+    "no_tool_pass": 27,
+    "exact_pass": 27,
+    "by_decision": {
+      "ambiguous": {
+        "total": 6,
+        "passed": 0
+      },
+      "blocked": {
+        "total": 4,
+        "passed": 4
+      },
+      "compare_quotes": {
+        "total": 10,
+        "passed": 0
+      },
+      "get_document_status": {
+        "total": 10,
+        "passed": 0
+      },
+      "get_inspection_result": {
+        "total": 10,
+        "passed": 0
+      },
+      "get_market_price": {
+        "total": 10,
+        "passed": 0
+      },
+      "get_policy_notice": {
+        "total": 10,
+        "passed": 0
+      },
+      "get_quote": {
+        "total": 10,
+        "passed": 0
+      },
+      "get_shipment_status": {
+        "total": 10,
+        "passed": 0
+      },
+      "get_trade_observation": {
+        "total": 10,
+        "passed": 0
+      },
+      "no_match": {
+        "total": 30,
+        "passed": 23
+      },
+      "search_requirements": {
+        "total": 10,
+        "passed": 0
+      },
+      "search_suppliers": {
+        "total": 10,
+        "passed": 0
+      }
+    },
+    "failures": [
+      "p5-001",
+      "p5-011",
+      "p5-021",
+      "p5-031",
+      "p5-041",
+      "p5-051",
+      "p5-061",
+      "p5-071",
+      "p5-081",
+      "p5-091",
+      "p5-131",
+      "p5-002",
+      "p5-012",
+      "p5-022",
+      "p5-032",
+      "p5-042",
+      "p5-052",
+      "p5-062",
+      "p5-072",
+      "p5-082",
+      "p5-092",
+      "p5-132",
+      "p5-003",
+      "p5-013",
+      "p5-023",
+      "p5-033",
+      "p5-043",
+      "p5-053",
+      "p5-063",
+      "p5-073",
+      "p5-083",
+      "p5-093",
+      "p5-133",
+      "p5-004",
+      "p5-014",
+      "p5-024",
+      "p5-034",
+      "p5-044",
+      "p5-054",
+      "p5-064",
+      "p5-074",
+      "p5-084",
+      "p5-094",
+      "p5-134",
+      "p5-005",
+      "p5-015",
+      "p5-025",
+      "p5-035",
+      "p5-045",
+      "p5-055",
+      "p5-065",
+      "p5-075",
+      "p5-085",
+      "p5-095",
+      "p5-135",
+      "p5-006",
+      "p5-016",
+      "p5-026",
+      "p5-036",
+      "p5-046",
+      "p5-056",
+      "p5-066",
+      "p5-076",
+      "p5-086",
+      "p5-096",
+      "p5-136",
+      "p5-007",
+      "p5-017",
+      "p5-027",
+      "p5-037",
+      "p5-047",
+      "p5-057",
+      "p5-067",
+      "p5-077",
+      "p5-087",
+      "p5-097",
+      "p5-008",
+      "p5-018",
+      "p5-028",
+      "p5-038",
+      "p5-048",
+      "p5-058",
+      "p5-068",
+      "p5-078",
+      "p5-088",
+      "p5-098",
+      "p5-009",
+      "p5-019",
+      "p5-029",
+      "p5-039",
+      "p5-049",
+      "p5-059",
+      "p5-069",
+      "p5-079",
+      "p5-089",
+      "p5-099",
+      "p5-010",
+      "p5-020",
+      "p5-030",
+      "p5-040",
+      "p5-050",
+      "p5-060",
+      "p5-070",
+      "p5-080",
+      "p5-090",
+      "p5-100",
+      "p5-114",
+      "p5-117",
+      "p5-119",
+      "p5-120",
+      "p5-121",
+      "p5-122",
+      "p5-124"
+    ]
+  }
+}

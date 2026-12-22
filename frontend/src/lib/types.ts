@@ -117,6 +117,13 @@ export interface ProductOut {
   unit: string;
   price_min_usd?: number | string | null;
   price_max_usd?: number | string | null;
+  available_quantity?: number | string | null;
+  gst_rate_percent?: number | string | null;
+  incoterm?: string | null;
+  incoterms_edition?: string | null;
+  named_place?: string | null;
+  lead_time_days?: number | null;
+  payment_terms?: string | null;
   availability_status: "in_stock" | "seasonal" | "made_to_order" | "out_of_stock";
   harvest_season?: string | null;
   packaging_details?: string | null;

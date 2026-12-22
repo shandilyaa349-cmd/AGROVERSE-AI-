@@ -1,0 +1,46 @@
+{
+  "runtime": "native",
+  "conditions": "CPU, 2 threads, 32 max new tokens, 3 synthetic prompts",
+  "startup_seconds": 24.258513299995684,
+  "mean_seconds": 1.126791366667021,
+  "p95_seconds": 1.396530600002734,
+  "peak_sampled_working_set_bytes": 1204211712,
+  "requests_per_second": 0.8874757382619446,
+  "rows": [
+    {
+      "seconds": 0.87876839999808,
+      "first_seconds": 0.6353581000003032,
+      "tokens": 49,
+      "answer": "10 tonnes."
+    },
+    {
+      "seconds": 1.1050751000002492,
+      "first_seconds": 0.2794753999914974,
+      "tokens": 62,
+      "answer": "2.5 tonnes. (1 tonne = 1000 kilograms)"
+    },
+    {
+      "seconds": 1.396530600002734,
+      "first_seconds": 0.3026739000051748,
+      "tokens": 70,
+      "answer": "There are 10 bags. 10 percent of 100 is 1 bag."
+    }
+  ],
+  "concurrency_two": [
+    {
+      "ok": true,
+      "seconds": 0.42093550000572577,
+      "first_seconds": 0.21776610000233632,
+      "tokens": 49,
+      "answer": "10 tonnes."
+    },
+    {
+      "ok": true,
+      "seconds": 1.330987199995434,
+      "first_seconds": 0.49454169999808073,
+      "tokens": 62,
+      "answer": "2.5 tonnes. (1 tonne = 1000 kilograms)"
+    }
+  ],
+  "notes": "Working sets are summed and sampled. Native token usage includes prompt tokens. Small sample."
+}

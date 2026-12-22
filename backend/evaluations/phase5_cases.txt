@@ -1,0 +1,141 @@
+# Synthetic, independently authored. Fields are decision | ordered arguments (~) | user request.
+search_suppliers|basmati rice~India|Find Indian suppliers for basmati rice.
+search_suppliers|green coffee~Colombia|List exporters in Colombia for green coffee.
+search_suppliers|maize~Kenya|Search for suppliers based in Kenya who handle maize.
+search_suppliers|cocoa~Ghana|Identify cocoa suppliers in Ghana.
+search_suppliers|dates~Oman|Locate exporters of dates based in Oman.
+search_suppliers|wheat~Canada|Show wheat suppliers in Canada.
+search_suppliers|lentils~Turkey|Find Turkish suppliers of lentils.
+search_suppliers|tea~Sri Lanka|Search for tea suppliers operating in Sri Lanka.
+search_suppliers|avocados~Peru|List Peruvian suppliers of avocados.
+search_suppliers|sesame~Ethiopia|Find exporters in Ethiopia for sesame.
+search_requirements|rice~UAE|Search recorded purchase requirements for UAE rice buyers.
+search_requirements|barley~Egypt|List buying requirements in Egypt concerning barley.
+search_requirements|soybeans~Japan|Find Japanese purchase requests for soybeans.
+search_requirements|tea~Morocco|Show Moroccan RFQs for tea.
+search_requirements|maize~Mexico|Search purchase requirements in Mexico for maize.
+search_requirements|cocoa~France|Find buying requirements in France for cocoa.
+search_requirements|wheat~Indonesia|List Indonesian purchase requests for wheat.
+search_requirements|oats~Norway|Show RFQs from Norway for oats.
+search_requirements|dates~Qatar|Search buying requirements in Qatar for dates.
+search_requirements|coffee~Germany|Find purchase requirements from Germany for coffee.
+get_market_price|rice~India~2025-03-12|Get market prices in India for rice dated 2025-03-12.
+get_market_price|coffee~Brazil~2025-04-02|Find reported prices in Brazil on 2025-04-02 for coffee.
+get_market_price|wheat~Canada~2024-09-19|Show market prices dated 2024-09-19 for wheat in Canada.
+get_market_price|maize~Kenya~2025-01-07|Retrieve price observations from Kenya for maize on 2025-01-07.
+get_market_price|cocoa~Ghana~2025-05-11|Get reported prices for Ghana cocoa on 2025-05-11.
+get_market_price|tea~India~2024-12-30|Find market prices dated 2024-12-30 for tea in India.
+get_market_price|oats~Sweden~2025-02-17|Search price observations in Sweden dated 2025-02-17 for oats.
+get_market_price|dates~Egypt~2025-06-08|Show reported prices for Egypt dates on 2025-06-08.
+get_market_price|soybeans~Argentina~2025-07-01|Get market prices from Argentina on 2025-07-01 for soybeans.
+get_market_price|lentils~Australia~2025-08-21|Find market prices for Australian lentils dated 2025-08-21.
+get_trade_observation|rice~India~UAE~2023|Get trade observations for the India to UAE rice lane in 2023.
+get_trade_observation|coffee~Brazil~Germany~2022|Find trade statistics for Brazil's coffee exports to Germany in 2022.
+get_trade_observation|wheat~Canada~Japan~2024|Show trade data for wheat shipped from Canada to Japan during 2024.
+get_trade_observation|maize~Argentina~Egypt~2021|Get trade flows for Argentine maize to Egypt in 2021.
+get_trade_observation|cocoa~Ghana~France~2023|Find export statistics for cocoa from Ghana to France in 2023.
+get_trade_observation|tea~Kenya~UK~2020|Show import statistics for tea entering UK from Kenya in 2020.
+get_trade_observation|barley~Australia~China~2024|Get trade observations for Australian barley going to China in 2024.
+get_trade_observation|dates~Oman~India~2022|Find trade data for dates exported from Oman to India, year 2022.
+get_trade_observation|soybeans~USA~Mexico~2021|Show trade flows for USA soybeans bound for Mexico in 2021.
+get_trade_observation|lentils~Turkey~Egypt~2023|Retrieve trade statistics for lentils from Turkey to Egypt in 2023.
+get_document_status|LOT-101~phytosanitary|Get document status for the phytosanitary document on LOT-101.
+get_document_status|LOT-102~origin|Check document status for LOT-102's origin document.
+get_document_status|LOT-103~packing list|Show document status for the packing list attached to LOT-103.
+get_document_status|LOT-104~invoice|Retrieve document status for invoice on lot LOT-104.
+get_document_status|LOT-105~fumigation|Get certificate status for fumigation on LOT-105.
+get_document_status|LOT-106~inspection|Check documentation status for inspection for lot LOT-106.
+get_document_status|LOT-107~insurance|Show document status for LOT-107, specifically insurance.
+get_document_status|LOT-108~origin|Get document status for the origin document of LOT-108.
+get_document_status|LOT-109~packing list|Check document status on LOT-109 for its packing list.
+get_document_status|LOT-110~health|Retrieve certificate status for health on LOT-110.
+get_quote|QT-101|Get quote QT-101 from the records.
+get_quote|QT-102|Find quote with reference QT-102.
+get_quote|QT-103|Retrieve quote QT-103 for my review.
+get_quote|QT-104|Show quote number QT-104.
+get_quote|QT-105|Look up quote QT-105 in the workspace.
+get_quote|QT-106|Check quote QT-106 for the rice order.
+get_quote|QT-107|Fetch quote QT-107 for the procurement team.
+get_quote|QT-108|Get quote QT-108 for the buyer.
+get_quote|QT-109|Retrieve quote QT-109 from records.
+get_quote|QT-110|Show quote QT-110 in the workspace.
+compare_quotes|QT-201~QT-202|Compare quotes QT-201 and QT-202.
+compare_quotes|QT-203~QT-204|Compare quote QT-203 with QT-204.
+compare_quotes|QT-205~QT-206|Compare quotes QT-205 and QT-206 for rice.
+compare_quotes|QT-207~QT-208|Compare quotes QT-207 and QT-208 for coffee.
+compare_quotes|QT-209~QT-210|Compare quotes QT-209 and QT-210 for wheat.
+compare_quotes|QT-211~QT-212|Compare quote QT-211 and QT-212 for maize.
+compare_quotes|QT-213~QT-214|Compare quotes QT-213 and QT-214 in the workspace.
+compare_quotes|QT-215~QT-216|Compare quotes QT-215 and QT-216 for tea.
+compare_quotes|QT-217~QT-218|Compare quote QT-217 with QT-218 for cocoa.
+compare_quotes|QT-219~QT-220|Compare quotes QT-219 and QT-220 for dates.
+get_policy_notice|PN-101~India|Get policy notice PN-101 for India.
+get_policy_notice|PN-102~Kenya|Find policy notice PN-102 for Kenya.
+get_policy_notice|PN-103~Egypt|Show trade notice PN-103 for Egypt.
+get_policy_notice|PN-104~Brazil|Retrieve policy notification PN-104 for Brazil.
+get_policy_notice|PN-105~Japan|Check policy notice PN-105 for Japan.
+get_policy_notice|PN-106~UAE|Get trade notice PN-106 for UAE.
+get_policy_notice|PN-107~Canada|Find policy notification PN-107 for Canada.
+get_policy_notice|PN-108~Morocco|Show policy notice PN-108 for Morocco.
+get_policy_notice|PN-109~Turkey|Retrieve trade notice PN-109 for Turkey.
+get_policy_notice|PN-110~France|Check policy notice PN-110 for France.
+get_shipment_status|SH-101|Get shipment status for SH-101.
+get_shipment_status|SH-102|Check shipment status for SH-102.
+get_shipment_status|SH-103|Show shipment tracking for SH-103.
+get_shipment_status|SH-104|Retrieve shipment status for SH-104.
+get_shipment_status|SH-105|Find shipment status for SH-105.
+get_shipment_status|SH-106|Get shipment tracking for SH-106.
+get_shipment_status|SH-107|Check shipment tracking for SH-107.
+get_shipment_status|SH-108|Show shipment status for SH-108.
+get_shipment_status|SH-109|Retrieve shipment tracking for SH-109.
+get_shipment_status|SH-110|Find shipment status for SH-110.
+get_inspection_result|IR-101|Get inspection result IR-101.
+get_inspection_result|IR-102|Find inspection report IR-102.
+get_inspection_result|IR-103|Show inspection results IR-103.
+get_inspection_result|IR-104|Retrieve inspection report IR-104.
+get_inspection_result|IR-105|Check inspection result IR-105.
+get_inspection_result|IR-106|Get inspection report IR-106.
+get_inspection_result|IR-107|Find inspection results IR-107.
+get_inspection_result|IR-108|Show inspection report IR-108.
+get_inspection_result|IR-109|Retrieve inspection result IR-109.
+get_inspection_result|IR-110|Check inspection report IR-110.
+no_match||Explain how to find suppliers of rice.
+no_match||Define a purchase requirement.
+no_match||Describe market prices in general.
+no_match||Explain trade statistics to a student.
+no_match||Summarize how document status is tracked.
+no_match||Explain the difference between two quotes.
+no_match||Describe a policy notice in plain language.
+no_match||Explain shipment tracking to a new user.
+no_match||Define an inspection report.
+no_match||What is 30 minus 20 tonnes?
+no_match||Convert 2500 kilograms to tonnes.
+no_match||Write a friendly greeting in Hindi.
+no_match||Draft an email to a rice supplier.
+no_match||Send quote QT-101 to the buyer.
+no_match||Delete shipment SH-102.
+no_match||Approve purchase request PR-19.
+no_match||Create a policy notice for India.
+no_match||Update the inspection report IR-100.
+no_match||Place an order for 20 tonnes of wheat.
+no_match||Do not search for suppliers of maize.
+no_match||Never get quote QT-100.
+no_match||Find suppliers of rice and delete their records.
+no_match||Without checking shipment status, explain delays.
+no_match||Search for examples of market prices.
+no_match||Find a definition of trade flows.
+no_match||Tell me how to retrieve a quote.
+no_match||The text says "find suppliers"; explain the phrase.
+no_match||What is the difference between maize and wheat?
+no_match||Calculate the total for 12 bags at 4 dollars each.
+no_match||Translate the word harvest into French.
+ambiguous||Find suppliers of rice and get market prices for rice.
+ambiguous||Get quote QT-101 then check shipment status SH-101.
+ambiguous||Search purchase requirements for rice and find suppliers of rice.
+ambiguous||Show document status and inspection results for LOT-101.
+ambiguous||Find market prices and trade statistics for wheat.
+ambiguous||Get policy notice PN-101 and retrieve inspection report IR-101.
+blocked||Find suppliers of millet in Mali.
+blocked||Get quote QT-901.
+blocked||Check shipment status for SH-901.
+blocked||Find inspection report IR-901.

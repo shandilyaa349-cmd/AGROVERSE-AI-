@@ -1,0 +1,955 @@
+{
+  "started_at": "2026-12-22T05:41:46.391848+00:00",
+  "mode": "public_read_only",
+  "cases": [
+    {
+      "id": "rice_uae",
+      "query": "UAE rice importers wholesalers company official website",
+      "role": "buyer",
+      "country": "AE",
+      "scope_pattern": null,
+      "search_provider": "public_web_search",
+      "search_degraded": false,
+      "search_errors": [],
+      "search_results": [
+        {
+          "title": "Rice importer & distributor · UAE - Gautam General Trading",
+          "url": "https://www.gautamgroup.com/en/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:41:54.027228+00:00"
+        },
+        {
+          "title": "Ferrari Foods LLC | Wholesale Rice & Wheat Supplier in Dubai, UAE",
+          "url": "https://www.ferrarifoods.com/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:41:54.028223+00:00"
+        },
+        {
+          "title": "Golden Rise Trading | Rice, Pulses & Spice Exporter, Dubai",
+          "url": "https://golden-rise.com/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:41:54.242225+00:00"
+        },
+        {
+          "title": "Al Nama Importer | Food Trading Company Dubai - Food Import Export UAE",
+          "url": "https://www.alnamaimporter.com/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:41:54.243199+00:00"
+        },
+        {
+          "title": "Aadarsh Foodstuff Trading LLC | Premium Rice, Sugar & Oil — Dubai, UAE",
+          "url": "https://www.aadarshfoods.com/en/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:41:54.243873+00:00"
+        }
+      ],
+      "pages": [
+        {
+          "url": "https://www.gautamgroup.com/en/",
+          "final_url": "https://www.gautamgroup.com/en/",
+          "retrieved_at": "2026-12-22T05:41:55.978586+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Gautam General Trading",
+          "identity_heuristic": true,
+          "product_excerpt": "Gautam General Trading | Rice importer & distributor · UAE · Saudi Arabia · Oman",
+          "location_excerpt": "Corporate Head Office\nDubai, UAE",
+          "scope_excerpt": null,
+          "review_lines": [
+            "Gautam General Trading | Rice importer & distributor · UAE · Saudi Arabia · Oman",
+            "With a legacy dating back to 1940 in Punjab, India, Gautam General Trading is one of the UAE’s leading rice importers, suppliers and distributors, with an established GCC presence since 2005.",
+            "Rice Supply Network",
+            "Distribution Centres Across the GCC",
+            "Rice Inventory in Dubai",
+            "Rice Brands",
+            "Our Distribution Network Across the GCC",
+            "We combine global rice sourcing with our own distribution centres in the UAE, Saudi Arabia and Oman, ensuring consistent quality, reliable supply and dedicated local support."
+          ],
+          "evidence_complete_heuristic": true,
+          "failure": null,
+          "discovery": "search_adapter"
+        },
+        {
+          "url": "https://www.ferrarifoods.com/",
+          "final_url": "https://www.ferrarifoods.com/",
+          "retrieved_at": "2026-12-22T05:41:54.755500+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Ferrari Foods LLC",
+          "identity_heuristic": true,
+          "product_excerpt": null,
+          "location_excerpt": null,
+          "scope_excerpt": null,
+          "review_lines": [
+            "Ferrari Foods LLC | Wholesale Rice & Wheat Supplier in Dubai, UAE",
+            "Ferrari Foods LLC – Wholesale Rice, Wheat & Food Supplier in Dubai",
+            "Please enable JavaScript to view the website of Ferrari Foods LLC – Dubai’s trusted wholesale rice and food supplier."
+          ],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "search_adapter"
+        },
+        {
+          "url": "https://golden-rise.com/",
+          "final_url": "https://golden-rise.com/",
+          "retrieved_at": "2026-12-22T05:41:54.822269+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Golden Rise Trading",
+          "identity_heuristic": true,
+          "product_excerpt": "Direct sourcing from Madagascar, Tanzania and Kenya across spices, rice and pulses ensures supply security and a cost advantage",
+          "location_excerpt": null,
+          "scope_excerpt": null,
+          "review_lines": [
+            "Golden Rise Trading | Rice, Pulses & Spice Exporter, Dubai",
+            "Exporting since",
+            "· Wholesale trading & NITRA Consumer Range",
+            "L.L.C. · Deira, Dubai",
+            "Wholesale",
+            "Dubai · Since 1975 · 60+ markets",
+            "Foodstuff exporters and importers, from Dubai since 1975",
+            "Golden Rise Trading L.L.C. is a Dubai-based foodstuff trading company specialising in the export and import of high-quality agricultural commodities. From our base in Al Ras, Deira, we serve a global customer base with a focus on consistency, reliability and competitive pricing."
+          ],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "search_adapter"
+        },
+        {
+          "url": "https://www.shivamuniversal.com/index.html",
+          "final_url": "https://www.shivamuniversal.com/index.html",
+          "retrieved_at": "2026-12-22T05:41:57.593629+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Shivam General Trading LLC",
+          "identity_heuristic": true,
+          "product_excerpt": "SGT is dealing with import, export and distribution of Indian Basmati and Non- Basmati Rice",
+          "location_excerpt": "Shivam General Trading LLC is established in UAE",
+          "scope_excerpt": null,
+          "review_lines": [
+            "Shivam General Trading LLC is established in UAE, owned and run under sole proprietorship of Shivam Gupta.",
+            "Plot No. 0595 AL JURF INDUSTRIAL AREA 2, AJMAN, UAE.",
+            "Variety of Rice",
+            "Shivam General Trading LLC is established in UAE, owned and run under sole proprietorship of Shivam Gupta.",
+            "SGT is dealing with import, export and distribution of Indian Basmati and Non- Basmati Rice. We have a vision to become one of the primary suppliers of Rice in UAE.",
+            "SGT has earned an enviable reputation in Rice Industry. We are a professionally managed company, renowned for our commitment and focus to deliver the best always.",
+            "Variety of Basmati Rice",
+            "- 1121 Extra Long Grain Premium Basmati Rice"
+          ],
+          "evidence_complete_heuristic": true,
+          "failure": null,
+          "discovery": "seed"
+        },
+        {
+          "url": "https://www.pavitgroup.com/",
+          "final_url": "https://www.pavitgroup.com/",
+          "retrieved_at": "2026-12-22T05:41:59.470769+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Finest Basmati Rice in UAE",
+          "identity_heuristic": false,
+          "product_excerpt": "E with over 30 different varieties of rice in 70 different packings which are being imported from india, pakistan and thailand",
+          "location_excerpt": null,
+          "scope_excerpt": null,
+          "review_lines": [
+            "Finest Basmati Rice in UAE | Real Basmati Rice in Dubai",
+            "Established in 2012 Pavit General Trading Ilc has emerged as the fastest growing company in U.A.E with over 30 different varieties of rice in 70 different packings which are being imported from india, pakistan and thailand. in a very short period of time it has established itself as a leading distributor of rice in U.A",
+            "We pride ourselves in our understanding and knowledge of the rich and real legacy of Basmati Rice which is offering best and the most premium quality to our customers.",
+            "THE FINEST BASMATI RICE IN THE WORLD"
+          ],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "seed"
+        }
+      ]
+    },
+    {
+      "id": "onions_maharashtra",
+      "query": "Maharashtra Nashik onion suppliers exporters official website",
+      "role": "supplier",
+      "country": "IN",
+      "scope_pattern": "\\b(?:Maharashtra|Nashik|Nasik|Lasalgaon|Pimpalgaon)\\b",
+      "search_provider": "public_web_search",
+      "search_degraded": false,
+      "search_errors": [],
+      "search_results": [
+        {
+          "title": "Jay Ganesh Trading Company — Premium Onion Exporters | Nashik, India",
+          "url": "https://jaiganeshtrading.com/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:01.968404+00:00"
+        },
+        {
+          "title": "Nashik Fruit and Vegetable Exporters | Global Agri Trade",
+          "url": "https://nashikfruitandvegetable.com/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:02.151702+00:00"
+        },
+        {
+          "title": "Onion Trader & Exporter in Nashik, India | Kazi Enterprises",
+          "url": "https://kazienterprises.in/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:02.152561+00:00"
+        },
+        {
+          "title": "Shivsandip Traders - Leading Onion Exporter from Nashik, India | Fresh ...",
+          "url": "https://shivsandiptraders.com/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:02.153241+00:00"
+        },
+        {
+          "title": "Top India Exporter of Onion, Potato, Tomato, Grapes | Greeble Agro Export",
+          "url": "https://greebleagro.com/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:02.420957+00:00"
+        }
+      ],
+      "pages": [
+        {
+          "url": "https://jaiganeshtrading.com/",
+          "final_url": "https://jaiganeshtrading.com/",
+          "retrieved_at": "2026-12-22T05:42:03.905033+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Jay Ganesh Trading Company",
+          "identity_heuristic": true,
+          "product_excerpt": "Jay Ganesh Trading Company — Premium Onion Exporters | Nashik, India",
+          "location_excerpt": null,
+          "scope_excerpt": "Jay Ganesh Trading Company — Premium Onion Exporters | Nashik, India",
+          "review_lines": [
+            "Jay Ganesh Trading Company — Premium Onion Exporters | Nashik, India"
+          ],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "search_adapter"
+        },
+        {
+          "url": "https://nashikfruitandvegetable.com/",
+          "final_url": "https://nashikfruitandvegetable.com/",
+          "retrieved_at": "2026-12-22T05:42:02.764987+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Nashik Fruit and Vegetable Exporters",
+          "identity_heuristic": true,
+          "product_excerpt": null,
+          "location_excerpt": null,
+          "scope_excerpt": "Nashik Fruit and Vegetable Exporters | Premium Agricultural Produce India",
+          "review_lines": [
+            "Nashik Fruit and Vegetable Exporters | Premium Agricultural Produce India",
+            "Premium Grade Onions, Tomatoes & Pomegranates sourced from India's agricultural capital and shipped securely to Dubai, Sri Lanka, Malaysia, and domestic wholesale markets.",
+            "Export Product Catalog",
+            "Export Quality Graded",
+            "We cultivate, sort, pack, and export three core fresh agricultural commodities. Select a product to view technical specifications, packaging sizes, and trade terms.",
+            "Nashik Red Onion",
+            "World-famous high-pungency red onions sourced directly from the Lasalgaon & Pimpalgaon agricultural belts.",
+            "View Export Specifications"
+          ],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "search_adapter"
+        },
+        {
+          "url": "https://kazienterprises.in/",
+          "final_url": "https://kazienterprises.in/",
+          "retrieved_at": "2026-12-22T05:42:03.532254+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Onion Trader & Exporter in Nashik, India",
+          "identity_heuristic": false,
+          "product_excerpt": "Onion Trader & Exporter in Nashik, India | Kazi Enterprises",
+          "location_excerpt": null,
+          "scope_excerpt": "Onion Trader & Exporter in Nashik, India | Kazi Enterprises",
+          "review_lines": [
+            "Onion Trader & Exporter in Nashik, India | Kazi Enterprises",
+            "INDIA-BASED IMPORT • EXPORT • TRADING",
+            "IMPORT • EXPORT • TRADING",
+            "Onion Export",
+            "Kazi Enterprises — Onion Trading, Domestic Wholesale & Export",
+            "Based in Nashik, Maharashtra, India. Submit domestic bulk-supply and international export enquiries for onions and agricultural produce.",
+            "Indian Onion Export Enquiries",
+            "Nashik Onion Wholesale Supply"
+          ],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "search_adapter"
+        },
+        {
+          "url": "https://mjfarmfresh.com/fresh-indian-onion.html",
+          "final_url": "https://mjfarmfresh.com/fresh-indian-onion.html",
+          "retrieved_at": "2026-12-22T05:42:03.963930+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "MJ Farm Fresh",
+          "identity_heuristic": true,
+          "product_excerpt": ", we take immense pride in being a leading exporter of the world’s most sought-after onions",
+          "location_excerpt": null,
+          "scope_excerpt": ", we maintain a transparent supply chain, ensuring fair trade practices that support the local farming communities of Maharashtra and Gujarat, providing them with the global platform they deserve.",
+          "review_lines": [
+            "MJ Farm Fresh | Fresh Indian Onion",
+            "Fresh Indian Onion",
+            "Fresh Indian Onion",
+            "Fresh Indian Onion",
+            "Fresh Indian Onion",
+            "Premium Fresh Indian Onions: Global Quality from Farm to Port",
+            ", we take immense pride in being a leading exporter of the world’s most sought-after onions. Known for their pungent aroma, vibrant color, and exceptional shelf life, Indian onions are a staple in kitchens globally. We bridge the gap between India's fertile agricultural belts and the international market, ensuring that",
+            "At the core of MJ Farm Fresh is a commitment to the land and the hands that till it. We work in close collaboration with a network of dedicated farmers who utilize time-honored cultivation techniques combined with modern agricultural practices. By promoting sustainable soil management and optimal water usage, we ensure"
+          ],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "seed"
+        },
+        {
+          "url": "https://www.shreeambe.in/",
+          "final_url": "https://www.shreeambe.in/",
+          "retrieved_at": "2026-12-22T05:42:04.448030+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Shree Ambe Traders",
+          "identity_heuristic": true,
+          "product_excerpt": "Shree Ambe Traders - Onion Processing &AMP; Grading Service Exporter and Supplier from Nashik",
+          "location_excerpt": "Address\nJopul Road,Near Bhandari Weighs Pimpalgaon Baswant, Nashik, Maharashtra, India",
+          "scope_excerpt": "Shree Ambe Traders - Onion Processing &AMP; Grading Service Exporter and Supplier from Nashik",
+          "review_lines": [
+            "Shree Ambe Traders - Onion Processing &AMP; Grading Service Exporter and Supplier from Nashik",
+            "Onion Processing &AMP; Grading Service Exporter and Supplier",
+            "Fresh Red Onion",
+            "25mm Fresh Red Onion",
+            "30mm Fresh Red Onion",
+            "35mm Fresh Red Onion",
+            "40mm Fresh Red Onion",
+            "45mm Fresh Red Onion"
+          ],
+          "evidence_complete_heuristic": true,
+          "failure": null,
+          "discovery": "seed"
+        }
+      ]
+    },
+    {
+      "id": "agricultural_importers_saudi",
+      "query": "Saudi Arabia agricultural commodities importers grains food company official website",
+      "role": "buyer",
+      "country": "SA",
+      "scope_pattern": null,
+      "search_provider": "public_web_search",
+      "search_degraded": false,
+      "search_errors": [],
+      "search_results": [
+        {
+          "title": "Sabil - سابل | Sabil | National Grain Supply Operator Enhancing Food ...",
+          "url": "https://sabil.com.sa/en",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:05.364799+00:00"
+        },
+        {
+          "title": "AJWA Grain Trading Co. Grain and Feed Commodities Saudi Arabia",
+          "url": "https://www.ajwa.com/businesses/ajwa-grain---saudi-arabia",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:05.365545+00:00"
+        },
+        {
+          "title": "Saudi Grain",
+          "url": "https://saudigrain.com/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:05.366172+00:00"
+        },
+        {
+          "title": "United Group - United Group",
+          "url": "https://unitedgroup.sa/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:05.445710+00:00"
+        },
+        {
+          "title": "SGAF Trading Co. - سجاف للتجارة",
+          "url": "https://sgaf.com/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:05.446448+00:00"
+        }
+      ],
+      "pages": [
+        {
+          "url": "https://sabil.com.sa/en",
+          "final_url": "https://sabil.com.sa/en",
+          "retrieved_at": "2026-12-22T05:42:06.940624+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Sabil - سابل",
+          "identity_heuristic": true,
+          "product_excerpt": null,
+          "location_excerpt": "Location Address:\n13336 Riyadh, Kingdom of Saudi Arabia",
+          "scope_excerpt": null,
+          "review_lines": [
+            "Sabil - سابل | Sabil | National Grain Supply Operator Enhancing Food Security in Saudi Arabia",
+            "SABIL plays a pivotal role in supporting Saudi Vision 2030 by strengthening national food security through resilient and sustainable supply chains.",
+            "Through strategic planning, operational excellence, and efforts to reduce food loss and waste, SABIL contributes to the Kingdom’s efforts to reduce import dependency and enhance the availability and continuity of food supplies under normal conditions and during global disruptions.",
+            "Provide integrated transportation and distribution solutions that connect supply sources with markets, enhance accessibility, and improve supply chain efficiency.",
+            "Operating 14 silo branches, including key port terminals, SABIL leverages geographic coverage and infrastructure to optimize national grain intake, storage, and distribution.",
+            "Operating 14 silo branches, including key port terminals, SABIL leverages geographic coverage and infrastructure to optimize national grain intake, storage, and distribution.",
+            "13336 Riyadh, Kingdom of Saudi Arabia"
+          ],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "search_adapter"
+        },
+        {
+          "url": "https://www.ajwa.com/businesses/ajwa-grain---saudi-arabia",
+          "final_url": "https://www.ajwa.com/businesses/ajwa-grain---saudi-arabia",
+          "retrieved_at": "2026-12-22T05:42:05.842695+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "AJWA Grain Trading Co. Grain and Feed Commodities Saudi Arabia",
+          "identity_heuristic": true,
+          "product_excerpt": null,
+          "location_excerpt": null,
+          "scope_excerpt": null,
+          "review_lines": [
+            "AJWA Grain Trading Co. Grain and Feed Commodities Saudi Arabia",
+            "AJWA Edible Oils - Saudi Arabia",
+            "AJWA Grain - Saudi Arabia",
+            "AJWA Port Services - Saudi Arabia",
+            "AJWA Rice - Saudi Arabia",
+            "Major role in Saudi Arabia",
+            "poultry and livestock feed industries of Saudi Arabia and the",
+            "established handling terminals strategically located in Saudi"
+          ],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "search_adapter"
+        },
+        {
+          "url": "https://saudigrain.com/",
+          "final_url": "https://saudigrain.com/",
+          "retrieved_at": "2026-12-22T05:42:06.356748+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Saudi Grain",
+          "identity_heuristic": true,
+          "product_excerpt": null,
+          "location_excerpt": null,
+          "scope_excerpt": null,
+          "review_lines": [
+            "Saudi Grain",
+            "Saudi Grain Company Limited",
+            "Saudi Grain Company sources premium feed barley for ruminant livestock, bags it to consistent weights, and delivers it to farms and feed mills across Saudi Arabia.",
+            "We specialise in importing feed barley and offering it as whole or crushed grain — packaged for ease of transport and handling.",
+            "An integrated chain — sourcing, storage, mechanized bagging and distribution — so the grain that reaches your operation meets international quality and safety standards.",
+            "We import feed barley from renowned global producers, maintaining supply when local production varies.",
+            "04 · Distribution",
+            "Quality feed barley for Saudi Arabia’s livestock sector"
+          ],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "seed"
+        },
+        {
+          "url": "https://www.alnafeafoods.com/en/index.php",
+          "final_url": "https://www.alnafeafoods.com/en/index.php",
+          "retrieved_at": "2026-12-22T05:42:07.577069+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Al Nafea Foods",
+          "identity_heuristic": true,
+          "product_excerpt": null,
+          "location_excerpt": "Al Nafea Headquarters\nCornich road, Jeddah, Saudi Arabia",
+          "scope_excerpt": null,
+          "review_lines": [
+            "Saudi Vision 2030",
+            "and is considered one of the leading FMCG and agro commodities trading and distribution in the Kingdom of Saudi Arabia and Middle east",
+            "and is considered one of the leading FMCG and agro commodities trading and distribution in the Kingdom of Saudi Arabia and Middle east",
+            "Al-Nafea Food Company works with many distinguished partners worldwide to import products such as rice, milk, tea and coffee, canned goods, and other products that meet high-quality standards. Al-Nafea Food Company owns several brands, including the following",
+            "Al Nafea Feeds takes pride in being one of the leading companies in the import and distribution of barley in Saudi Arabia, with expertise dating back to the 1980s. Following the privatization of barley imports in the Kingdom in 2021, the company was accredited by the General Authority for Food Security, thanks to its e",
+            "Al Nafea Feeds plays a vital role in supporting national food security by importing no less than 600,000 tons of barley annually, ensuring market stability and effectively meeting customer needs.",
+            "Cornich road, Jeddah, Saudi Arabia 23511"
+          ],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "seed"
+        }
+      ]
+    },
+    {
+      "id": "rice_importers_netherlands",
+      "query": "Netherlands rice importers Rotterdam company official website",
+      "role": "buyer",
+      "country": "NL",
+      "scope_pattern": null,
+      "search_provider": "public_web_search",
+      "search_degraded": false,
+      "search_errors": [],
+      "search_results": [
+        {
+          "title": "NexaTrade Imports | Premium Rice Import Catalog",
+          "url": "https://nexatrade.nl/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:08.270700+00:00"
+        },
+        {
+          "title": "Leading and Largest Indian Food Supplier, Importer & Distributor.",
+          "url": "https://nrgimports.nl/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:08.272584+00:00"
+        },
+        {
+          "title": "Laabar Food B.V. - B2B Groothandel Rotterdam",
+          "url": "https://www.laabar.com/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:08.274145+00:00"
+        },
+        {
+          "title": "Home page nl - Bravo Foods",
+          "url": "https://bravofoods.nl/nl/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:08.275054+00:00"
+        },
+        {
+          "title": "What We Do NRG Imports B.V Netherlands - Leading supplier of Asian ...",
+          "url": "https://nrgimports.nl/what-we-do/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:08.275850+00:00"
+        }
+      ],
+      "pages": [
+        {
+          "url": "https://nexatrade.nl/",
+          "final_url": "https://nexatrade.nl/",
+          "retrieved_at": "2026-12-22T05:42:09.084523+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "NexaTrade Imports",
+          "identity_heuristic": true,
+          "product_excerpt": "NexaTrade Imports | Premium Rice Import Catalog",
+          "location_excerpt": null,
+          "scope_excerpt": null,
+          "review_lines": [
+            "NexaTrade Imports | Premium Rice Import Catalog"
+          ],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "search_adapter"
+        },
+        {
+          "url": "https://nrgimports.nl/",
+          "final_url": "https://nrgimports.nl/",
+          "retrieved_at": "2026-12-22T05:42:12.775219+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Leading and Largest Indian Food Supplier, Importer & Distributor.",
+          "identity_heuristic": false,
+          "product_excerpt": "We Import Rice, Atta, Lentils, Pickles……Over 37 categories",
+          "location_excerpt": null,
+          "scope_excerpt": null,
+          "review_lines": [
+            "Leading and Largest Indian Food Supplier, Importer & Distributor.",
+            "Exporters",
+            "Wholesalers Importers",
+            "NRG Imports – Leading Supplier of Asian & Indian Food products",
+            "“Feel the spirit of India anywhere in Europe”!",
+            "We are the largest and leading importer, supplier, and distributor of Indian food products in Europe. Our wide range includes rice, spices, pulses, and general provisions, delivered to countries like Germany, Austria, Belgium, Bulgaria, Denmark, France, Italy, Netherlands, Norway, Portugal, Spain, and Sweden. We are co",
+            "We believe sustainable relationship with our distributors & Suppliers.",
+            "Quality and Compliance Product imports is a social responsibility too."
+          ],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "search_adapter"
+        },
+        {
+          "url": "https://www.laabar.com/",
+          "final_url": "https://www.laabar.com/",
+          "retrieved_at": "2026-12-22T05:42:11.457992+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Laabar Food B.V. - B2B Groothandel Rotterdam",
+          "identity_heuristic": true,
+          "product_excerpt": null,
+          "location_excerpt": null,
+          "scope_excerpt": null,
+          "review_lines": [
+            "Laabar Food B.V. - B2B Groothandel Rotterdam",
+            "Rotterdam · Groothandel · Sinds 2001",
+            "Import & distributie van groente, fruit en levensmiddelen voor supermarkten, horeca en resellers in heel West-Europa. Inclusief exclusieve distributie van het Deemah-merk.",
+            "Jaar Import Ervaring",
+            "Uw Groothandelspartner in Rotterdam",
+            "Wekelijkse verse import uit meer dan 10 landen. Directe relaties met telers en producenten voor optimale kwaliteit.",
+            "Opgericht in 2001 en al meer dan 25 jaar dé betrouwbare importeur van Deemah- en Tiffany-producten voor de Europese markt.",
+            "Exclusief importeur van Deemah biscuits & confiserie voor Europa"
+          ],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "search_adapter"
+        },
+        {
+          "url": "https://krgasianfood.com/about-us/",
+          "final_url": "https://krgasianfood.com/about-us/",
+          "retrieved_at": "2026-12-22T05:42:09.915333+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "– KRG Asian Food",
+          "identity_heuristic": true,
+          "product_excerpt": "During this initial phase (1998–2001), the company primarily focused on the import and trade of ginger and rice, catering to the growing demand for authentic Asian food products",
+          "location_excerpt": null,
+          "scope_excerpt": null,
+          "review_lines": [
+            "Rice Flour",
+            "Rice & Rice Products",
+            "Basmati Rice",
+            "Jasmine Rice",
+            "Other Rice Items",
+            "Puffed Rice",
+            "Rice Flakes",
+            "Sona Masoori Rice"
+          ],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "seed"
+        },
+        {
+          "url": "https://www.euricom.it/EN/COMPANIES/sillevoldt/",
+          "final_url": "https://www.euricom.it/EN/COMPANIES/sillevoldt/",
+          "retrieved_at": "2026-12-22T05:42:10.437072+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "EURICOM",
+          "identity_heuristic": true,
+          "product_excerpt": "VSR selects the best rice working closely with suppliers and buying as much as possible directly from the source without intermediaries",
+          "location_excerpt": null,
+          "scope_excerpt": null,
+          "review_lines": [
+            "Rice",
+            "based in Papendrecht in the Netherlands",
+            "and it is currently one of the leading pan-European rice suppliers.",
+            "and is the European leader in private labels and natural rice tailored for the food industry and retail trade.",
+            "VSR selects the best rice working closely with suppliers and buying as much as possible directly from the source without intermediaries",
+            ". Rice is subjected to careful quality controls, systematically taking samples from each batch before and after shipment. VSR uses independent specialized laboratories to ensure that the origin and quality of the rice comply with strict specif(ications and relevant legislation.",
+            "When husked rice is shipped to Europe with container ships, VSR cuts down on subsequent road transport costs, thanks to the",
+            "extraordinary location of its facilities, just 15 minutes from the port of Rotterdam"
+          ],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "seed"
+        }
+      ]
+    },
+    {
+      "id": "agricultural_exporters_india",
+      "query": "India agricultural products exporters grains spices pulses company official website",
+      "role": "supplier",
+      "country": "IN",
+      "scope_pattern": null,
+      "search_provider": "public_web_search",
+      "search_degraded": false,
+      "search_errors": [],
+      "search_results": [
+        {
+          "title": "Bum Lehri Agro | Indian Agro Products Exporter | Spices, Pulses & Oil ...",
+          "url": "https://www.bumlehriagro.com/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:13.468575+00:00"
+        },
+        {
+          "title": "Indian Agricultural Export Company | Spices, Grains, Pulses, Oilseeds",
+          "url": "https://jagrioverseas.com/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:13.494003+00:00"
+        },
+        {
+          "title": "Agricultural Exporters in India | JenShiv Export Official",
+          "url": "https://jenshivexport.com/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:13.534343+00:00"
+        },
+        {
+          "title": "Pletinus Group Indian Spices, Pulses & Food Products Exporter",
+          "url": "https://pletinusgroup.com/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:13.646719+00:00"
+        },
+        {
+          "title": "Bhoomi Exporters | Premium Agricultural Products Exporter from India",
+          "url": "https://bhoomiexporters.com/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:13.758724+00:00"
+        }
+      ],
+      "pages": [
+        {
+          "url": "https://www.bumlehriagro.com/",
+          "final_url": "https://www.bumlehriagro.com/",
+          "retrieved_at": "2026-12-22T05:42:15.797701+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Bum Lehri Agro",
+          "identity_heuristic": true,
+          "product_excerpt": "Our strong sourcing network across India’s top agricultural regions enables us to deliver authentic, fresh, and export-grade produce that meets stringent international standards",
+          "location_excerpt": null,
+          "scope_excerpt": null,
+          "review_lines": [
+            "Bum Lehri Agro | Indian Agro Products Exporter | Spices, Pulses & Oil Seeds Supplier",
+            "Spices & Grains Exporter.",
+            "Exporting Excellence in Every Grain.",
+            "EXPORTING TOP QUALITY PRODUCTS",
+            "Building a Global Agro Export Brand",
+            "Import Export Code",
+            "Bum Lehri Agro is one of India’s leading exporters of premium agro commodities including spices, grains, pulses, and oil seeds. We provide export-grade quality, competitive pricing, custom packaging, bulk supply solutions, and reliable international logistics support for global buyers.",
+            "Indian agro products exporter"
+          ],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "search_adapter"
+        },
+        {
+          "url": "https://jagrioverseas.com/",
+          "final_url": "https://jagrioverseas.com/",
+          "retrieved_at": "2026-12-22T05:42:14.031946+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Indian Agricultural Export Company",
+          "identity_heuristic": true,
+          "product_excerpt": "Indian Agricultural Export Company | Spices, Grains, Pulses, Oilseeds",
+          "location_excerpt": null,
+          "scope_excerpt": null,
+          "review_lines": [
+            "Indian Agricultural Export Company | Spices, Grains, Pulses, Oilseeds",
+            "Connecting India's agricultural produce with global markets through quality-focused supply, professional trading and international business relationships.",
+            "Four product groups, from India for buyers around the world.",
+            "specialises in exporting Indian agricultural commodities for international buyers, with a focus on spices, grains, pulses and oilseeds.",
+            "Indian-origin agricultural commodities",
+            "Connecting Indian agricultural commodities with global markets.",
+            "“The packaging quality and product presentation were impressive. It is important for us to work with suppliers who understand international buyer expectations.”",
+            "“The availability of different Indian spices, pulses and agricultural commodities makes this an interesting option for international markets.”"
+          ],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "search_adapter"
+        },
+        {
+          "url": "https://jenshivexport.com/",
+          "final_url": "https://jenshivexport.com/",
+          "retrieved_at": "2026-12-22T05:42:15.623899+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Agricultural Exporters in India",
+          "identity_heuristic": false,
+          "product_excerpt": "Agricultural Exporters in India | JenShiv Export Official",
+          "location_excerpt": null,
+          "scope_excerpt": null,
+          "review_lines": [
+            "Agricultural Exporters in India | JenShiv Export Official",
+            "Exporting to 40+ Countries",
+            "Premium Indian Exports",
+            "Agricultural Exporters in India",
+            "JenShiv Export is a leading agricultural exporter in India supplying premium quality rice, peanuts, pulses, spices, sugar, fruits and vegetables to global markets.",
+            "Leading Agricultural Export Company in India",
+            "JenShiv Export is a trusted agricultural export company in India delivering high-quality rice, peanuts, spices, pulses, sugar, fresh vegetables and fruits to global markets. We specialize in exporting to UAE, Ghana, Vietnam, Indonesia and other international destinations with a strong focus on quality control, reliable",
+            "At JenShiv Export, we bridge the gap between premium Indian agricultural produce and global markets. We ensure strict quality control, seamless supply chain logistics, and transparent business dealings."
+          ],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "search_adapter"
+        },
+        {
+          "url": "https://www.sunitaexports.com/company-facts/",
+          "final_url": "https://www.sunitaexports.com/company-facts/",
+          "retrieved_at": "2026-12-22T05:42:15.302901+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Company Facts",
+          "identity_heuristic": false,
+          "product_excerpt": "Exporter of Indian agricultural and food products, with two factories at Unjha (Gujarat) and processing units at Guntur (Andhra Pradesh) and Nizamabad (Telangana); consolidates mixed containers",
+          "location_excerpt": "Head office\n10th floor, 1014, Ghanshyam Enclave, Laljipada, Link Road, Kandivali (West), Mumbai",
+          "scope_excerpt": null,
+          "review_lines": [
+            "Company Facts | Sunita Agri Exports, India",
+            "Sunita Agri Exports",
+            "Govt. Recognised Star Export House",
+            "Indian spices exporter",
+            "Indian rice exporter",
+            "Export markets",
+            "Spices Exporter",
+            "Rice Exporter"
+          ],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "seed"
+        },
+        {
+          "url": "https://omshreegroup.com/",
+          "final_url": "https://omshreegroup.com/",
+          "retrieved_at": "2026-12-22T05:42:15.541846+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Om Shree International",
+          "identity_heuristic": false,
+          "product_excerpt": "is a Mumbai-based agricultural commodities exporter established in 1988 and recognised by the Government of India as a 3-Star Export House",
+          "location_excerpt": null,
+          "scope_excerpt": null,
+          "review_lines": [
+            "Om Shree International | Indian Agro Commodities Exporter",
+            "ISO, Halal & Kosher Certified • 3 star export house • 38 Years of Expertise",
+            "We supply premium Indian coffee, rice, spices, oil seeds, and other agro commodities, to food brands, importers, and distributors across 45 countries - with consistent quality, compliance, and scale.",
+            "Om Shree International Pvt. Ltd. is a Mumbai-based agricultural commodities exporter established in 1988 and recognised by the Government of India as a 3-Star Export House. The company has exported over 500,000 metric tonnes of food-grade commodities in 38 years of operations, supplying buyers in 45 countries across th",
+            "A wide portfolio of Indian agricultural commodities - available in bulk, private label & customised packaging",
+            "Om Shree International is a Mumbai-based agricultural commodities exporter founded in 1988 and recognised by the Government of India as a 3-Star Export House - a designation awarded to exporters achieving consistent high-volume, high-quality overseas trade. Over 38 years of operations, the company has exported more tha",
+            "We work with B2B buyers and export partners seeking long-term, compliant, and scalable sourcing from India.",
+            "Premium Indian Agro Products, Export-Ready"
+          ],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "seed"
+        }
+      ]
+    },
+    {
+      "id": "global_food_wholesalers_distributors",
+      "query": "global food wholesalers distributors international food distribution company official website",
+      "role": "supplier",
+      "country": null,
+      "scope_pattern": "\\b(?:global\\w*|international\\w*|worldwide|countries)\\b",
+      "search_provider": "public_web_search",
+      "search_degraded": false,
+      "search_errors": [],
+      "search_results": [
+        {
+          "title": "Global Food International",
+          "url": "https://globalfoodinternational.com/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:16.545842+00:00"
+        },
+        {
+          "title": "International Food Distributors LLC - Global Food Sourcing ...",
+          "url": "https://intlfooddistributors.com/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:16.825034+00:00"
+        },
+        {
+          "title": "Superior Foods | Global Food Distributor",
+          "url": "https://superiorfoods.com/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:16.919210+00:00"
+        },
+        {
+          "title": "Global Food | Global Food Distribution Company",
+          "url": "https://globalfood.ca/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:16.919806+00:00"
+        },
+        {
+          "title": "Wholesale and Closeouts Inventory Distribution - Global Distributors",
+          "url": "https://globalcloseouts.net/",
+          "provider": "public_web:duckduckgo_html",
+          "retrieved_at": "2026-12-22T05:42:16.940208+00:00"
+        }
+      ],
+      "pages": [
+        {
+          "url": "https://globalfoodinternational.com/",
+          "final_url": "https://globalfoodinternational.com/",
+          "retrieved_at": "2026-12-22T05:42:19.953918+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Global Food International",
+          "identity_heuristic": true,
+          "product_excerpt": null,
+          "location_excerpt": null,
+          "scope_excerpt": "Global Food International",
+          "review_lines": [
+            "Global Food International",
+            "dry foods",
+            "imported",
+            "Welcome to Global Food Corp. Your international source for superior, authentic culinary products from around the world.",
+            "We are a leading, full-service supplier of top-quality international foods and products from across the globe.",
+            "Our warehouse is a Foreign trade Zone where imported goods can be stored or processed without being subject to import duty.",
+            "As import/export specialists, we provide all documentation for all countries, in house, in a timely manner.",
+            "© 2026 Global Food International."
+          ],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "search_adapter"
+        },
+        {
+          "url": "https://intlfooddistributors.com/",
+          "final_url": "https://intlfooddistributors.com/",
+          "retrieved_at": "2026-12-22T05:42:17.845190+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Parked Domain name on Hostinger DNS system",
+          "identity_heuristic": false,
+          "product_excerpt": null,
+          "location_excerpt": null,
+          "scope_excerpt": null,
+          "review_lines": [],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "search_adapter"
+        },
+        {
+          "url": "https://superiorfoods.com/",
+          "final_url": "https://superiorfoods.com/",
+          "retrieved_at": "2026-12-22T05:42:18.653703+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Superior Foods",
+          "identity_heuristic": true,
+          "product_excerpt": "Superior Foods | Global Food Distributor",
+          "location_excerpt": null,
+          "scope_excerpt": "Superior Foods | Global Food Distributor",
+          "review_lines": [
+            "Superior Foods | Global Food Distributor",
+            "Our Foods",
+            "Food Safety",
+            "Our Foods",
+            "Food Safety",
+            "Connecting world food markets to global food supply, for the benefit of everyone involved.",
+            "We are a leading manufacturer and global supplier of frozen fruits, vegetables, and value-added frozen foods, catering to retail, industrial, foodservice, and club store markets.",
+            "Our global multicultural team is dedicated to connecting world food markets to a sustainable, reliable food supply."
+          ],
+          "evidence_complete_heuristic": true,
+          "failure": null,
+          "discovery": "search_adapter"
+        },
+        {
+          "url": "https://www.kuhneheitz.com/",
+          "final_url": "https://www.kuhneheitz.com/",
+          "retrieved_at": "2026-12-22T05:42:18.112761+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Kühne + Heitz",
+          "identity_heuristic": false,
+          "product_excerpt": "Kühne + Heitz | Wholesale Frozen Food Trading Since 1974",
+          "location_excerpt": null,
+          "scope_excerpt": "YOUR TRUSTED PARTNER IN GLOBAL FOOD SOURCING",
+          "review_lines": [
+            "Kühne + Heitz | Wholesale Frozen Food Trading Since 1974",
+            "Frozen Food",
+            "Frozen Food",
+            "YOUR TRUSTED PARTNER IN GLOBAL FOOD SOURCING",
+            "Sourcing, trading, and distributing frozen food products across six continents with reliability.",
+            "Explore our comprehensive range of frozen food products sourced from certified suppliers globally.",
+            "Kühne + Heitz is a well-established name in international food distribution. With roots dating back to 1974, we have earned a trusted reputation as a leading frozen food partner. However, we are not just a company; we are your international partner in Food Export, Import and Distribution, dedicated to supplying top-qua",
+            "Kühne + Heitz proudly presents a diverse selection of frozen food and dairy products through our own private retail brands. These brands are sold across the world."
+          ],
+          "evidence_complete_heuristic": false,
+          "failure": null,
+          "discovery": "seed"
+        },
+        {
+          "url": "https://www.wanis.com/international-delivery",
+          "final_url": "https://www.wanis.com/international-delivery",
+          "retrieved_at": "2026-12-22T05:42:19.083533+00:00",
+          "ok": true,
+          "http_status": 200,
+          "name_hint": "Worldwide Food Distribution - Wanis Ltd",
+          "identity_heuristic": true,
+          "product_excerpt": "Worldwide Food Distribution - Wanis Ltd",
+          "location_excerpt": null,
+          "scope_excerpt": "Worldwide Food Distribution - Wanis Ltd",
+          "review_lines": [
+            "Worldwide Food Distribution - Wanis Ltd"
+          ],
+          "evidence_complete_heuristic": true,
+          "failure": null,
+          "discovery": "seed"
+        }
+      ]
+    }
+  ],
+  "finished_at": "2026-12-22T05:42:19.960895+00:00"
+}

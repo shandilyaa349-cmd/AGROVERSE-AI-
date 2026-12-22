@@ -5,13 +5,14 @@ from __future__ import annotations
 import inspect
 import threading
 import uuid
-from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Optional
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.security import create_file_download_token
 from app.models import BrowserProfileMetadata, BrowserSession, StoredFile
 from app.security.ask_guards import (
@@ -25,34 +26,112 @@ from app.services.storage import get_storage
 from app.trade_ai.ask.schemas import FetchUrlResult
 
 
-@dataclass
-class _LiveContextHandle:
-    playwright: Any
-    browser: Any
-    context: Any
-    page: Any
+class _BrowserWorker:
+    """Keep Playwright objects on their owning thread for the session lifetime."""
+
+    def __init__(self):
+        self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ask-browser")
+        self.playwright = self.browser = self.context = self.page = None
+        self.closed = False
+        self.lock = threading.Lock()
+
+    def visit(self, url: str, action: str, selector: str | None):
+        if self.page is None:
+            from playwright.sync_api import sync_playwright
+            self.playwright = sync_playwright().start()
+            self.browser = self.playwright.chromium.launch(headless=True)
+            self.context = self.browser.new_context(
+                viewport={"width": 1280, "height": 800}, service_workers="block",
+                accept_downloads=False,
+            )
+            def guard(route):
+                try:
+                    if route.request.method not in {"GET", "HEAD"}:
+                        route.abort()
+                        return
+                    validate_public_url(route.request.url)
+                    route.continue_()
+                except (SSRFBlockedError, ValueError):
+                    route.abort()
+            self.context.route("**/*", guard)
+            self.context.route_web_socket("**/*", lambda socket: socket.close())
+            self.page = self.context.new_page()
+            self.page.set_default_timeout(5000)
+            response = self.page.goto(url, wait_until="domcontentloaded", timeout=15000)
+            if response and response.status >= 400:
+                raise RuntimeError("Public page returned an error.")
+        elif action == "navigate":
+            response = self.page.goto(url, wait_until="domcontentloaded", timeout=15000)
+            if response and response.status >= 400:
+                raise RuntimeError("Public page returned an error.")
+        extracted = None
+        if action == "scroll":
+            self.page.evaluate("window.scrollBy(0, 600)")
+        elif action == "click":
+            if not selector:
+                raise ValueError("A selector is required.")
+            self.page.locator(selector).first.click(timeout=5000)
+        elif action == "extract":
+            extracted = (self.page.locator(selector).first.inner_text(timeout=5000)
+                         if selector else self.page.inner_text("body"))[:12000]
+        validate_public_url(self.page.url)
+        return self.page.url, self.page.screenshot(type="png", timeout=5000), extracted
+
+    def run(self, url: str, action: str, selector: str | None):
+        with self.lock:
+            if self.closed:
+                raise RuntimeError("Browser session closed.")
+            future = self.executor.submit(self.visit, url, action, selector)
+        return future.result(timeout=40)
+
+    def _dispose(self):
+        for obj, method in ((self.context, "close"), (self.browser, "close"), (self.playwright, "stop")):
+            if obj is not None:
+                try:
+                    getattr(obj, method)()
+                except Exception:
+                    pass
+
+    def close(self):
+        with self.lock:
+            if self.closed:
+                return
+            self.closed = True
+            self.executor.submit(self._dispose)
+            self.executor.shutdown(wait=False)
 
 
 _CONCURRENCY = AskConcurrencyGuard(max_jobs_per_org=3, max_browsers_per_org=2)
-_LIVE_HANDLES: dict[str, _LiveContextHandle] = {}
+_LIVE_HANDLES: dict[str, _BrowserWorker] = {}
 _HANDLE_LOCK = threading.Lock()
 
 
 def _close_handle(session_id: str) -> None:
     with _HANDLE_LOCK:
         handle = _LIVE_HANDLES.pop(session_id, None)
-    if handle is None:
-        return
-    for obj_name in ("context", "browser", "playwright"):
-        obj = getattr(handle, obj_name, None)
-        if obj is not None:
-            try:
-                if obj_name == "playwright":
-                    obj.stop()
-                else:
-                    obj.close()
-            except Exception:
-                pass
+    if handle:
+        handle.close()
+
+
+def _session_visit(sess: BrowserSession, url: str, action: str, selector: str | None = None):
+    key = str(sess.id)
+    with _HANDLE_LOCK:
+        handle = _LIVE_HANDLES.get(key)
+        if handle is None:
+            lifetime = (sess.expires_at - datetime.now(timezone.utc)).total_seconds()
+            handle = _BrowserWorker()
+            _LIVE_HANDLES[key] = handle
+            # Remove the registry entry as well as closing the browser at expiry.
+            def expire():
+                _close_handle(key)
+            cleanup = threading.Timer(max(1, lifetime), expire)
+            cleanup.daemon = True
+            cleanup.start()
+    try:
+        return handle.run(url, action, selector)
+    except Exception:
+        _close_handle(key)
+        raise
 
 
 def _capture_screenshot_file(
@@ -92,60 +171,6 @@ def _capture_screenshot_file(
     return sf
 
 
-def _try_playwright_visit(
-    url: str, action: str = "navigate", selector: str | None = None
-) -> tuple[str, bytes | None, str | None]:
-    """Run bounded synchronous Playwright Chromium action; returns (current_url, png_bytes, extracted_text)."""
-    from playwright.sync_api import sync_playwright
-
-    pw = sync_playwright().start()
-    browser = None
-    context = None
-    try:
-        browser = pw.chromium.launch(headless=True)
-        context = browser.new_context(viewport={"width": 1280, "height": 800})
-        page = context.new_page()
-        page.set_default_timeout(15000)
-
-        def _route_guard(route):
-            req_url = route.request.url
-            try:
-                validate_public_url(req_url)
-                route.continue_()
-            except SSRFBlockedError:
-                route.abort()
-
-        page.route("**/*", _route_guard)
-        page.goto(url, wait_until="domcontentloaded", timeout=15000)
-        extracted = None
-        if action == "scroll":
-            page.evaluate("window.scrollBy(0, 600)")
-        elif action == "click" and selector:
-            page.locator(selector).first.click(timeout=5000)
-        elif action == "extract":
-            if selector:
-                extracted = page.locator(selector).first.inner_text(timeout=5000)
-            else:
-                extracted = page.inner_text("body")[:4000]
-        png = page.screenshot(type="png")
-        return page.url, png, extracted
-    finally:
-        if context is not None:
-            try:
-                context.close()
-            except Exception:
-                pass
-        if browser is not None:
-            try:
-                browser.close()
-            except Exception:
-                pass
-        try:
-            pw.stop()
-        except Exception:
-            pass
-
-
 def start_browser_session(
     db: Session,
     *,
@@ -161,6 +186,11 @@ def start_browser_session(
         validated_target = validate_public_url(start_url)
     except (SSRFBlockedError, ValueError) as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+
+    settings = get_settings()
+    if not settings.ASK_PUBLIC_WEB_ENABLED or settings.STAGING_OFFLINE_PROVIDERS:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="Public browser access is disabled by configuration.")
 
     if profile_id is not None:
         prof = db.get(BrowserProfileMetadata, profile_id)
@@ -208,7 +238,7 @@ def start_browser_session(
 
     try:
         with _CONCURRENCY.acquire(str(org_id), kind="browser"):
-            cur_url, png_bytes, _ = _try_playwright_visit(validated_target.url, action="navigate")
+            cur_url, png_bytes, _ = _session_visit(sess, validated_target.url, action="navigate")
             sess.current_url = cur_url
             sess.status = "active"
             if png_bytes:
@@ -220,9 +250,12 @@ def start_browser_session(
         sess.status = "failed"
         db.commit()
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)) from exc
-    except Exception:
-        # Leave session active/degraded without crashing if Chromium binary is unavailable in CI
-        sess.status = "active"
+    except Exception as exc:
+        _close_handle(str(sess.id))
+        sess.status = "failed"
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="Browser could not open the public page. Check Chromium installation and network access.") from exc
 
     db.commit()
     return sess
@@ -245,8 +278,15 @@ def run_browser_action(
     if sess.expires_at <= datetime.now(timezone.utc):
         sess.status = "expired"
         sess.closed_at = datetime.now(timezone.utc)
+        _close_handle(str(sess.id))
         db.commit()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Browser session expired.")
+
+    settings = get_settings()
+    if not settings.ASK_PUBLIC_WEB_ENABLED or settings.STAGING_OFFLINE_PROVIDERS:
+        _close_handle(str(sess.id))
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="Public browser access is disabled by configuration.")
 
     target_url = sess.current_url or sess.start_url
     if action == "navigate":
@@ -262,8 +302,8 @@ def run_browser_action(
     extracted_text: Optional[str] = None
     try:
         with _CONCURRENCY.acquire(str(org_id), kind="browser"):
-            cur_url, png_bytes, extracted_text = _try_playwright_visit(
-                target_url, action=action, selector=selector
+            cur_url, png_bytes, extracted_text = _session_visit(
+                sess, target_url, action=action, selector=selector
             )
             sess.current_url = cur_url
             if png_bytes:
@@ -271,8 +311,14 @@ def run_browser_action(
                     db, org_id=org_id, user_id=user_id, session_id=sess.id, png_bytes=png_bytes
                 )
                 sess.last_screenshot_file_id = sf.id
-    except Exception:
-        sess.current_url = target_url
+    except AskBudgetExceededError as exc:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)) from exc
+    except Exception as exc:
+        _close_handle(str(sess.id))
+        sess.status = "failed"
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="Browser action failed. Start a new session or check the public URL and Chromium installation.") from exc
 
     db.commit()
     return sess, extracted_text

@@ -275,9 +275,9 @@ class MonitorEvalResult(BaseModel):
 
 class ASKBudgeConfig(BaseModel):
     max_records: int = Field(default=10, ge=1, le=50)
-    max_time_seconds: int = Field(default=60, ge=5, le=300)
+    max_time_seconds: int = Field(default=60, ge=5, le=900)
     max_llm_tokens: int = Field(default=2048, ge=128, le=16384)
-    max_fetch_urls: int = Field(default=5, ge=1, le=10)
+    max_fetch_urls: int = Field(default=5, ge=1, le=600)
 
 
 class RequirementFilters(BaseModel):
@@ -304,6 +304,8 @@ class RequirementFilters(BaseModel):
 
 class ASKRunRequest(BaseModel):
     goal: str = Field(min_length=2, max_length=4000)
+    public_leads_only: bool = False
+    public_fetch_only: bool = False
     local_evidence_only: bool = False
     workspace_bounded: bool = False
     response_language: str | None = Field(default=None, pattern="^(en|hi|ar|fr|es|pt)$")
@@ -372,6 +374,7 @@ class ASKRunResult(BaseModel):
     document_citations: list[dict[str, Any]] = Field(default_factory=list)
     plan_steps: list[str] = Field(default_factory=list)
     search_requirements: dict[str, Any] = Field(default_factory=dict)
+    public_price_rows: list[dict[str, Any]] = Field(default_factory=list)
     answer_markdown: str
     search_results: list[SearchResultItem] = Field(default_factory=list)
     fetch_results: list[FetchUrlResult] = Field(default_factory=list)

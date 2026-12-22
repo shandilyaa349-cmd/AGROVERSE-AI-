@@ -10,6 +10,8 @@ export const AskJobProgress = memo(function AskJobProgress({ job, events }: { jo
   const currentEvents = events.slice(currentStart);
   const latest = currentEvents[currentEvents.length - 1];
   const latestPhase = [...currentEvents].reverse().find(event => typeof event.payload_json?.phase === "string")?.payload_json?.phase;
+  const leadProgress = [...currentEvents].reverse().find(event =>
+    event.payload_json?.tool === "public_lead_round" || event.payload_json?.tool === "public_lead_complete");
   const phaseText: Record<string, string> = {
     searching: "Searching", checking_websites: "Checking company websites",
     verifying_contacts: "Verifying business contacts", preparing_results: "Preparing results",
@@ -31,6 +33,11 @@ export const AskJobProgress = memo(function AskJobProgress({ job, events }: { jo
       {job.provider_used && <span>{job.provider_used}</span>}
     </div>
     {job.error_message && <p className="ask-progress-error">{job.error_message}</p>}
+    {leadProgress && <p className="text-xs text-muted" role="status">
+      Published-contact leads · {String(leadProgress.payload_json.qualified)} / {String(leadProgress.payload_json.target)}
+      {" · "}{String(leadProgress.payload_json.pages_checked)} pages checked
+      {typeof leadProgress.payload_json.reason === "string" && <> · {leadProgress.payload_json.reason.replaceAll("_", " ")}</>}
+    </p>}
     {job.status === "running" && earlyLeads.length > 0 && <div className="ask-stream-preview">
       <strong>Evidence-supported leads found so far · {earlyLeads.length}</strong>
       <ul>{earlyLeads.map(event => {

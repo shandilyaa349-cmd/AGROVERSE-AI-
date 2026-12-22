@@ -87,26 +87,30 @@ try {
         $previous[$key] = [Environment]::GetEnvironmentVariable($key)
         [Environment]::SetEnvironmentVariable($key, $settings[$key])
     }
-    try {
-        $tags = "$env:OLLAMA_BASE_URL/api/tags"
+    if ($env:AGROVERSE_DISABLE_OLLAMA -in @('1', 'true', 'yes')) {
+        Write-Host 'Ollama startup skipped for independent local mode.'
+    } else {
         try {
-            $models = Invoke-RestMethod $tags -TimeoutSec 3
+            $tags = "$env:OLLAMA_BASE_URL/api/tags"
+            try {
+                $models = Invoke-RestMethod $tags -TimeoutSec 3
+            } catch {
+                $ollama = (Get-Command ollama.exe -ErrorAction Stop).Source
+                $server = Start-Process -FilePath $ollama -ArgumentList 'serve' -PassThru -WindowStyle Hidden -RedirectStandardOutput "$logs\ollama.log" -RedirectStandardError "$logs\ollama.err.log"
+                $deadline = (Get-Date).AddSeconds(30)
+                do {
+                    Start-Sleep -Milliseconds 500
+                    try { $models = Invoke-RestMethod $tags -TimeoutSec 3; break }
+                    catch { if ($server.HasExited -or (Get-Date) -ge $deadline) { throw } }
+                } while ($true)
+            }
+            $chatModels = @($models.models.name | Where-Object { $_ -and $_ -notmatch 'embed|all-minilm' })
+            if (-not $chatModels.Count) { throw 'No Ollama chat model installed.' }
+            if ($env:OLLAMA_MODEL -notin $chatModels) { $env:OLLAMA_MODEL = $chatModels[0] }
+            Write-Host "Ollama ready ($env:OLLAMA_MODEL)"
         } catch {
-            $ollama = (Get-Command ollama.exe -ErrorAction Stop).Source
-            $server = Start-Process -FilePath $ollama -ArgumentList 'serve' -PassThru -WindowStyle Hidden -RedirectStandardOutput "$logs\ollama.log" -RedirectStandardError "$logs\ollama.err.log"
-            $deadline = (Get-Date).AddSeconds(30)
-            do {
-                Start-Sleep -Milliseconds 500
-                try { $models = Invoke-RestMethod $tags -TimeoutSec 3; break }
-                catch { if ($server.HasExited -or (Get-Date) -ge $deadline) { throw } }
-            } while ($true)
+            Write-Warning "Ollama unavailable. Check ollama list and restart the preview. $($_.Exception.Message)"
         }
-        $chatModels = @($models.models.name | Where-Object { $_ -and $_ -notmatch 'embed|all-minilm' })
-        if (-not $chatModels.Count) { throw 'No Ollama chat model installed.' }
-        if ($env:OLLAMA_MODEL -notin $chatModels) { $env:OLLAMA_MODEL = $chatModels[0] }
-        Write-Host "Ollama ready ($env:OLLAMA_MODEL)"
-    } catch {
-        Write-Warning "Ollama unavailable. Check ollama list and restart the preview. $($_.Exception.Message)"
     }
     & "$PSScriptRoot\start_local.ps1" -PrepareOnly -PgBin $PgBin -PgData $PgData -PgPort $PgPort
     if (-not (Test-PreviewEndpoint "$api/ready")) {
