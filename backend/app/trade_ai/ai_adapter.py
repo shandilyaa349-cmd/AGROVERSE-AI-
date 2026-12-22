@@ -126,6 +126,8 @@ class OllamaAIAdapter(BaseAIAdapter):
         system_prompt: str = "",
         max_tokens: int = 350,
     ) -> str:
+        if os.getenv("AGROVERSE_DISABLE_OLLAMA", "").strip().lower() in {"1", "true", "yes"}:
+            raise AIProviderUnavailableError("Ollama is disabled")
         import httpx
 
         bounded_prompt = (prompt or "")[:MAX_PROMPT_CHARS]

@@ -105,9 +105,9 @@ def test_retrieval_is_scoped_to_requested_tenant_and_documents() -> None:
 
         def filter(self, *clauses):
             for clause in clauses:
-                if getattr(clause.left, "name", None) == "organization_id":
+                if getattr(getattr(clause, "left", None), "name", None) == "organization_id":
                     self.tenant_filter = clause.right.value
-                if getattr(clause.left, "name", None) == "document_id":
+                if getattr(getattr(clause, "left", None), "name", None) == "document_id":
                     self.document_filter = clause.right.value
             return self
 

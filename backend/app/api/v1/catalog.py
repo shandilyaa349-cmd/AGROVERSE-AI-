@@ -7,9 +7,10 @@ import secrets
 import uuid
 from decimal import Decimal
 from typing import Optional
+from typing import cast as type_cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from sqlalchemy import Text, asc, case, cast, desc, func, or_
+from sqlalchemy import Text, asc, case, cast, desc, func, or_, select
 from sqlalchemy.orm import Session, contains_eager
 
 from app.core.categories import (
@@ -33,6 +34,8 @@ from app.schemas.catalog import (
     CompanyCreateOrUpdate,
     CompanyPrivateOut,
     CompanyPublicOut,
+    Incoterm,
+    IncotermsEdition,
     ProductCreate,
     ProductDisclosureOut,
     ProductOut,
@@ -58,6 +61,15 @@ from app.services.public_catalog_cache import anonymous_catalog_key, public_cata
 from app.trade_ai.taxonomy import KEYWORD_HS_MAP
 
 router = APIRouter(tags=["catalog"])
+
+
+@router.get("/marketplace/public-discovery")
+def public_discovery(response: Response) -> dict:
+    """Public, read-only previews from reviewed sources; never private workspace data."""
+    from app.services.public_market_discovery import public_market_preview
+
+    response.headers["Cache-Control"] = "no-store"
+    return public_market_preview()
 
 
 @router.post("/marketplace/quality-reports", status_code=201)
@@ -188,6 +200,11 @@ def _validate_listing_quality(title, hs, unit, minimum, maximum) -> list[str]:
     return warnings
 
 
+def _validate_trade_details(incoterm, edition):
+    if incoterm == "DPU" and edition == "2010":
+        raise HTTPException(status_code=422, detail="DPU requires Incoterms 2020.")
+
+
 def _normalize_hs(value: str) -> str:
     value = value.strip()
     if not re.fullmatch(r"(?:[0-9]{4}|[0-9]{6}|[0-9]{8}|[0-9]{10}|[0-9]{4}(?:\.[0-9]{2}){1,3})", value):
@@ -314,6 +331,13 @@ def _to_product_out(product: Product, company: Optional[Company] = None, trust: 
         unit=product.unit,
         price_min_usd=product.price_min_usd,
         price_max_usd=product.price_max_usd,
+        available_quantity=product.available_quantity,
+        gst_rate_percent=product.gst_rate_percent,
+        incoterm=type_cast(Incoterm | None, product.incoterm),
+        incoterms_edition=type_cast(IncotermsEdition | None, product.incoterms_edition),
+        named_place=product.named_place,
+        lead_time_days=product.lead_time_days,
+        payment_terms=product.payment_terms,
         availability_status=product.availability_status,
         harvest_season=product.harvest_season,
         packaging_details=product.packaging_details,
@@ -447,8 +471,23 @@ def _build_filtered_products_query(
         priced = or_(Product.price_min_usd.isnot(None), Product.price_max_usd.isnot(None))
         query = query.filter(priced if has_price else ~priced)
     if certification:
-        cert_term = f"%{certification.strip()}%"
-        query = query.filter(cast(Product.certifications, Text).ilike(cert_term))
+        cert_key = re.sub(r"[^a-z0-9]", "", certification.lower())
+        if cert_key == "globalgap":
+            # Match the complete declared certificate name, excluding demo suffixes.
+            bind = getattr(db, "bind", None)
+            postgres = bind is None or bind.dialect.name == "postgresql"
+            values = (func.jsonb_array_elements_text(Product.certifications) if postgres
+                      else func.json_each(Product.certifications)).table_valued("value").alias("cert_values")
+            if postgres:
+                values = values.render_derived()
+            normalized_cert = func.lower(values.c.value)
+            for char in (".", "-", " ", "_", "/", "(", ")", ":"):
+                normalized_cert = func.replace(normalized_cert, char, "")
+            query = query.filter(select(1).select_from(values).where(normalized_cert == "globalgap")
+                                 .correlate(Product).exists())
+        else:
+            cert_term = f"%{certification.strip()}%"
+            query = query.filter(cast(Product.certifications, Text).ilike(cert_term))
     if specification:
         spec = f"%{specification.strip()}%"
         query = query.filter(or_(Product.variety_grade.ilike(spec), Product.description.ilike(spec),
@@ -689,6 +728,7 @@ def create_product(
 
     digits_hs = _normalize_hs(payload.hs_code)
     values = _normalize_listing(payload.model_dump())
+    _validate_trade_details(payload.incoterm, payload.incoterms_edition)
     _validate_listing_quality(payload.title, digits_hs, values["unit"], payload.price_min_usd, payload.price_max_usd)
     product = Product(
         company_id=company.id,
@@ -706,6 +746,13 @@ def create_product(
         unit=values["unit"],
         price_min_usd=payload.price_min_usd,
         price_max_usd=payload.price_max_usd,
+        available_quantity=payload.available_quantity,
+        gst_rate_percent=payload.gst_rate_percent,
+        incoterm=payload.incoterm,
+        incoterms_edition=payload.incoterms_edition,
+        named_place=payload.named_place,
+        lead_time_days=payload.lead_time_days,
+        payment_terms=payload.payment_terms,
         availability_status=payload.availability_status,
         harvest_season=payload.harvest_season,
         packaging_details=payload.packaging_details,
@@ -764,6 +811,8 @@ def update_product(
         ) from exc
 
     values = _normalize_listing(payload.model_dump(exclude_unset=True))
+    _validate_trade_details(values.get("incoterm", product.incoterm),
+                            values.get("incoterms_edition", product.incoterms_edition))
     if any(key in values and values[key] is None for key in
            ("title", "category_slug", "hs_code", "origin_country", "destination_markets", "unit", "moq", "availability_status", "certifications")):
         raise HTTPException(status_code=422, detail="Required listing fields cannot be null.")

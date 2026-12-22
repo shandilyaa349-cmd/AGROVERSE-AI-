@@ -30,7 +30,7 @@ def split_model(value: str) -> tuple[str, str]:
 
 
 class RoutingConfig(BaseModel):
-    allowed_providers: list[str] = Field(default_factory=lambda: list(PROVIDERS), max_length=7)
+    allowed_providers: list[str] = Field(default_factory=lambda: list(PROVIDERS), max_length=16)
     default_model: str = Field(default="", max_length=200)
     fallbacks: list[str] = Field(default_factory=list, max_length=4)
     custom_order: list[str] = Field(default_factory=list, max_length=8)
@@ -104,7 +104,8 @@ def plan_route(db: Session, org_id: uuid.UUID, request: RoutingRequest, capabili
                                                            policy, budgets.get(key, 0))
     if primary and not permitted(primary):
         return None, [], "Selected model is unavailable or prohibited by routing policy.", budgets
-    fallbacks = [key for key in cfg.fallbacks if key != primary and permitted(key)] if request.allow_fallback else []
+    fallbacks = [key for key in cfg.fallbacks if key != primary and split_model(key)[0] != "agroverse_native"
+                 and permitted(key)] if request.allow_fallback else []
     return primary, fallbacks, reason, budgets
 
 
@@ -160,6 +161,9 @@ def select_route(db: Session, org_id: uuid.UUID, profile: Profile, capability: C
     options = []
     for key in available(db, org_id, cfg, capability):
         provider, model = split_model(key)
+        # The experimental core remains manual-only until the release gate passes.
+        if provider == "agroverse_native":
+            continue
         local = PROVIDERS[provider].local
         if not local and not cloud_eligible(db, org_id, cfg, profile, privacy, policy, consent.get(key, 0)):
             continue

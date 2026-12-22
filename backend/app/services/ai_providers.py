@@ -39,6 +39,7 @@ PROVIDERS = {
     "openai": Provider("OpenAI", "https://api.openai.com/v1", "OPENAI_API_KEY"),
     "anthropic": Provider("Anthropic", "https://api.anthropic.com/v1", "ANTHROPIC_API_KEY"),
     "ollama": Provider("Ollama", "", "", True),
+    "agroverse_native": Provider("AGROVERSE AI Core", "", "", True),
 }
 MODEL_ID = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_./:@+\-]{0,159}$")
 REQUEST_TIMEOUT = ContextVar("ai_request_timeout", default=20)
@@ -163,6 +164,12 @@ def request(method: str, url: str, key: str, *, anthropic: bool = False, **kwarg
 
 
 def catalog(db: Session, org_id: uuid.UUID, provider: str, setting: AIProviderSetting | None) -> list[dict]:
+    if provider == "agroverse_native":
+        from app.trade_ai.ask.native_runtime import MODEL, runtime
+        if not runtime.health():
+            raise ProviderError("connection_failed")
+        return [{"id": MODEL, "name": MODEL, "context_length": 2048,
+                 "vision": False, "tools": False, "structured": True}]
     key = credential(db, org_id, provider) if not PROVIDERS[provider].local else ""
     if not PROVIDERS[provider].local and not key:
         raise ProviderError("credentials_missing")
@@ -244,6 +251,8 @@ def catalog(db: Session, org_id: uuid.UUID, provider: str, setting: AIProviderSe
 def resolve_selection(db: Session, org_id: uuid.UUID, provider: str, model: str, cloud_consent: bool) -> AIProviderSetting:
     if provider not in PROVIDERS or not MODEL_ID.fullmatch(model):
         raise ProviderError("invalid_selection")
+    if provider == "ollama" and os.getenv("AGROVERSE_DISABLE_OLLAMA", "").strip().lower() in {"1", "true", "yes"}:
+        raise ProviderError("provider_disabled")
     if provider == "ollama" and ("-cloud" in model.lower() or ":cloud" in model.lower()):
         raise ProviderError("remote_ollama_disabled")
     row = db.get(AIProviderSetting, (org_id, provider))
@@ -276,7 +285,7 @@ def validate_request_selection(db: Session, org_id: uuid.UUID, extra: dict) -> N
         raise ProviderError("local_only_policy")
     from app.services.ai_routing import config_for
     cfg = config_for(db, org_id)
-    if provider not in cfg.allowed_providers or (cfg.local_only and provider != "ollama"):
+    if provider not in cfg.allowed_providers or (cfg.local_only and not PROVIDERS[provider].local):
         raise ProviderError("local_only_policy")
     raw_routing = extra.get("routing")
     routing: dict = raw_routing if isinstance(raw_routing, dict) else {}
@@ -285,7 +294,7 @@ def validate_request_selection(db: Session, org_id: uuid.UUID, extra: dict) -> N
         raise ProviderError("private_cloud_denied")
     resolve_selection(db, org_id, provider, model, extra.get("cloud_consent") is True)
     budget = extra.get("cloud_budget_usd", 0)
-    if provider != "ollama" and (not isinstance(budget, (int, float)) or isinstance(budget, bool)
+    if not PROVIDERS[provider].local and (not isinstance(budget, (int, float)) or isinstance(budget, bool)
                                  or not 0 < budget <= get_settings().ASK_MAX_ESTIMATED_COST_USD):
         raise ProviderError("cost_limit")
 
@@ -321,36 +330,41 @@ def complete(db: Session, org_id: uuid.UUID, provider: str, model: str, cloud_co
              cloud_budget_usd: float = 0, on_delta: Callable[[str], None] | None = None,
              images: list[tuple[str, bytes]] | None = None, *, request_type: str = "chat",
              data_class: str = "private", usage_out: dict | None = None,
-             validate_output: Callable[[str], str] | None = None) -> tuple[str, str, int]:
+             validate_output: Callable[[str], str] | None = None,
+             output_schema: dict | None = None) -> tuple[str, str, int]:
     from app.services.ai_routing import config_for, finish_budget, reserve_budget
     cfg = config_for(db, org_id)
-    if provider not in cfg.allowed_providers or (cfg.local_only and provider != "ollama"):
+    if provider not in cfg.allowed_providers or (cfg.local_only and not PROVIDERS[provider].local):
         raise ProviderError("local_only_policy")
-    if provider != "ollama" and data_class != "synthetic" and not cfg.allow_private_cloud:
+    if not PROVIDERS[provider].local and data_class != "synthetic" and not cfg.allow_private_cloud:
         raise ProviderError("private_cloud_denied")
     row = resolve_selection(db, org_id, provider, model, cloud_consent)
     if images:
         require_vision(db, org_id, {"selected_provider": provider, "selected_model": model, "cloud_consent": cloud_consent})
     settings = get_settings()
-    if provider != "ollama":
+    if not PROVIDERS[provider].local:
         if images and not settings.ASK_CLOUD_MAX_TOKENS_PER_IMAGE:
             raise ProviderError("image_cost_bound_required")
         upper_bound = (len((system + prompt).encode("utf-8")) + min(max_tokens, 1024) + 256
                        + len(images or []) * settings.ASK_CLOUD_MAX_TOKENS_PER_IMAGE) / 1000
         if upper_bound * settings.ASK_CLOUD_MAX_USD_PER_1K_TOKENS > min(settings.ASK_MAX_ESTIMATED_COST_USD, cloud_budget_usd):
             raise ProviderError("cost_limit")
-    estimated = upper_bound * settings.ASK_CLOUD_MAX_USD_PER_1K_TOKENS if provider != "ollama" else None
+    estimated = upper_bound * settings.ASK_CLOUD_MAX_USD_PER_1K_TOKENS if not PROVIDERS[provider].local else None
     call_id = reserve_budget(org_id, provider, model, request_type, estimated, cloud_budget_usd)
     # Local CPU inference can take longer than a cloud request. Keep cloud
     # requests bounded independently of the workspace's local timeout.
-    timeout_token = REQUEST_TIMEOUT.set(cfg.timeout_seconds if provider == "ollama" else min(cfg.timeout_seconds, 60))
+    timeout_token = REQUEST_TIMEOUT.set(cfg.timeout_seconds if PROVIDERS[provider].local else min(cfg.timeout_seconds, 60))
     details: dict = {}
     usage_token = USAGE_DETAILS.set(details)
     started = time.monotonic()
     status, tokens = "connection_failed", 0
     try:
-        answer, tokens = _generate(provider, model, row, credential(db, org_id, provider) if provider != "ollama" else "",
-                                   prompt, system, max_tokens, on_delta, images or [])
+        arguments = (provider, model, row, credential(db, org_id, provider) if not PROVIDERS[provider].local else "",
+                     prompt, system, max_tokens, on_delta, images or [])
+        if output_schema:
+            answer, tokens = _generate(*arguments, schema=output_schema)
+        else:
+            answer, tokens = _generate(*arguments)
         if validate_output:
             answer = validate_output(answer)
         status = "completed"
@@ -371,7 +385,44 @@ def complete(db: Session, org_id: uuid.UUID, provider: str, model: str, cloud_co
 
 def _generate(provider: str, model: str, row: AIProviderSetting, key: str, prompt: str, system: str,
               max_tokens: int, on_delta: Callable[[str], None] | None,
-              images: list[tuple[str, bytes]]) -> tuple[str, int]:
+              images: list[tuple[str, bytes]], schema: dict | None = None) -> tuple[str, int]:
+    if provider == "agroverse_native":
+        from app.trade_ai.ask.native_grounding import unsupported_literals
+        from app.trade_ai.ask.native_runtime import NativeRuntimeError, runtime
+        if images:
+            raise ProviderError("vision_model_required")
+        pending = ""
+        last_check = time.monotonic()
+
+        def checked_delta(delta: str) -> None:
+            nonlocal pending, last_check
+            # Check cancellation during long sentences without publishing raw text.
+            now = time.monotonic()
+            if on_delta and now - last_check >= 0.5:
+                on_delta("")
+                last_check = now
+            pending += delta
+            # Hold incomplete sentences so contact and measurement literals can
+            # be checked before they reach the client.
+            while match := re.search(r"(?:[.!?]\s|\n)", pending):
+                part, pending = pending[:match.end()], pending[match.end():]
+                if unsupported_literals(part, prompt):
+                    raise NativeRuntimeError("unsupported_evidence")
+                if on_delta:
+                    on_delta(part)
+
+        try:
+            options = {"schema": schema} if schema is not None else {}
+            answer, tokens = runtime.generate(model, [{"role": "system", "content": system},
+                                                     {"role": "user", "content": prompt}],
+                min(max_tokens, 1024), checked_delta if on_delta else None, REQUEST_TIMEOUT.get(), **options)
+            if unsupported_literals(answer, prompt):
+                raise NativeRuntimeError("unsupported_evidence")
+            if pending and on_delta:
+                on_delta(pending)
+            return answer, tokens
+        except NativeRuntimeError as exc:
+            raise ProviderError(str(exc)) from exc
     url = base_url(provider, row)
     if provider == "ollama":
         details = request("POST", url + "/api/show", "", json={"model": model}).json()

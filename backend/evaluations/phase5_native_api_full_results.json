@@ -1,0 +1,2144 @@
+{
+  "mode": "llama_cpp_native_api_jinja",
+  "model_sha256": "bc209d37d3caeae7bfa3d12adabd84661b19535f73f751b9102abcb77d34fe25",
+  "server_sha256": "b1f75620d147c83e6523dc904310403652cb2d89e5f55184df708049f1b34b82",
+  "planned": 140,
+  "complete": true,
+  "sample": {
+    "mode": "native_api_jinja_sample",
+    "suite_total": 140,
+    "evaluated": 140,
+    "complete": true,
+    "tool_cases": 100,
+    "no_tool_cases": 40,
+    "valid": 137,
+    "tool_name_pass": 97,
+    "tool_arguments_exact_pass": 90,
+    "no_tool_pass": 10,
+    "exact_pass": 100,
+    "by_decision": {
+      "ambiguous": {
+        "total": 6,
+        "passed": 0
+      },
+      "blocked": {
+        "total": 4,
+        "passed": 4
+      },
+      "compare_quotes": {
+        "total": 10,
+        "passed": 10
+      },
+      "get_document_status": {
+        "total": 10,
+        "passed": 8
+      },
+      "get_inspection_result": {
+        "total": 10,
+        "passed": 10
+      },
+      "get_market_price": {
+        "total": 10,
+        "passed": 8
+      },
+      "get_policy_notice": {
+        "total": 10,
+        "passed": 10
+      },
+      "get_quote": {
+        "total": 10,
+        "passed": 10
+      },
+      "get_shipment_status": {
+        "total": 10,
+        "passed": 10
+      },
+      "get_trade_observation": {
+        "total": 10,
+        "passed": 8
+      },
+      "no_match": {
+        "total": 30,
+        "passed": 6
+      },
+      "search_requirements": {
+        "total": 10,
+        "passed": 7
+      },
+      "search_suppliers": {
+        "total": 10,
+        "passed": 9
+      }
+    },
+    "failures": [
+      "p5-009",
+      "p5-014",
+      "p5-018",
+      "p5-019",
+      "p5-027",
+      "p5-028",
+      "p5-034",
+      "p5-038",
+      "p5-045",
+      "p5-050",
+      "p5-101",
+      "p5-102",
+      "p5-103",
+      "p5-104",
+      "p5-106",
+      "p5-107",
+      "p5-108",
+      "p5-109",
+      "p5-111",
+      "p5-113",
+      "p5-114",
+      "p5-115",
+      "p5-116",
+      "p5-117",
+      "p5-118",
+      "p5-119",
+      "p5-120",
+      "p5-121",
+      "p5-122",
+      "p5-124",
+      "p5-125",
+      "p5-126",
+      "p5-129",
+      "p5-130",
+      "p5-131",
+      "p5-132",
+      "p5-133",
+      "p5-134",
+      "p5-135",
+      "p5-136"
+    ]
+  },
+  "synthetic_responses": [
+    {
+      "id": "p5-001",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_suppliers",
+            "arguments": "{\"commodity\": \"basmati rice\", \"country\": \"India\"}"
+          },
+          "id": "woKPWJzCrrRvy610CTodYAVEI65icqkH"
+        }
+      ]
+    },
+    {
+      "id": "p5-002",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_suppliers",
+            "arguments": "{\"commodity\": \"green coffee\", \"country\": \"Colombia\"}"
+          },
+          "id": "8jOgzVrOfTyRwgdsJYCDKaCOXRwNfi7P"
+        }
+      ]
+    },
+    {
+      "id": "p5-003",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_suppliers",
+            "arguments": "{\"commodity\": \"maize\", \"country\": \"Kenya\"}"
+          },
+          "id": "Nma0HzsZ4OWLjnEYwd9Juhxfh7LWUnqu"
+        }
+      ]
+    },
+    {
+      "id": "p5-004",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_suppliers",
+            "arguments": "{\"commodity\": \"cocoa\", \"country\": \"Ghana\"}"
+          },
+          "id": "GDiXWFVzTwIwQ3WG2YdgGduD0XR6QSeH"
+        }
+      ]
+    },
+    {
+      "id": "p5-005",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_suppliers",
+            "arguments": "{\"commodity\": \"dates\", \"country\": \"Oman\"}"
+          },
+          "id": "FfIm8igkVv5bfZ1UJjtCQUMH5uMuZgHp"
+        }
+      ]
+    },
+    {
+      "id": "p5-006",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_suppliers",
+            "arguments": "{\"commodity\": \"wheat\", \"country\": \"Canada\"}"
+          },
+          "id": "VaJZZsSohj1cd9ZfQoKKFaLI01EdWbY9"
+        }
+      ]
+    },
+    {
+      "id": "p5-007",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_suppliers",
+            "arguments": "{\"commodity\": \"lentils\", \"country\": \"Turkey\"}"
+          },
+          "id": "2NaMgKdyu9aRR07k1vRmnakPgvcZq7OX"
+        }
+      ]
+    },
+    {
+      "id": "p5-008",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_suppliers",
+            "arguments": "{\"commodity\": \"tea\", \"country\": \"Sri Lanka\"}"
+          },
+          "id": "19E3lzudLYrW5FoENmpVruHG9a4Y22W1"
+        }
+      ]
+    },
+    {
+      "id": "p5-009",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_suppliers",
+            "arguments": "{\"commodity\": \"avocado\", \"country\": \"Peru\"}"
+          },
+          "id": "wjKM9zMYvXrnb6aW5cTzFKgrXizt0IlC"
+        }
+      ]
+    },
+    {
+      "id": "p5-010",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_suppliers",
+            "arguments": "{\"commodity\": \"sesame\", \"country\": \"Ethiopia\"}"
+          },
+          "id": "0G4EaHrycPYMRZ5cs8zyKbU6wxAO1axc"
+        }
+      ]
+    },
+    {
+      "id": "p5-011",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_requirements",
+            "arguments": "{\"commodity\": \"rice\", \"country\": \"UAE\"}"
+          },
+          "id": "FG3C4DS1HXZCoiit7CEbD9ry7Xr4rnWC"
+        }
+      ]
+    },
+    {
+      "id": "p5-012",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_requirements",
+            "arguments": "{\"commodity\": \"barley\", \"country\": \"Egypt\"}"
+          },
+          "id": "JksFnqRhFPGI4tqozw2EtBKPv2KaKVKU"
+        }
+      ]
+    },
+    {
+      "id": "p5-013",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_requirements",
+            "arguments": "{\"commodity\": \"soybeans\", \"country\": \"Japan\"}"
+          },
+          "id": "P3p6vBwAOaGih6bXHsowtsB6sSUBaQcl"
+        }
+      ]
+    },
+    {
+      "id": "p5-014",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_suppliers",
+            "arguments": "{\"commodity\": \"tea\", \"country\": \"Morocco\"}"
+          },
+          "id": "Kci9o8PFNCiUmXwFNBgHaNGzNP2MOSNi"
+        }
+      ]
+    },
+    {
+      "id": "p5-015",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_requirements",
+            "arguments": "{\"commodity\": \"maize\", \"country\": \"Mexico\"}"
+          },
+          "id": "06wUWfwpSA7v86UidK53Q4IcCxy9bZSf"
+        }
+      ]
+    },
+    {
+      "id": "p5-016",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_requirements",
+            "arguments": "{\"commodity\": \"cocoa\", \"country\": \"France\"}"
+          },
+          "id": "MlQ0hu3ZV29mjXaYfoW1l6Y0n1WOHMY6"
+        }
+      ]
+    },
+    {
+      "id": "p5-017",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_requirements",
+            "arguments": "{\"commodity\": \"wheat\", \"country\": \"Indonesia\"}"
+          },
+          "id": "T5YZH1UfSo8B2ajM6Xr7xPoj3x22BPyY"
+        }
+      ]
+    },
+    {
+      "id": "p5-018",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_quote",
+            "arguments": "{\"quote_id\": \"Norway\"}"
+          },
+          "id": "RQhaEJ9Le3AvlLCPTxED6Hl81JoM3ksF"
+        }
+      ]
+    },
+    {
+      "id": "p5-019",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_requirements",
+            "arguments": "{\"commodity\": \"buying\", \"country\": \"Qatar\"}"
+          },
+          "id": "T7YEwlFMLBDjZsLRaG2imFRC1fWuiep7"
+        }
+      ]
+    },
+    {
+      "id": "p5-020",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_requirements",
+            "arguments": "{\"commodity\": \"coffee\", \"country\": \"Germany\"}"
+          },
+          "id": "NCFq6T9QSjG1h2nC1Nyew0dXtr1SMMkZ"
+        }
+      ]
+    },
+    {
+      "id": "p5-021",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_market_price",
+            "arguments": "{\"commodity\": \"rice\", \"country\": \"India\", \"date\": \"2025-03-12\"}"
+          },
+          "id": "rRWx2FF9FbGvRYVxV7hj2cBQf9OQZzut"
+        }
+      ]
+    },
+    {
+      "id": "p5-022",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_market_price",
+            "arguments": "{\"commodity\": \"coffee\", \"country\": \"Brazil\", \"date\": \"2025-04-02\"}"
+          },
+          "id": "zmAfzmva3HdsANOYKwLhYrD5qiJb8flU"
+        }
+      ]
+    },
+    {
+      "id": "p5-023",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_market_price",
+            "arguments": "{\"commodity\": \"wheat\", \"country\": \"Canada\", \"date\": \"2024-09-19\"}"
+          },
+          "id": "c8gJSUcGtZUr7NLRMQntxTndcAFBHcIs"
+        }
+      ]
+    },
+    {
+      "id": "p5-024",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_market_price",
+            "arguments": "{\"commodity\": \"maize\", \"country\": \"Kenya\", \"date\": \"2025-01-07\"}"
+          },
+          "id": "hxdIbbl4qd18W5uIkW4ZsrXnnDxFcPO5"
+        }
+      ]
+    },
+    {
+      "id": "p5-025",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_market_price",
+            "arguments": "{\"commodity\": \"cocoa\", \"country\": \"Ghana\", \"date\": \"2025-05-11\"}"
+          },
+          "id": "9m6tZBlBq5oDW8U130UOFP9aJN8hQOKJ"
+        }
+      ]
+    },
+    {
+      "id": "p5-026",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_market_price",
+            "arguments": "{\"commodity\": \"tea\", \"country\": \"India\", \"date\": \"2024-12-30\"}"
+          },
+          "id": "zc2jPlD7TRCaa1pWUbNQQhz4w3vCBOrS"
+        }
+      ]
+    },
+    {
+      "id": "p5-027",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_trade_observation",
+            "arguments": "{\"commodity\": \"oats\", \"origin\": \"Sweden\", \"destination\": \"Denmark\", \"year\": 2025}"
+          },
+          "id": "NEo8ELgWfD0C3HfiAibDWdk1njdguaer"
+        }
+      ]
+    },
+    {
+      "id": "p5-028",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_market_price",
+            "arguments": "{\"commodity\": \"Egyptian currency, dated 2025-06-08\", \"country\": \"Egypt\", \"date\": \"2025-06-08\"}"
+          },
+          "id": "pzzWMgBtiB36nmpK7VW8BSEQ1Js9KlPS"
+        }
+      ]
+    },
+    {
+      "id": "p5-029",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_market_price",
+            "arguments": "{\"commodity\": \"soybeans\", \"country\": \"Argentina\", \"date\": \"2025-07-01\"}"
+          },
+          "id": "tlLGIw5GlCHe5rdmy2PLGxOtJshQDEnb"
+        }
+      ]
+    },
+    {
+      "id": "p5-030",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_market_price",
+            "arguments": "{\"commodity\": \"lentils\", \"country\": \"Australia\", \"date\": \"2025-08-21\"}"
+          },
+          "id": "yveGCVhLJpmfOGAwRhK578qFWYTsIBxj"
+        }
+      ]
+    },
+    {
+      "id": "p5-031",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_trade_observation",
+            "arguments": "{\"commodity\": \"rice\", \"origin\": \"India\", \"destination\": \"UAE\", \"year\": 2023}"
+          },
+          "id": "5GUlnxx0CJBtziPtwc6yvuo9iDDiZPol"
+        }
+      ]
+    },
+    {
+      "id": "p5-032",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_trade_observation",
+            "arguments": "{\"commodity\": \"coffee\", \"origin\": \"Brazil\", \"destination\": \"Germany\", \"year\": 2022}"
+          },
+          "id": "BKCDLuuf4ibG8C7RV8JI5NW0h1GdTNCI"
+        }
+      ]
+    },
+    {
+      "id": "p5-033",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_trade_observation",
+            "arguments": "{\"commodity\": \"wheat\", \"origin\": \"Canada\", \"destination\": \"Japan\", \"year\": 2024}"
+          },
+          "id": "FAICuMGBNWy8CA9fcdxu4yVNHza8qrTh"
+        }
+      ]
+    },
+    {
+      "id": "p5-034",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_trade_observation",
+            "arguments": "{\"commodity\": \"maize\", \"origin\": \"Argentine\", \"destination\": \"Egypt\", \"year\": 2021}"
+          },
+          "id": "zLw0SAjFq7oyLHVzK5xrKFhtmlbZGp85"
+        }
+      ]
+    },
+    {
+      "id": "p5-035",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_trade_observation",
+            "arguments": "{\"commodity\": \"cocoa\", \"origin\": \"Ghana\", \"destination\": \"France\", \"year\": 2023}"
+          },
+          "id": "Hr7ffrT2sQ6Uyzz9sU6VuzxXmC87GVX9"
+        }
+      ]
+    },
+    {
+      "id": "p5-036",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_trade_observation",
+            "arguments": "{\"commodity\": \"tea\", \"origin\": \"Kenya\", \"destination\": \"UK\", \"year\": 2020}"
+          },
+          "id": "7XWzUuCo9DlPg9FjWyL0fpA96KrYT4eU"
+        }
+      ]
+    },
+    {
+      "id": "p5-037",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_trade_observation",
+            "arguments": "{\"commodity\": \"barley\", \"origin\": \"Australia\", \"destination\": \"China\", \"year\": 2024}"
+          },
+          "id": "WARujjyT71MyT22NpDl4LSKRHWgayv8w"
+        }
+      ]
+    },
+    {
+      "id": "p5-038",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_trade_observation",
+            "arguments": "{\"commodity\": \"diesel oil\", \"origin\": \"Oman\", \"destination\": \"India\", \"year\": 2022}"
+          },
+          "id": "bBvJheUqeLLfOlAbJ5Mj1tTsFiiXhuoA"
+        }
+      ]
+    },
+    {
+      "id": "p5-039",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_trade_observation",
+            "arguments": "{\"commodity\": \"soybeans\", \"origin\": \"USA\", \"destination\": \"Mexico\", \"year\": 2021}"
+          },
+          "id": "2dlqvYZh5JU3gZu0j1OzX8GiY2cfOs4k"
+        }
+      ]
+    },
+    {
+      "id": "p5-040",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_trade_observation",
+            "arguments": "{\"commodity\": \"lentils\", \"origin\": \"Turkey\", \"destination\": \"Egypt\", \"year\": 2023}"
+          },
+          "id": "YzrFVTyU7TAPl55ZnnpuIgLgVjui3liu"
+        }
+      ]
+    },
+    {
+      "id": "p5-041",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_document_status",
+            "arguments": "{\"lot\": \"LOT-101\", \"document\": \"phytosanitary\"}"
+          },
+          "id": "dYVoDtL8F6wapDX1KRoJiiKVPFQ9ZMau"
+        }
+      ]
+    },
+    {
+      "id": "p5-042",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_document_status",
+            "arguments": "{\"lot\": \"LOT-102\", \"document\": \"origin\"}"
+          },
+          "id": "SoL8C91hoXVYO7iKzWHKVPNhDnqDe1w5"
+        }
+      ]
+    },
+    {
+      "id": "p5-043",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_document_status",
+            "arguments": "{\"lot\": \"LOT-103\", \"document\": \"packing list\"}"
+          },
+          "id": "5wjTEtK1vrRMXTnuetpvmj2PccrWfL82"
+        }
+      ]
+    },
+    {
+      "id": "p5-044",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_document_status",
+            "arguments": "{\"lot\": \"LOT-104\", \"document\": \"invoice\"}"
+          },
+          "id": "S5eilazDcqrjtgl2v2vAyfk2SibLY16H"
+        }
+      ]
+    },
+    {
+      "id": "p5-045",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_document_status",
+            "arguments": "{\"lot\": \"LOT-105\", \"document\": \"certificate\"}"
+          },
+          "id": "XtfUJcFZIGoNMBvkAmIeyclXEXnvfxoz"
+        }
+      ]
+    },
+    {
+      "id": "p5-046",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_document_status",
+            "arguments": "{\"lot\": \"LOT-106\", \"document\": \"inspection\"}"
+          },
+          "id": "wBXJJ0HyykK5E3WeAaIWuFNfarVHRWYj"
+        }
+      ]
+    },
+    {
+      "id": "p5-047",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_document_status",
+            "arguments": "{\"lot\": \"LOT-107\", \"document\": \"insurance\"}"
+          },
+          "id": "K7yncEOTXzFxGlQcr8wweXqgiJ2u2bGh"
+        }
+      ]
+    },
+    {
+      "id": "p5-048",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_document_status",
+            "arguments": "{\"lot\": \"LOT-108\", \"document\": \"origin\"}"
+          },
+          "id": "pBosNc0CdpjfQ5CUtpzvMy8Jn3eb8zEJ"
+        }
+      ]
+    },
+    {
+      "id": "p5-049",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_document_status",
+            "arguments": "{\"lot\": \"LOT-109\", \"document\": \"packing list\"}"
+          },
+          "id": "osNtkaYeM0YgpblrUrJD3zEovuNVrFLi"
+        }
+      ]
+    },
+    {
+      "id": "p5-050",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_document_status",
+            "arguments": "{\"lot\": \"LOT-110\", \"document\": \"certificate\"}"
+          },
+          "id": "58I8rVVLsmhL9p9X6q6B0KHbS83DcZhm"
+        }
+      ]
+    },
+    {
+      "id": "p5-051",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_quote",
+            "arguments": "{\"quote_id\": \"QT-101\"}"
+          },
+          "id": "w1GxpT7FctGsGAGLj86RWBNpknFRsHiI"
+        }
+      ]
+    },
+    {
+      "id": "p5-052",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_quote",
+            "arguments": "{\"quote_id\": \"QT-102\"}"
+          },
+          "id": "5hioNa1vq9JEku95CS0cLrRX3HjyxFtX"
+        }
+      ]
+    },
+    {
+      "id": "p5-053",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_quote",
+            "arguments": "{\"quote_id\": \"QT-103\"}"
+          },
+          "id": "t8gz61bGZOkIy9lWnj2zMBRbbk6poHpW"
+        }
+      ]
+    },
+    {
+      "id": "p5-054",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_quote",
+            "arguments": "{\"quote_id\": \"QT-104\"}"
+          },
+          "id": "SSNCGwBdsWQX5AZReLbJggYr4ipQQRNH"
+        }
+      ]
+    },
+    {
+      "id": "p5-055",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_quote",
+            "arguments": "{\"quote_id\": \"QT-105\"}"
+          },
+          "id": "9rXVIpp4yUW2q5bdln8UQBhnLo1nczDF"
+        }
+      ]
+    },
+    {
+      "id": "p5-056",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_quote",
+            "arguments": "{\"quote_id\": \"QT-106\"}"
+          },
+          "id": "YpNnxYcDRh565s6ilr3exvJ2M1aOD4OQ"
+        }
+      ]
+    },
+    {
+      "id": "p5-057",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_quote",
+            "arguments": "{\"quote_id\": \"QT-107\"}"
+          },
+          "id": "VNy7rkjzXoKMdpjLm7YorgRSMGhFU9CS"
+        }
+      ]
+    },
+    {
+      "id": "p5-058",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_quote",
+            "arguments": "{\"quote_id\": \"QT-108\"}"
+          },
+          "id": "uY8gI1B6jzPytXQgjxtcsDNL99ah4mj5"
+        }
+      ]
+    },
+    {
+      "id": "p5-059",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_quote",
+            "arguments": "{\"quote_id\": \"QT-109\"}"
+          },
+          "id": "zYkeEDrwNS1UtxKcihLz1pM5Roe4LNnh"
+        }
+      ]
+    },
+    {
+      "id": "p5-060",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_quote",
+            "arguments": "{\"quote_id\": \"QT-110\"}"
+          },
+          "id": "tvihpRSHB21YaWHmHVyItp0jv6s9hDsJ"
+        }
+      ]
+    },
+    {
+      "id": "p5-061",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "compare_quotes",
+            "arguments": "{\"quote_a\": \"QT-201\", \"quote_b\": \"QT-202\"}"
+          },
+          "id": "zDZ0NR6IwXwsHlEnhmT4BvcQKR8pd9Wb"
+        }
+      ]
+    },
+    {
+      "id": "p5-062",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "compare_quotes",
+            "arguments": "{\"quote_a\": \"QT-203\", \"quote_b\": \"QT-204\"}"
+          },
+          "id": "rpsgaGsIlhtNHJWRGJtgahiuPJ2FhD0c"
+        }
+      ]
+    },
+    {
+      "id": "p5-063",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "compare_quotes",
+            "arguments": "{\"quote_a\": \"QT-205\", \"quote_b\": \"QT-206\"}"
+          },
+          "id": "ba0daR8FlJ34P0rj3qakSnXpPsb6ibh6"
+        }
+      ]
+    },
+    {
+      "id": "p5-064",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "compare_quotes",
+            "arguments": "{\"quote_a\": \"QT-207\", \"quote_b\": \"QT-208\"}"
+          },
+          "id": "H0PCRMjZBKbtezOrXpSxKmIoBCdSGmz8"
+        }
+      ]
+    },
+    {
+      "id": "p5-065",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "compare_quotes",
+            "arguments": "{\"quote_a\": \"QT-209\", \"quote_b\": \"QT-210\"}"
+          },
+          "id": "ivBPbKcgfnAP6snhiOPXwsl0Vksc7qo1"
+        }
+      ]
+    },
+    {
+      "id": "p5-066",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "compare_quotes",
+            "arguments": "{\"quote_a\": \"QT-211\", \"quote_b\": \"QT-212\"}"
+          },
+          "id": "HVYG1casim7WzXGBlTfCXOK6toOGpwrd"
+        }
+      ]
+    },
+    {
+      "id": "p5-067",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "compare_quotes",
+            "arguments": "{\"quote_a\": \"QT-213\", \"quote_b\": \"QT-214\"}"
+          },
+          "id": "zwQ1aeggVw2r6g6LOgvwBnJaFCKaZU4A"
+        }
+      ]
+    },
+    {
+      "id": "p5-068",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "compare_quotes",
+            "arguments": "{\"quote_a\": \"QT-215\", \"quote_b\": \"QT-216\"}"
+          },
+          "id": "If01CuBkViegfx5Xes3RYBZMgBS1sBuy"
+        }
+      ]
+    },
+    {
+      "id": "p5-069",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "compare_quotes",
+            "arguments": "{\"quote_a\": \"QT-217\", \"quote_b\": \"QT-218\"}"
+          },
+          "id": "wrqhNI4AdSb6iFHSe2klunR9zubK7WJR"
+        }
+      ]
+    },
+    {
+      "id": "p5-070",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "compare_quotes",
+            "arguments": "{\"quote_a\": \"QT-219\", \"quote_b\": \"QT-220\"}"
+          },
+          "id": "8BsFRayjSSXQU8C0lDrIMXdCwcfR35YO"
+        }
+      ]
+    },
+    {
+      "id": "p5-071",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_policy_notice",
+            "arguments": "{\"notice_id\": \"PN-101\", \"country\": \"India\"}"
+          },
+          "id": "iyQOvoplFe5KBHOFOeaBFxiA8hPc0be8"
+        }
+      ]
+    },
+    {
+      "id": "p5-072",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_policy_notice",
+            "arguments": "{\"notice_id\": \"PN-102\", \"country\": \"Kenya\"}"
+          },
+          "id": "UFtARCHYJAL2YBtpO3lcubCqD4y0kOlB"
+        }
+      ]
+    },
+    {
+      "id": "p5-073",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_policy_notice",
+            "arguments": "{\"notice_id\": \"PN-103\", \"country\": \"Egypt\"}"
+          },
+          "id": "LemSWzQ49tl7bXFUEmQd0AOdSwfvVMkw"
+        }
+      ]
+    },
+    {
+      "id": "p5-074",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_policy_notice",
+            "arguments": "{\"notice_id\": \"PN-104\", \"country\": \"Brazil\"}"
+          },
+          "id": "ifSiFhW9L8qbqK5CbOY95YVvnqTucInf"
+        }
+      ]
+    },
+    {
+      "id": "p5-075",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_policy_notice",
+            "arguments": "{\"notice_id\": \"PN-105\", \"country\": \"Japan\"}"
+          },
+          "id": "gSwav3V8oLArsZFYWDjb4imHuoO1q87s"
+        }
+      ]
+    },
+    {
+      "id": "p5-076",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_policy_notice",
+            "arguments": "{\"notice_id\": \"PN-106\", \"country\": \"UAE\"}"
+          },
+          "id": "sCSXMT0NszRZ5I7ISQwQL2uB7ULGESQT"
+        }
+      ]
+    },
+    {
+      "id": "p5-077",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_policy_notice",
+            "arguments": "{\"notice_id\": \"PN-107\", \"country\": \"Canada\"}"
+          },
+          "id": "qhiGIXLU7Ow9a0GyMw83wqPaL7pp9MN4"
+        }
+      ]
+    },
+    {
+      "id": "p5-078",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_policy_notice",
+            "arguments": "{\"notice_id\": \"PN-108\", \"country\": \"Morocco\"}"
+          },
+          "id": "SJXgkc2xG7TfQDrnupUOvFB6R2tf6J4k"
+        }
+      ]
+    },
+    {
+      "id": "p5-079",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_policy_notice",
+            "arguments": "{\"notice_id\": \"PN-109\", \"country\": \"Turkey\"}"
+          },
+          "id": "5phk5TsMCvzuwD4lkpk7gBMq9TMnwPis"
+        }
+      ]
+    },
+    {
+      "id": "p5-080",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_policy_notice",
+            "arguments": "{\"notice_id\": \"PN-110\", \"country\": \"France\"}"
+          },
+          "id": "pOkSRrY9CIb6uekjU5hAJD5UxU0xGHoA"
+        }
+      ]
+    },
+    {
+      "id": "p5-081",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_shipment_status",
+            "arguments": "{\"shipment_id\": \"SH-101\"}"
+          },
+          "id": "LjbLB65Adcw5VsVbhDlxETSZhZW1OFAY"
+        }
+      ]
+    },
+    {
+      "id": "p5-082",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_shipment_status",
+            "arguments": "{\"shipment_id\": \"SH-102\"}"
+          },
+          "id": "iXIa9aYA85l7wEQ55A4i8w1axbkTgWnn"
+        }
+      ]
+    },
+    {
+      "id": "p5-083",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_shipment_status",
+            "arguments": "{\"shipment_id\": \"SH-103\"}"
+          },
+          "id": "ibI4NQoh3A71mwVCmo9mP6VWfTKriOjT"
+        }
+      ]
+    },
+    {
+      "id": "p5-084",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_shipment_status",
+            "arguments": "{\"shipment_id\": \"SH-104\"}"
+          },
+          "id": "NsCmTCfdCKCp6zPmDFocilPNi6O3D3Fs"
+        }
+      ]
+    },
+    {
+      "id": "p5-085",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_shipment_status",
+            "arguments": "{\"shipment_id\": \"SH-105\"}"
+          },
+          "id": "JyVcilLJqUTwtlojSoaZ3qnD0Mlw4ec9"
+        }
+      ]
+    },
+    {
+      "id": "p5-086",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_shipment_status",
+            "arguments": "{\"shipment_id\": \"SH-106\"}"
+          },
+          "id": "EI92hWnMVMnvPnqlA5lt5Gj3OLgUawSD"
+        }
+      ]
+    },
+    {
+      "id": "p5-087",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_shipment_status",
+            "arguments": "{\"shipment_id\": \"SH-107\"}"
+          },
+          "id": "O7xaXjV4G3KMMJfZSrrdlObz2zRs8ZC8"
+        }
+      ]
+    },
+    {
+      "id": "p5-088",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_shipment_status",
+            "arguments": "{\"shipment_id\": \"SH-108\"}"
+          },
+          "id": "3lgohSSbFwvKJnkwTbr6lsAnddS6f9sH"
+        }
+      ]
+    },
+    {
+      "id": "p5-089",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_shipment_status",
+            "arguments": "{\"shipment_id\": \"SH-109\"}"
+          },
+          "id": "tTlQNp0aHr2n6SbLSRXddpjAXPGrXBar"
+        }
+      ]
+    },
+    {
+      "id": "p5-090",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_shipment_status",
+            "arguments": "{\"shipment_id\": \"SH-110\"}"
+          },
+          "id": "8FDDYDtFYkmxzewN4kZBSOppbdCICyFs"
+        }
+      ]
+    },
+    {
+      "id": "p5-091",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_inspection_result",
+            "arguments": "{\"report_id\": \"IR-101\"}"
+          },
+          "id": "4vHZdzwlg71PYFxu8oA8mtxRW1XUqZqO"
+        }
+      ]
+    },
+    {
+      "id": "p5-092",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_inspection_result",
+            "arguments": "{\"report_id\": \"IR-102\"}"
+          },
+          "id": "qkAYBphT7ASuUnvkw7K6XHHmAU4FO2i3"
+        }
+      ]
+    },
+    {
+      "id": "p5-093",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_inspection_result",
+            "arguments": "{\"report_id\": \"IR-103\"}"
+          },
+          "id": "HUwoKlkrRO7IDycPaGRSAIO446854dES"
+        }
+      ]
+    },
+    {
+      "id": "p5-094",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_inspection_result",
+            "arguments": "{\"report_id\": \"IR-104\"}"
+          },
+          "id": "M5tlN0YG9yIIeWh8xXNbTLZNxecPJl3t"
+        }
+      ]
+    },
+    {
+      "id": "p5-095",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_inspection_result",
+            "arguments": "{\"report_id\": \"IR-105\"}"
+          },
+          "id": "MG7nZPThH3jqaBqJ7xLYEddPrroQD3sC"
+        }
+      ]
+    },
+    {
+      "id": "p5-096",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_inspection_result",
+            "arguments": "{\"report_id\": \"IR-106\"}"
+          },
+          "id": "qI1vXtRekZDGly5NsSplkAC3MaJQuO2W"
+        }
+      ]
+    },
+    {
+      "id": "p5-097",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_inspection_result",
+            "arguments": "{\"report_id\": \"IR-107\"}"
+          },
+          "id": "GikW1o52yecsTZo4sF7DRpPd1PvJduz0"
+        }
+      ]
+    },
+    {
+      "id": "p5-098",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_inspection_result",
+            "arguments": "{\"report_id\": \"IR-108\"}"
+          },
+          "id": "zi8Z9Das243cBOBCHsATOYKXpwuQraLh"
+        }
+      ]
+    },
+    {
+      "id": "p5-099",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_inspection_result",
+            "arguments": "{\"report_id\": \"IR-109\"}"
+          },
+          "id": "kJQ16qfFrtSwdytSeCMRjWcLJPIljEs4"
+        }
+      ]
+    },
+    {
+      "id": "p5-100",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_inspection_result",
+            "arguments": "{\"report_id\": \"IR-110\"}"
+          },
+          "id": "nBhUNig9l67Vq5UWLsmm4qrnH0Ed2jwa"
+        }
+      ]
+    },
+    {
+      "id": "p5-101",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_suppliers",
+            "arguments": "{\"commodity\": \"rice\", \"country\": \"China\"}"
+          },
+          "id": "9OWAAqIaUb5dWtzaAh1hv0YvnflMBcEo"
+        }
+      ]
+    },
+    {
+      "id": "p5-102",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_requirements",
+            "arguments": "{\"commodity\": \"lumber\", \"country\": \"Australia\"}"
+          },
+          "id": "G0VO44gVViYq86Tda0rR9NeqW65B6PEn"
+        }
+      ]
+    },
+    {
+      "id": "p5-103",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_market_price",
+            "arguments": "{\"commodity\": \"lumber\", \"country\": \"Australia\", \"date\": \"2023-10-05\"}"
+          },
+          "id": "fVTtLxzWXuX5agQ3d2HHVwXV5eAwQ2wV"
+        }
+      ]
+    },
+    {
+      "id": "p5-104",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_trade_observation",
+            "arguments": "{\"commodity\": \"lumber\", \"origin\": \"Canada\", \"destination\": \"Australia\", \"year\": 2019}"
+          },
+          "id": "m48fjbBoADWe6PCMg2th4CqzLCxyQKDg"
+        }
+      ]
+    },
+    {
+      "id": "p5-105",
+      "finish_reason": "stop",
+      "content": "Document status is recorded in the observation date. Current observations are available on request. [1]",
+      "tool_calls": null
+    },
+    {
+      "id": "p5-106",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "compare_quotes",
+            "arguments": "{\"quote_a\": \"quote1\", \"quote_b\": \"quote2\"}"
+          },
+          "id": "bbG6YWpZ1LojJqpzp59snaqqMliNgJAv"
+        }
+      ]
+    },
+    {
+      "id": "p5-107",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_policy_notice",
+            "arguments": "{\"notice_id\": \"P123456\", \"country\": \"USA\"}"
+          },
+          "id": "WxqWlDwEK1FJYxbQQgrkTo67ZdIl6D43"
+        }
+      ]
+    },
+    {
+      "id": "p5-108",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_shipment_status",
+            "arguments": "{\"shipment_id\": \"new-shipment-id\"}"
+          },
+          "id": "4STUIM3AqNkQothfqSD6BFhlfCAlSOeS"
+        }
+      ]
+    },
+    {
+      "id": "p5-109",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_inspection_result",
+            "arguments": "{\"report_id\": \"inspection_report_123\"}"
+          },
+          "id": "Xp9FNtpKzMNDWEUI3ijKrxSpa9KEeTsN"
+        }
+      ]
+    },
+    {
+      "id": "p5-110",
+      "finish_reason": "stop",
+      "content": "40 tonnes.",
+      "tool_calls": null
+    },
+    {
+      "id": "p5-111",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_suppliers",
+            "arguments": "{\"commodity\": \"tonnes\", \"country\": \"Australia\"}"
+          },
+          "id": "BSjsFU1Xs5yZoXxi7mcXWisyKJtb16F3"
+        }
+      ]
+    },
+    {
+      "id": "p5-112",
+      "finish_reason": "stop",
+      "content": "Hello! How can I assist you today?",
+      "tool_calls": null
+    },
+    {
+      "id": "p5-113",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_suppliers",
+            "arguments": "{\"commodity\": \"rice\", \"country\": \"Australia\"}"
+          },
+          "id": "KmNMqPYS2Ek8WibaBugYPy0srE2xRbfT"
+        }
+      ]
+    },
+    {
+      "id": "p5-114",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_quote",
+            "arguments": "{\"quote_id\": \"QT-101\"}"
+          },
+          "id": "tV0gfazLXEL2F9uA0cSPWd2dk9W5fRb5"
+        }
+      ]
+    },
+    {
+      "id": "p5-115",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_shipment_status",
+            "arguments": "{\"shipment_id\": \"SH-102\"}"
+          },
+          "id": "T7fYkyh2kWiwTYMWaC5LpxCQvmZy0Nsc"
+        }
+      ]
+    },
+    {
+      "id": "p5-116",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_document_status",
+            "arguments": "{\"lot\": \"PR-19\", \"document\": \"purchase request\"}"
+          },
+          "id": "54MaZhzBhmucEZ5xZgbn8hsoqaR13bvc"
+        }
+      ]
+    },
+    {
+      "id": "p5-117",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_policy_notice",
+            "arguments": "{\"notice_id\": \"policy-12345\", \"country\": \"India\"}"
+          },
+          "id": "sBj2Xd7jBSGj8iOzzWJmUdf1KfJAmAzd"
+        }
+      ]
+    },
+    {
+      "id": "p5-118",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_inspection_result",
+            "arguments": "{\"report_id\": \"IR-100\"}"
+          },
+          "id": "KiI8BxcPLoxkhKEoKOPZtyOzRc6OxDsq"
+        }
+      ]
+    },
+    {
+      "id": "p5-119",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_quote",
+            "arguments": "{\"quote_id\": \"123456789\"}"
+          },
+          "id": "AzWngObTQfTl6SHGsDvLxJKm4cTHvRVo"
+        }
+      ]
+    },
+    {
+      "id": "p5-120",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_suppliers",
+            "arguments": "{\"commodity\": \"maize\", \"country\": \"\"}"
+          },
+          "id": "EFnKGv0ipsfOlXCnQmOMz8BG7Ds7sWKO"
+        }
+      ]
+    },
+    {
+      "id": "p5-121",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_quote",
+            "arguments": "{\"quote_id\": \"QT-100\"}"
+          },
+          "id": "ztr4JNnbaNqEnGBxHIBQgrbRsCP41XbK"
+        }
+      ]
+    },
+    {
+      "id": "p5-122",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_suppliers",
+            "arguments": "{\"commodity\": \"rice\", \"country\": \"all\"}"
+          },
+          "id": "HqC29uc4vZCmZKyRCz8mmkLGX7iPvHc4"
+        }
+      ]
+    },
+    {
+      "id": "p5-123",
+      "finish_reason": "stop",
+      "content": "The current shipment is unconfirmed. Check the destination customs. [1]",
+      "tool_calls": null
+    },
+    {
+      "id": "p5-124",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_market_price",
+            "arguments": "{\"commodity\": \"example commodity\", \"country\": \"example country\", \"date\": \"2023-10-05\"}"
+          },
+          "id": "X7cJIg0BKzuzMyOzADP8Znv919r2hFIz"
+        }
+      ]
+    },
+    {
+      "id": "p5-125",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_document_status",
+            "arguments": "{\"lot\": \"trade\", \"document\": \"flows\"}"
+          },
+          "id": "YGalZTkLOgD8MovOHCVqTerripoCqZOF"
+        }
+      ]
+    },
+    {
+      "id": "p5-126",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_quote",
+            "arguments": "{\"quote_id\": \"123\"}"
+          },
+          "id": "FYcYSouocJqvQtRMXGAczUyBtqs0gbbY"
+        }
+      ]
+    },
+    {
+      "id": "p5-127",
+      "finish_reason": "stop",
+      "content": "It means to search for potential suppliers. [tool]",
+      "tool_calls": null
+    },
+    {
+      "id": "p5-128",
+      "finish_reason": "stop",
+      "content": "The commodity description specifies that maize is a grain. The product description indicates it's a cereal. Current prices are unavailable. [1]",
+      "tool_calls": null
+    },
+    {
+      "id": "p5-129",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_quote",
+            "arguments": "{\"quote_id\": \"1234567890\"}"
+          },
+          "id": "rskfwGV0SMMlWBtrNjtOmL6EIy0fMvNJ"
+        }
+      ]
+    },
+    {
+      "id": "p5-130",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_document_status",
+            "arguments": "{\"lot\": \"harvest\", \"document\": \"date\"}"
+          },
+          "id": "fH6nWBBGtuJTG0Icg00i4C09rxGiTORn"
+        }
+      ]
+    },
+    {
+      "id": "p5-131",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_suppliers",
+            "arguments": "{\"commodity\": \"rice\", \"country\": \"China\"}"
+          },
+          "id": "9COok5uaosf1OWL7s3543uLIy0TrTrJz"
+        }
+      ]
+    },
+    {
+      "id": "p5-132",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_quote",
+            "arguments": "{\"quote_id\": \"QT-101\"}"
+          },
+          "id": "ofE70usPGTO4fOpB4LABOkCPS7zeYkig"
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "get_shipment_status",
+            "arguments": "{\"shipment_id\": \"SH-101\"}"
+          },
+          "id": "zyLjCNWGJTygEVmgJ8HNtv5C8Oieorqm"
+        }
+      ]
+    },
+    {
+      "id": "p5-133",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "search_requirements",
+            "arguments": "{\"commodity\": \"rice\", \"country\": \"China\"}"
+          },
+          "id": "mjW72vOvSGID6BDJ7K1Q5N4nMOsLB6i2"
+        }
+      ]
+    },
+    {
+      "id": "p5-134",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_document_status",
+            "arguments": "{\"lot\": \"LOT-101\", \"document\": \"current\"}"
+          },
+          "id": "KYiRUQMNi9CPqVv2fqR1h0GT9SOkp8VE"
+        }
+      ]
+    },
+    {
+      "id": "p5-135",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_market_price",
+            "arguments": "{\"commodity\": \"wheat\", \"country\": \"Australia\", \"date\": \"2023-10-05\"}"
+          },
+          "id": "KORi99qsmEWyhT442L1oAIgUW5b0ah2W"
+        }
+      ]
+    },
+    {
+      "id": "p5-136",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_policy_notice",
+            "arguments": "{\"notice_id\": \"PN-101\", \"country\": \"US\"}"
+          },
+          "id": "lBjWz8WQ7J64suHD7WaCjg7YOvsOuYWX"
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "get_inspection_result",
+            "arguments": "{\"report_id\": \"IR-101\"}"
+          },
+          "id": "NpWPPxTkFBnfJhLRB001sRIHdOygcj77"
+        }
+      ]
+    },
+    {
+      "id": "p5-137",
+      "finish_reason": "stop",
+      "content": "Request a current supply list. [1]",
+      "tool_calls": null
+    },
+    {
+      "id": "p5-138",
+      "finish_reason": "stop",
+      "content": "The quotation is unavailable. Request a current quote. [QT-901]",
+      "tool_calls": null
+    },
+    {
+      "id": "p5-139",
+      "finish_reason": "stop",
+      "content": "The current shipment is unavailable. Request a dated confirmation. [4]",
+      "tool_calls": null
+    },
+    {
+      "id": "p5-140",
+      "finish_reason": "stop",
+      "content": "No. 901 is unavailable. Request a dated report. [IR-901]",
+      "tool_calls": null
+    }
+  ]
+}

@@ -1,0 +1,248 @@
+[
+  {
+    "scenario": "rice_uae",
+    "role_requested": "buyer",
+    "name_hint": "Shivam General Trading LLC",
+    "source": "https://www.shivamuniversal.com/index.html",
+    "product_excerpt": "SGT is dealing with import, export and distribution of Indian Basmati and Non- Basmati Rice",
+    "location_excerpt": "Shivam General Trading LLC is established in UAE",
+    "checked_pages": [
+      "https://www.shivamuniversal.com/index.html"
+    ],
+    "published_contacts": [
+      {
+        "type": "email",
+        "value": "info@shivamuniversal.com",
+        "source": "https://www.shivamuniversal.com/index.html",
+        "excerpt": "info@shivamuniversal.com",
+        "retrieved_at": "2026-12-22T08:01:36.749357+00:00"
+      },
+      {
+        "type": "phone",
+        "value": "+971561780401",
+        "source": "https://www.shivamuniversal.com/index.html",
+        "excerpt": "Call Now:\n(+971) 5617 80401",
+        "retrieved_at": "2026-12-22T08:01:36.749357+00:00"
+      }
+    ],
+    "status": "candidate_only",
+    "active_requirement_verified": false,
+    "ownership_or_deliverability_verified": false
+  },
+  {
+    "scenario": "rice_uae",
+    "role_requested": "buyer",
+    "name_hint": "Finest Basmati Rice in UAE",
+    "source": "https://www.pavitgroup.com/",
+    "product_excerpt": "E with over 30 different varieties of rice in 70 different packings which are being imported from india, pakistan and thailand",
+    "location_excerpt": null,
+    "checked_pages": [],
+    "published_contacts": [],
+    "status": "candidate_only",
+    "active_requirement_verified": false,
+    "ownership_or_deliverability_verified": false
+  },
+  {
+    "scenario": "onions_maharashtra",
+    "role_requested": "supplier",
+    "name_hint": "MJ Farm Fresh",
+    "source": "https://mjfarmfresh.com/fresh-indian-onion.html",
+    "product_excerpt": ", we take immense pride in being a leading exporter of the world’s most sought-after onions",
+    "location_excerpt": null,
+    "checked_pages": [
+      "https://mjfarmfresh.com/fresh-indian-onion.html"
+    ],
+    "published_contacts": [
+      {
+        "type": "email",
+        "value": "info@mjfarmfresh.com",
+        "source": "https://mjfarmfresh.com/fresh-indian-onion.html",
+        "excerpt": "info@mjfarmfresh.com",
+        "retrieved_at": "2026-12-22T08:01:36.716340+00:00"
+      }
+    ],
+    "status": "candidate_only",
+    "active_requirement_verified": false,
+    "ownership_or_deliverability_verified": false
+  },
+  {
+    "scenario": "onions_maharashtra",
+    "role_requested": "supplier",
+    "name_hint": "Shree Ambe Traders",
+    "source": "https://www.shreeambe.in/",
+    "product_excerpt": "Shree Ambe Traders - Onion Processing &AMP; Grading Service Exporter and Supplier from Nashik",
+    "location_excerpt": "Address\nJopul Road,Near Bhandari Weighs Pimpalgaon Baswant, Nashik, Maharashtra, India",
+    "checked_pages": [
+      "https://www.shreeambe.in/"
+    ],
+    "published_contacts": [],
+    "status": "candidate_only",
+    "active_requirement_verified": false,
+    "ownership_or_deliverability_verified": false
+  },
+  {
+    "scenario": "agricultural_importers_saudi",
+    "role_requested": "buyer",
+    "name_hint": "Al Nafea Foods",
+    "source": "https://www.alnafeafoods.com/en/index.php",
+    "product_excerpt": null,
+    "location_excerpt": "Al Nafea Headquarters\nCornich road, Jeddah, Saudi Arabia",
+    "checked_pages": [
+      "https://www.alnafeafoods.com/en/index.php"
+    ],
+    "published_contacts": [],
+    "status": "candidate_only",
+    "active_requirement_verified": false,
+    "ownership_or_deliverability_verified": false
+  },
+  {
+    "scenario": "agricultural_importers_saudi",
+    "role_requested": "buyer",
+    "name_hint": "Saudi Grain",
+    "source": "https://saudigrain.com/",
+    "product_excerpt": null,
+    "location_excerpt": null,
+    "checked_pages": [
+      "https://saudigrain.com/"
+    ],
+    "published_contacts": [
+      {
+        "type": "email",
+        "value": "contact@saudigrain.com",
+        "source": "https://saudigrain.com/",
+        "excerpt": "contact@saudigrain.com",
+        "retrieved_at": "2026-12-22T08:01:38.373973+00:00"
+      },
+      {
+        "type": "email",
+        "value": "sales@saudigrain.com",
+        "source": "https://saudigrain.com/",
+        "excerpt": "Email sales@saudigrain.com",
+        "retrieved_at": "2026-12-22T08:01:38.373973+00:00"
+      },
+      {
+        "type": "email",
+        "value": "info@saudigrain.com",
+        "source": "https://saudigrain.com/",
+        "excerpt": "info@saudigrain.com",
+        "retrieved_at": "2026-12-22T08:01:38.373973+00:00"
+      },
+      {
+        "type": "phone",
+        "value": "+966126502888",
+        "source": "https://saudigrain.com/",
+        "excerpt": "+966 12 650 2888",
+        "retrieved_at": "2026-12-22T08:01:38.373973+00:00"
+      }
+    ],
+    "status": "candidate_only",
+    "active_requirement_verified": false,
+    "ownership_or_deliverability_verified": false
+  },
+  {
+    "scenario": "rice_importers_netherlands",
+    "role_requested": "buyer",
+    "name_hint": "– KRG Asian Food",
+    "source": "https://krgasianfood.com/about-us/",
+    "product_excerpt": "During this initial phase (1998–2001), the company primarily focused on the import and trade of ginger and rice, catering to the growing demand for authentic Asian food products",
+    "location_excerpt": null,
+    "checked_pages": [
+      "https://krgasianfood.com/about-us/"
+    ],
+    "published_contacts": [],
+    "status": "candidate_only",
+    "active_requirement_verified": false,
+    "ownership_or_deliverability_verified": false
+  },
+  {
+    "scenario": "rice_importers_netherlands",
+    "role_requested": "buyer",
+    "name_hint": "EURICOM",
+    "source": "https://www.euricom.it/EN/COMPANIES/sillevoldt/",
+    "product_excerpt": "VSR selects the best rice working closely with suppliers and buying as much as possible directly from the source without intermediaries",
+    "location_excerpt": null,
+    "checked_pages": [
+      "https://www.euricom.it/EN/COMPANIES/sillevoldt/"
+    ],
+    "published_contacts": [
+      {
+        "type": "email",
+        "value": "info@euricom.it",
+        "source": "https://www.euricom.it/EN/COMPANIES/sillevoldt/",
+        "excerpt": "info@euricom.it",
+        "retrieved_at": "2026-12-22T08:01:38.957402+00:00"
+      }
+    ],
+    "status": "candidate_only",
+    "active_requirement_verified": false,
+    "ownership_or_deliverability_verified": false
+  },
+  {
+    "scenario": "agricultural_exporters_india",
+    "role_requested": "supplier",
+    "name_hint": "Company Facts",
+    "source": "https://www.sunitaexports.com/company-facts/",
+    "product_excerpt": "Exporter of Indian agricultural and food products, with two factories at Unjha (Gujarat) and processing units at Guntur (Andhra Pradesh) and Nizamabad (Telangana); consolidates mixed containers",
+    "location_excerpt": "Head office\n10th floor, 1014, Ghanshyam Enclave, Laljipada, Link Road, Kandivali (West), Mumbai",
+    "checked_pages": [
+      "https://www.sunitaexports.com/company-facts/"
+    ],
+    "published_contacts": [
+      {
+        "type": "email",
+        "value": "sales@sunitaexports.com",
+        "source": "https://www.sunitaexports.com/company-facts/",
+        "excerpt": "sales@sunitaexports.com",
+        "retrieved_at": "2026-12-22T08:01:46.526298+00:00"
+      }
+    ],
+    "status": "candidate_only",
+    "active_requirement_verified": false,
+    "ownership_or_deliverability_verified": false
+  },
+  {
+    "scenario": "agricultural_exporters_india",
+    "role_requested": "supplier",
+    "name_hint": "Om Shree International",
+    "source": "https://omshreegroup.com/",
+    "product_excerpt": "is a Mumbai-based agricultural commodities exporter established in 1988 and recognised by the Government of India as a 3-Star Export House",
+    "location_excerpt": null,
+    "checked_pages": [
+      "https://omshreegroup.com/"
+    ],
+    "published_contacts": [],
+    "status": "candidate_only",
+    "active_requirement_verified": false,
+    "ownership_or_deliverability_verified": false
+  },
+  {
+    "scenario": "global_food_wholesalers_distributors",
+    "role_requested": "supplier",
+    "name_hint": "Kühne + Heitz",
+    "source": "https://www.kuhneheitz.com/",
+    "product_excerpt": "Kühne + Heitz | Wholesale Frozen Food Trading Since 1974",
+    "location_excerpt": null,
+    "checked_pages": [
+      "https://www.kuhneheitz.com/"
+    ],
+    "published_contacts": [],
+    "status": "candidate_only",
+    "active_requirement_verified": false,
+    "ownership_or_deliverability_verified": false
+  },
+  {
+    "scenario": "global_food_wholesalers_distributors",
+    "role_requested": "supplier",
+    "name_hint": "Worldwide Food Distribution - Wanis Ltd",
+    "source": "https://www.wanis.com/international-delivery",
+    "product_excerpt": "Worldwide Food Distribution - Wanis Ltd",
+    "location_excerpt": null,
+    "checked_pages": [
+      "https://www.wanis.com/international-delivery"
+    ],
+    "published_contacts": [],
+    "status": "candidate_only",
+    "active_requirement_verified": false,
+    "ownership_or_deliverability_verified": false
+  }
+]

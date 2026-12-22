@@ -1,7 +1,8 @@
 """Add private, per-user regional preferences."""
-from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
+
+from alembic import op
 
 revision = "d7f0a19b4c62"
 down_revision = "b7c8d9e0f1a2"

@@ -1,0 +1,23 @@
+{
+  "dataset": "synthetic-phase4-v1",
+  "fingerprint": "1e168160691f45670f0e248223d1b0ade6893d22d077b4118433c075a80eaf65",
+  "queries": 8,
+  "recall_at_1": 1.0,
+  "recall_at_3": 1.0,
+  "mrr": 1.0,
+  "ranks": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+  ],
+  "load_seconds": 288.78287880000426,
+  "document_seconds": 22.033389099990018,
+  "query_seconds_total": 1.6065635999984806,
+  "peak_working_set_bytes": 983744512,
+  "conditions": "Windows CPU, 2 threads, 8 synthetic queries, concurrent regression tests, offline"
+}

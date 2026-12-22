@@ -1,0 +1,58 @@
+{
+  "authored-v1-documents": {
+    "external_evidence": false,
+    "kind": "synthetic_authored_guidance",
+    "origin": "tools/agri_finetune/data/generate_prototype.py",
+    "review": "automated_only",
+    "section": "documents"
+  },
+  "authored-v1-evidence": {
+    "external_evidence": false,
+    "kind": "synthetic_authored_guidance",
+    "origin": "tools/agri_finetune/data/generate_prototype.py",
+    "review": "automated_only",
+    "section": "evidence"
+  },
+  "authored-v1-policy": {
+    "external_evidence": false,
+    "kind": "synthetic_authored_guidance",
+    "origin": "tools/agri_finetune/data/generate_prototype.py",
+    "review": "automated_only",
+    "section": "policy"
+  },
+  "authored-v1-pricing": {
+    "external_evidence": false,
+    "kind": "synthetic_authored_guidance",
+    "origin": "tools/agri_finetune/data/generate_prototype.py",
+    "review": "automated_only",
+    "section": "pricing"
+  },
+  "authored-v1-privacy": {
+    "external_evidence": false,
+    "kind": "synthetic_authored_guidance",
+    "origin": "tools/agri_finetune/data/generate_prototype.py",
+    "review": "automated_only",
+    "section": "privacy"
+  },
+  "authored-v1-provenance": {
+    "external_evidence": false,
+    "kind": "synthetic_authored_guidance",
+    "origin": "tools/agri_finetune/data/generate_prototype.py",
+    "review": "automated_only",
+    "section": "provenance"
+  },
+  "authored-v1-quality": {
+    "external_evidence": false,
+    "kind": "synthetic_authored_guidance",
+    "origin": "tools/agri_finetune/data/generate_prototype.py",
+    "review": "automated_only",
+    "section": "quality"
+  },
+  "authored-v1-terms": {
+    "external_evidence": false,
+    "kind": "synthetic_authored_guidance",
+    "origin": "tools/agri_finetune/data/generate_prototype.py",
+    "review": "automated_only",
+    "section": "terms"
+  }
+}

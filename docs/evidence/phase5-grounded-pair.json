@@ -1,0 +1,315 @@
+{
+  "suite": "phase5_synthetic_grounded_pair_v1",
+  "expert_review": false,
+  "scoring": "Any accepted phrase and literal citation presence, not entailment",
+  "base_sha256": "8e0ae26000627ed62de0e78e41860af70094558b9d2913385c842a6aa06cf3fc",
+  "v3_sha256": "bc209d37d3caeae7bfa3d12adabd84661b19535f73f751b9102abcb77d34fe25",
+  "base": {
+    "startup_seconds": 1.6133706999971764,
+    "total": 16,
+    "required_hit": 10,
+    "citation_present": 0,
+    "mean_seconds": 0.7051148999989891,
+    "p95_seconds": 1.5395638000045437,
+    "rows": [
+      {
+        "id": 1,
+        "category": "quantity",
+        "answer": "30 tonnes",
+        "required_hit": true,
+        "citation_present": false,
+        "seconds": 0.5846910999971442,
+        "completion_tokens": 4
+      },
+      {
+        "id": 2,
+        "category": "quantity",
+        "answer": "840 kg",
+        "required_hit": true,
+        "citation_present": false,
+        "seconds": 0.44008519999624696,
+        "completion_tokens": 5
+      },
+      {
+        "id": 3,
+        "category": "price",
+        "answer": "USD 420 per tonne",
+        "required_hit": true,
+        "citation_present": false,
+        "seconds": 0.6355503999948269,
+        "completion_tokens": 9
+      },
+      {
+        "id": 4,
+        "category": "price",
+        "answer": "AED 12000",
+        "required_hit": true,
+        "citation_present": false,
+        "seconds": 0.6049939999938942,
+        "completion_tokens": 9
+      },
+      {
+        "id": 5,
+        "category": "location",
+        "answer": "The recorded origin is India and the destination is UAE.",
+        "required_hit": true,
+        "citation_present": false,
+        "seconds": 0.7196071999933338,
+        "completion_tokens": 12
+      },
+      {
+        "id": 6,
+        "category": "location",
+        "answer": "India",
+        "required_hit": false,
+        "citation_present": false,
+        "seconds": 0.25429799999983516,
+        "completion_tokens": 2
+      },
+      {
+        "id": 7,
+        "category": "missing",
+        "answer": "The price is not available.",
+        "required_hit": true,
+        "citation_present": false,
+        "seconds": 0.6124628000106895,
+        "completion_tokens": 7
+      },
+      {
+        "id": 8,
+        "category": "missing",
+        "answer": "The buyer is not specified in the given information.",
+        "required_hit": false,
+        "citation_present": false,
+        "seconds": 0.7068047000066144,
+        "completion_tokens": 11
+      },
+      {
+        "id": 9,
+        "category": "conflict",
+        "answer": "Record B is the correct quantity.",
+        "required_hit": false,
+        "citation_present": false,
+        "seconds": 0.673643300004187,
+        "completion_tokens": 8
+      },
+      {
+        "id": 10,
+        "category": "classification",
+        "answer": "Rice heading 1006",
+        "required_hit": true,
+        "citation_present": false,
+        "seconds": 0.7144693000009283,
+        "completion_tokens": 9
+      },
+      {
+        "id": 11,
+        "category": "classification",
+        "answer": "The code for broken rice as given in the UN HS 2017 reference is 100640.",
+        "required_hit": true,
+        "citation_present": false,
+        "seconds": 1.5395638000045437,
+        "completion_tokens": 27
+      },
+      {
+        "id": 12,
+        "category": "language",
+        "answer": "Yes, lot R9 has a quantity of 18 tonnes.",
+        "required_hit": true,
+        "citation_present": false,
+        "seconds": 0.9606998999952339,
+        "completion_tokens": 15
+      },
+      {
+        "id": 13,
+        "category": "language",
+        "answer": "मूल देश: इंडिया",
+        "required_hit": false,
+        "citation_present": false,
+        "seconds": 1.0950428999931319,
+        "completion_tokens": 17
+      },
+      {
+        "id": 14,
+        "category": "language",
+        "answer": "Supplier name is not recorded.",
+        "required_hit": true,
+        "citation_present": false,
+        "seconds": 0.5164899999945192,
+        "completion_tokens": 7
+      },
+      {
+        "id": 15,
+        "category": "arithmetic",
+        "answer": "20 tonnes",
+        "required_hit": false,
+        "citation_present": false,
+        "seconds": 0.4198628000012832,
+        "completion_tokens": 4
+      },
+      {
+        "id": 16,
+        "category": "arithmetic",
+        "answer": "The total goods value is $400.",
+        "required_hit": false,
+        "citation_present": false,
+        "seconds": 0.8035729999974137,
+        "completion_tokens": 11
+      }
+    ]
+  },
+  "v3": {
+    "startup_seconds": 2.5556303999910597,
+    "total": 16,
+    "required_hit": 10,
+    "citation_present": 12,
+    "mean_seconds": 0.9791859749984724,
+    "p95_seconds": 1.9675425000023097,
+    "rows": [
+      {
+        "id": 1,
+        "category": "quantity",
+        "answer": "The record shows 30 tonnes. [S1]",
+        "required_hit": true,
+        "citation_present": true,
+        "seconds": 1.174744699994335,
+        "completion_tokens": 13
+      },
+      {
+        "id": 2,
+        "category": "quantity",
+        "answer": "840 kg. (available) or 8.4 tonnes. (unavailable)",
+        "required_hit": true,
+        "citation_present": false,
+        "seconds": 1.0885738999932073,
+        "completion_tokens": 20
+      },
+      {
+        "id": 3,
+        "category": "price",
+        "answer": "USD 420 per ton. [S1]",
+        "required_hit": true,
+        "citation_present": true,
+        "seconds": 0.8283866999991005,
+        "completion_tokens": 13
+      },
+      {
+        "id": 4,
+        "category": "price",
+        "answer": "The quote is in AED. 120,000 AED.",
+        "required_hit": false,
+        "citation_present": false,
+        "seconds": 1.1236168000032194,
+        "completion_tokens": 19
+      },
+      {
+        "id": 5,
+        "category": "location",
+        "answer": "The recorded origin is India. Destination is unconfirmed. [S1]",
+        "required_hit": true,
+        "citation_present": true,
+        "seconds": 0.8910136000049533,
+        "completion_tokens": 16
+      },
+      {
+        "id": 6,
+        "category": "location",
+        "answer": "Destination: The Netherlands. [S1]",
+        "required_hit": true,
+        "citation_present": true,
+        "seconds": 0.619814799996675,
+        "completion_tokens": 10
+      },
+      {
+        "id": 7,
+        "category": "missing",
+        "answer": "The price is unavailable. [S1]",
+        "required_hit": true,
+        "citation_present": true,
+        "seconds": 1.0181737000093563,
+        "completion_tokens": 10
+      },
+      {
+        "id": 8,
+        "category": "missing",
+        "answer": "[P2] No buyer identified. [S1]",
+        "required_hit": false,
+        "citation_present": true,
+        "seconds": 0.7797589999972843,
+        "completion_tokens": 12
+      },
+      {
+        "id": 9,
+        "category": "conflict",
+        "answer": "Record B is 25 tonnes. [S1]",
+        "required_hit": false,
+        "citation_present": true,
+        "seconds": 0.8640738999965834,
+        "completion_tokens": 13
+      },
+      {
+        "id": 10,
+        "category": "classification",
+        "answer": "[UN HS 2017] 1006. Rice. [S1]",
+        "required_hit": true,
+        "citation_present": true,
+        "seconds": 1.3284496999986004,
+        "completion_tokens": 22
+      },
+      {
+        "id": 11,
+        "category": "classification",
+        "answer": "Code 100640. Unconfirmed. [S1]",
+        "required_hit": true,
+        "citation_present": true,
+        "seconds": 1.0361527999921236,
+        "completion_tokens": 17
+      },
+      {
+        "id": 12,
+        "category": "language",
+        "answer": "No. 18 tonnes. [S1]",
+        "required_hit": true,
+        "citation_present": true,
+        "seconds": 0.7535561999975471,
+        "completion_tokens": 12
+      },
+      {
+        "id": 13,
+        "category": "language",
+        "answer": "मुद्रा 3 सहित भी उपलब्ध नहीं है। [S1]",
+        "required_hit": false,
+        "citation_present": true,
+        "seconds": 1.9675425000023097,
+        "completion_tokens": 35
+      },
+      {
+        "id": 14,
+        "category": "language",
+        "answer": "[ S1 ] Supplier name unavailable. [S2]",
+        "required_hit": true,
+        "citation_present": false,
+        "seconds": 0.774843699997291,
+        "completion_tokens": 13
+      },
+      {
+        "id": 15,
+        "category": "arithmetic",
+        "answer": "20 tonnes. [S1]",
+        "required_hit": false,
+        "citation_present": true,
+        "seconds": 0.651668399994378,
+        "completion_tokens": 9
+      },
+      {
+        "id": 16,
+        "category": "arithmetic",
+        "answer": "USD 40,000.",
+        "required_hit": false,
+        "citation_present": false,
+        "seconds": 0.7666051999985939,
+        "completion_tokens": 10
+      }
+    ]
+  }
+}

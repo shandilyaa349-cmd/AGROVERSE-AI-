@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -86,7 +86,22 @@ class CompanyCreateOrUpdate(BaseModel):
     apeda_rcmc_number: Optional[str] = Field(default=None, max_length=60)
 
 
-class ProductCreate(BaseModel):
+Incoterm = Literal["EXW", "FCA", "CPT", "CIP", "DAP", "DPU", "DDP", "FAS", "FOB", "CFR", "CIF"]
+IncotermsEdition = Literal["2010", "2020"]
+
+
+class ProductTradeDetails(BaseModel):
+    # Quantity uses the listing's unit. All values are supplier-declared.
+    available_quantity: Optional[Decimal] = Field(default=None, ge=0, max_digits=14, decimal_places=3)
+    gst_rate_percent: Optional[Decimal] = Field(default=None, ge=0, le=100, max_digits=5, decimal_places=2)
+    incoterm: Optional[Incoterm] = None
+    incoterms_edition: Optional[IncotermsEdition] = None
+    named_place: Optional[str] = Field(default=None, max_length=160)
+    lead_time_days: Optional[int] = Field(default=None, ge=0, le=3650)
+    payment_terms: Optional[str] = Field(default=None, max_length=255)
+
+
+class ProductCreate(ProductTradeDetails):
     title: str = Field(min_length=3, max_length=220)
     category_slug: str = Field(min_length=2, max_length=80)
     hs_code: str = Field(min_length=4, max_length=20)
@@ -108,7 +123,7 @@ class ProductCreate(BaseModel):
     certifications: list[str] = Field(default_factory=list)
 
 
-class ProductUpdate(BaseModel):
+class ProductUpdate(ProductTradeDetails):
     title: Optional[str] = Field(default=None, min_length=3, max_length=220)
     category_slug: Optional[str] = Field(default=None, min_length=2, max_length=80)
     hs_code: Optional[str] = Field(default=None, min_length=4, max_length=20)
@@ -143,7 +158,7 @@ class ProductDisclosureOut(BaseModel):
     )
 
 
-class ProductOut(BaseModel):
+class ProductOut(ProductTradeDetails):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID

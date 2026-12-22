@@ -17,17 +17,23 @@ import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/components/LocaleProvider";
 import type { PaginatedResponse, ProductOut, SavedLeadOut } from "@/lib/types";
 import { ProductCard } from "@/components/ProductCard";
+import { PublicMarketListings, usePublicMarketPreview } from "@/components/PublicMarketListings";
 import { EmptyState, ErrorBanner, LoadingSkeleton } from "@/components/StateFeedback";
 import { HsSuggestInput } from "@/components/HsSuggestInput";
 import { PremiumServicesBanner } from "@/components/PremiumServicesBanner";
 import { downloadMarkdownReport } from "@/lib/export-utils";
+
+function liveCertification(value: string, includeDemo: boolean) {
+  const key = value.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return !includeDemo && (key === "globalgapdemo" || key === "globalgap") ? "GLOBALG.A.P." : value;
+}
 
 function ProductsContent() {
   const { t } = useI18n();
   const router = useRouter();
   const searchParams = useSearchParams();
   const searchParamsString = searchParams.toString();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, canSupply } = useAuth();
 
   const [q, setQ] = useState(searchParams.get("q") || "");
   const [category, setCategory] = useState(searchParams.get("category") || "");
@@ -40,7 +46,10 @@ function ProductsContent() {
   const [maxMoq, setMaxMoq] = useState(searchParams.get("max_moq") || "");
   const [minPriceUsd, setMinPriceUsd] = useState(searchParams.get("min_price_usd") || "");
   const [maxPriceUsd, setMaxPriceUsd] = useState(searchParams.get("max_price_usd") || "");
-  const [certification, setCertification] = useState(searchParams.get("certification") || "");
+  const [certification, setCertification] = useState(liveCertification(
+    searchParams.get("certification") || "", searchParams.get("include_demo") === "true"));
+  const [legacyCertificationNotice, setLegacyCertificationNotice] = useState(
+    () => /global\s*gap[\s._-]*demo/i.test(searchParams.get("certification") || "") && searchParams.get("include_demo") !== "true");
   const [unit, setUnit] = useState(searchParams.get("unit") || "");
   const [availability, setAvailability] = useState(searchParams.get("availability") || "");
   const [verificationStatus, setVerificationStatus] = useState(
@@ -90,7 +99,15 @@ function ProductsContent() {
       setMaxMoq(params.get("max_moq") || "");
       setMinPriceUsd(params.get("min_price_usd") || "");
       setMaxPriceUsd(params.get("max_price_usd") || "");
-      setCertification(params.get("certification") || "");
+      const incomingCert = params.get("certification") || "";
+      const demoEnabled = params.get("include_demo") === "true";
+      if (/global\s*gap[\s._-]*demo/i.test(incomingCert) && !demoEnabled) {
+        setLegacyCertificationNotice(true);
+        params.set("certification", "GLOBALG.A.P.");
+        params.delete("page");
+        router.replace(`/products?${params.toString()}`, { scroll: false });
+      }
+      setCertification(liveCertification(incomingCert, demoEnabled));
       setUnit(params.get("unit") || "");
       setAvailability(params.get("availability") || "");
       setVerificationStatus(params.get("verification_status") || "");
@@ -102,7 +119,7 @@ function ProductsContent() {
     return () => {
       active = false;
     };
-  }, [searchParamsString]);
+  }, [searchParamsString, router]);
 
   useEffect(() => {
     if (syncingFromUrl.current) {
@@ -226,6 +243,12 @@ function ProductsContent() {
   );
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
+  // Public price pages cannot substantiate certification, stock, geography or MOQ filters.
+  const showPublicAlternatives = !loading && !error && items.length === 0 && !includeDemo &&
+    (!q.trim() || /^(?:basmati\s+rice|rice|basmati)$/i.test(q.trim())) && (!category || category === "rice") &&
+    !originCountry && !destinationCountry && !hsCode && !minMoq && !maxMoq && !minPriceUsd && !maxPriceUsd &&
+    !unit && !availability && !verificationStatus;
+  const publicPreview = usePublicMarketPreview(showPublicAlternatives);
 
   useEffect(() => {
     if (!data) return;
@@ -357,6 +380,10 @@ function ProductsContent() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {(!isAuthenticated || canSupply) && <Link
+            href={isAuthenticated ? "/dashboard?workspace=manage#product-manager" : "/auth/login?next=%2Fdashboard%3Fworkspace%3Dmanage%23product-manager"}
+            className="btn-primary inline-flex min-h-[44px] sm:min-h-[36px] items-center px-3 py-2 text-xs"
+          >List a product</Link>}
           <button
             type="button"
             onClick={() => setShowFilters((v) => !v)}
@@ -731,6 +758,10 @@ function ProductsContent() {
         </aside>
 
         <section ref={resultsRef} tabIndex={-1} aria-label="Product results" className="min-w-0 scroll-mt-24">
+          {legacyCertificationNotice && <p role="status" className="mb-4 rounded-lg border border-line bg-canvas p-3 text-sm text-muted">
+            The sample-only GlobalGAP filter was changed to GLOBALG.A.P. for live search. Supplier declarations still require verification.
+            <button type="button" className="ml-2 font-semibold text-brand underline" onClick={() => setLegacyCertificationNotice(false)}>Dismiss</button>
+          </p>}
           {activeFilters.length > 0 && (
             <div className="mb-4 flex flex-wrap gap-2" aria-label="Applied filters">
               {activeFilters.map((filter) => (
@@ -825,6 +856,13 @@ function ProductsContent() {
               )}
             </>
           )}
+          {showPublicAlternatives && <div className="mt-6">
+            <h2 className="text-lg font-semibold text-ink">Public basmati price references</h2>
+            <p className="mt-1 text-sm text-muted">External supplier pages for comparison. These references do not satisfy the marketplace certification filter.</p>
+            {publicPreview.data?.products.length ? <PublicMarketListings kind="products" data={publicPreview.data} /> :
+              <p role="status" className="mt-2 text-sm text-muted">{publicPreview.failed || publicPreview.data?.status === "disabled"
+                ? "Public source checks are unavailable." : publicPreview.data?.status === "checked" ? "No current public price references could be checked." : "Checking public supplier pages…"}</p>}
+          </div>}
         </section>
       </div>
 

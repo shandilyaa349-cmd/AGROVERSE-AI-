@@ -68,13 +68,17 @@ export function AskResultsPane({
   setBrowserSession,
   monitors,
   monitorRuns,
+  selectedMonitorId,
   onSelectMonitorRuns,
   datasets,
   activeDataset,
   onSelectDataset,
   onFetchUrlFromSearch,
+  onSearchPublicLeads,
   onRefreshMonitors,
   onRefreshDatasets,
+  onQuickAction,
+  submitting = false,
   contractRuns = [],
   escalationRuns = [],
   onInspectDocument = () => undefined,
@@ -93,13 +97,17 @@ export function AskResultsPane({
   setBrowserSession: (s: BrowserSession | null) => void;
   monitors: MonitorRule[];
   monitorRuns: MonitorRun[];
+  selectedMonitorId: string | null;
   onSelectMonitorRuns: (ruleId: string) => void;
   datasets: DatasetDefinition[];
   activeDataset: DatasetDefinition | null;
   onSelectDataset: (datasetId: string) => void;
   onFetchUrlFromSearch: (url: string) => void;
+  onSearchPublicLeads?: () => void;
   onRefreshMonitors: () => void;
   onRefreshDatasets: () => void;
+  onQuickAction: (kind: "start_browser" | "create_monitor" | "create_dataset", params: Record<string, unknown>) => void;
+  submitting?: boolean;
   contractRuns?: ContractTrackerRunSummary[];
   escalationRuns?: SupportEscalationRunSummary[];
   onInspectDocument?: (citation: AskCitation) => void;
@@ -114,6 +122,11 @@ export function AskResultsPane({
   const [reviewNote, setReviewNote] = useState("");
   const [reviewPending, setReviewPending] = useState(false);
   const [browserActionUrl, setBrowserActionUrl] = useState("");
+  const [monitorName, setMonitorName] = useState("");
+  const [monitorTarget, setMonitorTarget] = useState("");
+  const [monitorType, setMonitorType] = useState<"topic" | "url">("topic");
+  const [datasetName, setDatasetName] = useState("");
+  const [datasetPrompt, setDatasetPrompt] = useState("");
   const [savingCompany, setSavingCompany] = useState<string | null>(null);
   const [browserSelector, setBrowserSelector] = useState("");
   const [browserScreenshotSrc, setBrowserScreenshotSrc] = useState<string | null>(null);
@@ -230,7 +243,7 @@ export function AskResultsPane({
     if (!results) return "Waiting for the research results.";
     if (discoveredCompanies.length) return "Review each company’s sources and trading role before contacting it." +
       (missingSummary ? " Verify missing details independently." : "");
-    if (portalsOnly) return "Only official portals were found. They provide background information but do not identify trading partners. Use Fetch with a public company page to check a specific lead.";
+    if (portalsOnly) return "Only background portals were found. Search public company websites to look for relevant leads and published contacts.";
     if (fetchedResults.length && fetchedResults.every((item) => item.ok === false || item.error)) return "No pages could be read. Review the fetch errors or try another public company URL.";
     if (sourceCount) return "No company matched the available evidence. Review the sources or try a broader market.";
     return "No sources matched this request. Check the country and site filters, or use Fetch with a public company URL.";
@@ -437,6 +450,19 @@ export function AskResultsPane({
               )}
             </div>
           </div>
+          {onSearchPublicLeads && status && ["completed", "partial"].includes(status) && (
+            <div className="mt-3 rounded-md border border-line bg-paper p-3">
+              <button type="button" onClick={onSearchPublicLeads} className="btn-primary px-3 py-2 text-xs">
+                Search public company websites
+              </button>
+              <p className="mt-2 text-[11px] text-muted">
+                Continues checking public company pages until the requested number of distinct leads with a published
+                business email or phone is found, or the research limits are reached. Research can check up to 600 pages
+                and make up to 128 searches over 15 minutes.
+                This request uses no paid AI providers. Maps links open manual searches.
+              </p>
+            </div>
+          )}
 
           {results && status !== "running" && status !== "queued" && <div className="mt-3 grid gap-2 sm:grid-cols-4">
             <div className="rounded-md border border-line bg-paper px-2.5 py-2">
@@ -643,7 +669,7 @@ export function AskResultsPane({
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <a
-                          href={item.url}
+                          href={safeExternalUrl(item.url) || undefined}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 font-semibold text-brand hover:underline"
@@ -655,8 +681,9 @@ export function AskResultsPane({
                       </div>
                       <button
                         type="button"
+                        disabled={submitting || !safeExternalUrl(item.url)}
                         onClick={() => onFetchUrlFromSearch(item.url)}
-                        className="btn-secondary px-2.5 py-1 text-[11px]"
+                        className="btn-secondary px-2.5 py-1 text-[11px] disabled:opacity-50"
                       >
                         Fetch URL
                       </button>
@@ -688,14 +715,14 @@ export function AskResultsPane({
                         <SourceAuthorityBadge tier={tier} />
                       </div>
                       <span className="rounded bg-paper px-2 py-0.5 text-[11px]">
-                        HTTP {fr.status ?? "err"}
+                        {fr.http_status ?? fr.status ? `HTTP ${fr.http_status ?? fr.status}` : fr.ok ? "Fetched" : "Fetch failed"}
                       </span>
                     </div>
                     {fr.error ? (
                       <p className="mt-1 text-danger">{fr.error}</p>
                     ) : (
                       <pre className="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap rounded border border-line bg-paper p-2 font-sans text-[11px] text-ink">
-                        {fr.content || "No text content extracted."}
+                        {fr.content?.replace(/<\/?untrusted_external_data[^>]*>/g, "").trim() || "No text content extracted."}
                       </pre>
                     )}
                   </div>
@@ -710,7 +737,7 @@ export function AskResultsPane({
       {/* Tab: Contract Tracker Timeline */}
       {activeTab === "contracts" && (
         <ContractTrackerView
-          activeJobId={activeJob?.id}
+          activeJobId={results?.job.id || activeJob?.id}
           tracker={results?.contract_tracker}
           history={contractRuns}
           onInspectDocument={onInspectDocument}
@@ -721,7 +748,7 @@ export function AskResultsPane({
       {/* Tab: Support Escalations Review Log */}
       {activeTab === "escalations" && (
         <SupportEscalationView
-          activeJobId={activeJob?.id}
+          activeJobId={results?.job.id || activeJob?.id}
           escalation={results?.support_escalation}
           history={escalationRuns}
           onInspectDocument={onInspectDocument}
@@ -734,9 +761,16 @@ export function AskResultsPane({
       {activeTab === "browser" && (
         <div className="space-y-3 text-xs">
           {!browserSession ? (
-            <p className="text-muted">
-              Select Browser mode and run with a permitted public URL to start an isolated Playwright Chromium session.
-            </p>
+            <form className="space-y-2 rounded-lg border border-line bg-canvas p-3" onSubmit={(event) => {
+              event.preventDefault();
+              if (safeExternalUrl(browserActionUrl)) onQuickAction("start_browser", { start_url: browserActionUrl, timeout_minutes: 15 });
+            }}>
+              <p className="text-muted">Open a public website in an isolated browser. Private addresses and logins are unavailable.</p>
+              <label className="block font-semibold text-ink">Public URL
+                <input type="url" required value={browserActionUrl} onChange={e => setBrowserActionUrl(e.target.value)} placeholder="https://example.org" className="input-dark mt-1 w-full" />
+              </label>
+              <button type="submit" disabled={!safeExternalUrl(browserActionUrl)} className="btn-primary px-3 py-2 disabled:opacity-50">Start browser</button>
+            </form>
           ) : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-canvas p-3">
@@ -754,7 +788,7 @@ export function AskResultsPane({
                   onClick={() =>
                     void askApi
                       .stopBrowserSession(browserSession.id)
-                      .then((s) => setBrowserSession(s))
+                      .then(() => { setBrowserSession(null); onNotice("Browser session stopped."); })
                       .catch(onError)
                   }
                   className="btn-secondary px-3 py-1.5 text-xs text-danger"
@@ -823,6 +857,24 @@ export function AskResultsPane({
       {/* Tab 4: Monitors */}
       {activeTab === "monitors" && (
         <div className="space-y-3 text-xs">
+          <details className="rounded-lg border border-line bg-canvas p-3">
+            <summary className="cursor-pointer font-semibold text-brand">Create monitor</summary>
+            <form className="mt-3 space-y-2" onSubmit={event => {
+              event.preventDefault();
+              onQuickAction("create_monitor", { name: monitorName.trim(), target_type: monitorType, target_value: monitorTarget.trim(),
+                condition_prompt: "Report new publicly documented information about this topic.", cadence_minutes: 1440, notify_in_app: true });
+            }}>
+              <label className="block">Monitor name<input required minLength={2} maxLength={200} value={monitorName} onChange={e => setMonitorName(e.target.value)} className="input-dark mt-1 w-full" /></label>
+              <label className="block">Monitor type
+                <select value={monitorType} onChange={e => setMonitorType(e.target.value as "topic" | "url")} className="input-dark mt-1 w-full">
+                  <option value="topic">Research topic</option><option value="url">Public URL</option>
+                </select>
+              </label>
+              <label className="block">{monitorType === "url" ? "Public URL" : "Public research topic"}<input type={monitorType === "url" ? "url" : "text"} required minLength={2} maxLength={500} value={monitorTarget} onChange={e => setMonitorTarget(e.target.value)} className="input-dark mt-1 w-full" /></label>
+              <p className="text-muted">Runs daily using configured permissions and limits. Alerts stay in the app.</p>
+              <button type="submit" className="btn-primary px-3 py-2">Create monitor</button>
+            </form>
+          </details>
           {monitors.length === 0 ? (
             <p className="text-muted">
               Use Monitor mode to watch a source or schedule recurring customer research that refreshes its tenant-owned dataset.
@@ -845,14 +897,16 @@ export function AskResultsPane({
                         onClick={() =>
                           void askApi
                             .runMonitorNow(m.id)
-                            .then(() => {
-                              onNotice(m.target_type === "rfq_watch" ? `Research for "${m.name}" was queued.` : `Monitor "${m.name}" executed.`);
+                            .then((run) => {
+                              if (run.status === "failed") onError(new Error(("diff_summary" in run && run.diff_summary) || "Monitor run failed."));
+                              else onNotice(run.status === "queued" ? `Research for "${m.name}" was queued.` : `Monitor "${m.name}" checked.`);
                               onSelectMonitorRuns(m.id);
                               onRefreshMonitors();
                             })
                             .catch(onError)
                         }
-                        className="btn-primary px-2.5 py-1 text-[11px]"
+                        disabled={m.status !== "active"}
+                        className="btn-primary px-2.5 py-1 text-[11px] disabled:opacity-50"
                       >
                         Run Now
                       </button>
@@ -896,9 +950,10 @@ export function AskResultsPane({
             </div>
           )}
 
-          {monitorRuns.length > 0 && (
+          {selectedMonitorId && (
             <div className="rounded-lg border border-line bg-paper p-3">
-              <h4 className="font-semibold text-ink">Monitor Run Diffs</h4>
+              <h4 className="font-semibold text-ink">Run history · {monitors.find(m => m.id === selectedMonitorId)?.name || "Monitor"}</h4>
+              {monitorRuns.length === 0 && <p className="mt-1 text-muted">No runs recorded yet.</p>}
               <ul className="mt-2 space-y-1">
                 {monitorRuns.map((r) => (
                   <li key={r.id} className="rounded bg-canvas px-2.5 py-1.5 text-[11px]">
@@ -915,6 +970,19 @@ export function AskResultsPane({
       {/* Tab 5: Datasets */}
       {activeTab === "datasets" && (
         <div className="space-y-3 text-xs">
+          <details className="rounded-lg border border-line bg-canvas p-3">
+            <summary className="cursor-pointer font-semibold text-brand">Create dataset</summary>
+            <form className="mt-3 space-y-2" onSubmit={event => {
+              event.preventDefault();
+              onQuickAction("create_dataset", { name: datasetName.trim(), prompt: datasetPrompt.trim(),
+                schema_json: ["company", "country", "commodity", "source_url"].map(name => ({ name })), target_count: 10 });
+            }}>
+              <label className="block">Dataset name<input required minLength={2} maxLength={200} value={datasetName} onChange={e => setDatasetName(e.target.value)} className="input-dark mt-1 w-full" /></label>
+              <label className="block">Research objective<textarea required minLength={2} maxLength={2000} value={datasetPrompt} onChange={e => setDatasetPrompt(e.target.value)} className="input-dark mt-1 w-full" /></label>
+              <p className="text-muted">Creates a private dataset with company, country, commodity and source URL fields.</p>
+              <button type="submit" className="btn-primary px-3 py-2">Create dataset</button>
+            </form>
+          </details>
           <div className="flex flex-wrap gap-2">
             {datasets.map((ds) => (
               <button
@@ -1084,7 +1152,7 @@ export function AskResultsPane({
                           {safeExternalUrl(comp.website) && <div><a className="font-normal text-brand underline"
                             href={safeExternalUrl(comp.website) || undefined} target="_blank" rel="noopener noreferrer">Observed website</a></div>}
                         </th>
-                        <td className="px-3 py-2">{[comp.city, comp.country_code].filter(Boolean).join(", ") || "Unconfirmed"}</td>
+                        <td className="px-3 py-2">{[comp.city, comp.country_code].filter(value => value && !["XX", "UNK"].includes(value.toUpperCase())).join(", ") || "Unconfirmed"}</td>
                         <td className="max-w-xs px-3 py-2">{evidence?.excerpt || "Not recorded"}
                           {evidence?.record_period && <div className="text-muted">Published {evidence.record_period}</div>}
                         </td>
@@ -1164,8 +1232,11 @@ export function AskResultsPane({
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <h4 className="text-sm font-semibold text-ink">{comp.legal_name}</h4>
+                    {comp.has_direct_public_contact && <p className="text-[11px] text-brand">
+                      Direct public contact source · company website self-identification checked
+                    </p>}
                     <p className="text-[11px] text-muted">
-                      {[comp.city, comp.country_code].filter(Boolean).join(", ")} · {comp.company_type} ·{" "}
+                      {[comp.city, comp.country_code].filter(value => value && !["XX", "UNK"].includes(value.toUpperCase())).join(", ") || "Country unconfirmed"} · {comp.company_type} ·{" "}
                       Activity: <strong>{comp.buyer_activity_status || "unknown"}</strong> ·{" "}
                       Verification: <strong>{comp.verification_state || "discovered"}</strong>
                     </p>
@@ -1301,6 +1372,14 @@ export function AskResultsPane({
               </article>
             ))
           )}
+        </div>
+      )}
+      {tabs.findIndex(tab => tab.id === activeTab) < tabs.length - 1 && (
+        <div className="mt-4 flex justify-end border-t border-line pt-3">
+          <button type="button" className="btn-secondary px-3 py-2"
+            onClick={() => setActiveTab(tabs[tabs.findIndex(tab => tab.id === activeTab) + 1].id)}>
+            Next: {tabs[tabs.findIndex(tab => tab.id === activeTab) + 1].label}
+          </button>
         </div>
       )}
     </section>

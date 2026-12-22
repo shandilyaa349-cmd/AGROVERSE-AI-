@@ -309,6 +309,7 @@ export interface DiscoveredCompany {
   price_summary?: string | null;
   verification_state?: string;
   approval_status?: string;
+  has_direct_public_contact?: boolean;
   contacts?: ContactObservation[];
   registry_checks?: RegistryCheck[];
   evidence?: EvidenceObservation[];
@@ -327,6 +328,7 @@ export interface FetchResultItem {
   url: string;
   ok?: boolean;
   status?: number | null;
+  http_status?: number | null;
   format?: string;
   content?: string | null;
   title?: string | null;
@@ -346,8 +348,24 @@ export interface BuyingRequirement {
   evidence: { title: string; commodity: string; reference?: string | null };
 }
 
+export interface PublicPriceRow {
+  supplier: string;
+  commodity: string;
+  product: string;
+  price: string;
+  currency: string;
+  unit: string;
+  unit_price: number | null;
+  moq: string;
+  basis: string;
+  source_url: string;
+  checked_at: string;
+  unusual: boolean;
+}
+
 export interface AskJobResults {
   job: AskJob;
+  fetch_parent_job_id?: string | null;
   agent_template?: string | null;
   reasoning_effort?: AskReasoningEffort | null;
   sub_questions?: string[];
@@ -357,6 +375,7 @@ export interface AskJobResults {
   support_escalation?: SupportEscalationResult | null;
   document_citations?: AskCitation[];
   answer_markdown?: string | null;
+  public_price_rows?: PublicPriceRow[];
   report_markdown?: string | null;
   coverage?: string | null;
   limitations?: string[];

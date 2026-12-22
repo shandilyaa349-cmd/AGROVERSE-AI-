@@ -34,3 +34,18 @@ Paths grouped after a directory prefix refer to that directory. The working tree
 Synthetic PostgreSQL acceptance tests cover submission, independent review, restricted evidence access, expiry, duplicate listings, invalid HS codes, buyer RFQ consent and AI dataset review. Local browser smoke tests use mocked responses at 390, 768 and 1440 pixels. Live registries, document authenticity, national tariff classifications and moderation policy require authorized staging verification. No production access, deployment, email delivery or paid API calls were performed.
 
 The full isolated backend run passed 333 tests with 3 skipped. After the final duplicate-detection and source-display changes, the focused marketplace and ASK run passed 14 tests. Frontend ESLint, TypeScript, two auth unit tests and the production build passed. The local browser smoke test passed at all three widths. Ruff passed on the changed Python files and Alembic reported a single head.
+
+## Listing trade details
+
+Suppliers can open the product form from the marketplace’s **List a product**
+action or `/dashboard?workspace=manage#product-manager`. The form accepts
+optional available quantity in the listing unit, GST percentage, Incoterm and
+edition, named place, lead time and payment terms. Company GSTIN remains in the
+company profile. These are supplier-declared values and do not verify tax
+applicability or registration.
+
+Product inquiries can include requested quantity, unit, destination, preferred
+trade terms and selected confirmation topics. Sending requires explicit review
+and uses the existing inquiry permissions. No Google Forms account is connected.
+The listing migration is `6d82f9a4c1e7`. The isolated migration and listing
+create/update, validation and cross-organization denial tests passed.

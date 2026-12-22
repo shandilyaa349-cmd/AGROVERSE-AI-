@@ -82,7 +82,12 @@ from app.schemas.ask import (
 from app.security.sanitization import AllowedUploadPolicy, UploadValidationError, validate_upload
 from app.services.ai_providers import ProviderError, require_vision, validate_request_selection
 from app.services.ask_documents import DocumentExtractionError, chunk_extracted_pages, extract_document
-from app.services.ask_embeddings import EmbeddingProviderError, embed_texts, embedding_fingerprint
+from app.services.ask_embeddings import (
+    EmbeddingProviderError,
+    embed_texts,
+    embedding_fingerprint,
+    private_embeddings_allowed,
+)
 from app.services.ask_mcp_bridge import execute_tenant_mcp_step
 from app.services.ask_reports import build_ask_report_pdf
 from app.services.ask_store import export_dataset_bytes, populate_dataset_rows
@@ -110,6 +115,7 @@ from app.trade_ai.ask import OllamaChatClient
 from app.trade_ai.ask.integrations import integrations_feature_enabled
 from app.trade_ai.ask.mcp_client import mcp_client_enabled
 from app.trade_ai.ask.mcp_server import mcp_server_enabled
+from app.trade_ai.ask.orchestrator import direct_public_contacts
 from app.trade_ai.ask.schemas import RequirementFilters, SearchRequest
 from app.trade_ai.ask.sourcing_sources import current_requirement_status, directory_references
 from app.trade_ai.ask.tinyfish_client import TinyFishClient, TinyFishProviderError
@@ -326,7 +332,7 @@ async def _index_private_ask_document(
         else:
             extracted_pages = extract_document(validated.safe_filename, validated.content_type, data)
             chunks = chunk_extracted_pages(extracted_pages)
-            vectors = embed_texts([chunk["content"] for chunk in chunks])
+            vectors = embed_texts([chunk["content"] for chunk in chunks]) if private_embeddings_allowed() else None
     except UploadValidationError as exc:
         code = (
             status.HTTP_413_CONTENT_TOO_LARGE
@@ -1164,6 +1170,18 @@ def get_ask_job_results(
         str(c.id),
     ))
     summary = dict(job.result_summary or {})
+    fetch_parent_job_id = None
+    extra = (job.query_params or {}).get("extra_params") or {}
+    if extra.get("public_fetch_only") is True and extra.get("web_consent") is True:
+        try:
+            parent_id = uuid.UUID(str(extra.get("fetch_parent_job_id")))
+            parent = db.get(ResearchJob, parent_id)
+            if (parent and parent.id != job.id and parent.organization_id == auth.org_id
+                    and parent.requested_by_user_id == auth.user_id
+                    and parent.conversation_id == job.conversation_id):
+                fetch_parent_job_id = str(parent.id)
+        except (ValueError, TypeError):
+            pass
     document_citations = list(summary.get("document_citations") or [])
     if not document_citations and job.conversation_id is not None:
         msg = (
@@ -1178,6 +1196,7 @@ def get_ask_job_results(
 
     return {
         "job": AskJobOut.model_validate(job).model_dump(mode="json"),
+        "fetch_parent_job_id": fetch_parent_job_id,
         "agent_template": summary.get("agent_template") or (job.query_params or {}).get("agent_template"),
         "reasoning_effort": summary.get("reasoning_effort") or (job.query_params or {}).get("reasoning_effort"),
         "sub_questions": summary.get("sub_questions", []),
@@ -1190,6 +1209,7 @@ def get_ask_job_results(
         "answer_markdown": summary.get("answer_markdown", ""),
         "plan_steps": summary.get("plan_steps", []),
         "search_requirements": summary.get("search_requirements", {}),
+        "public_price_rows": summary.get("public_price_rows", []),
         "search_results": summary.get("search_results", []),
         "fetch_results": summary.get("fetch_results", []),
         "buying_requirements": [{**r, "status": current_requirement_status(r)}
@@ -1210,6 +1230,11 @@ def get_ask_job_results(
                 "hs_codes_json": c.hs_codes_json,
                 "verification_state": c.verification_state,
                 "approval_status": c.approval_status,
+                "has_direct_public_contact": bool(direct_public_contacts(
+                    c.website, c.legal_name, c.country_code,
+                    [ct for ct in contacts if ct.discovered_company_id == c.id],
+                    [e for e in evidences if e.discovered_company_id == c.id],
+                )),
                 "evidence": [
                     {"field_name": e.field_name, "field_value": e.field_value, "source_url": e.source_url,
                      "source_type": e.source_type, "provider_name": e.provider_name, "excerpt": e.excerpt,
@@ -1453,7 +1478,7 @@ def reindex_ask_document(document_id: uuid.UUID, request: Request,
     ).first()
     if intelligence_document and intelligence_document[0] != auth.user_id:
         raise HTTPException(status_code=404, detail="ASK document not found.")
-    if intelligence_document and not local_embeddings_allowed():
+    if not private_embeddings_allowed() or (intelligence_document and not local_embeddings_allowed()):
         raise HTTPException(status_code=403, detail="This document requires a local embedding provider.")
     chunks = db.query(AskDocumentChunk).filter(AskDocumentChunk.document_id == doc.id,
         AskDocumentChunk.organization_id == auth.org_id).order_by(AskDocumentChunk.chunk_index).all()
@@ -1827,7 +1852,7 @@ def shortlist_research_company(company_id: uuid.UUID, auth: AuthContext = Depend
                     discovered_company_id=company.id).limit(30).all())
         from app.trade_ai.ask.orchestrator import supported_business_contact
         contacts = [
-            c for c in observed_contacts if supported_business_contact(c, evidence)
+            c for c in observed_contacts if supported_business_contact(c, evidence, company.legal_name)
         ]
         for contact in contacts:
             sources.append({"url": contact.source_url, "field": f"public_{contact.contact_type}",
@@ -2308,6 +2333,14 @@ def get_ask_providers_status(
         ) else ("model_missing" if reachable else "unavailable")
     elif embedding_provider == "openai_compatible":
         embedding_status = "configured_unverified" if settings.ASK_ALLOW_PAID_PROVIDERS else "disabled"
+    elif embedding_provider == "native":
+        from app.services.ask_embeddings import EmbeddingProviderError
+        from app.trade_ai.ask.native_embeddings import configured_embeddings
+        try:
+            configured_embeddings()
+            embedding_status = "connected"
+        except EmbeddingProviderError:
+            embedding_status = "unavailable"
     searx_status = "connected" if settings.SEARXNG_BASE_URL else "not_configured"
     tinyfish = TinyFishClient()
     pw_status = "connected"

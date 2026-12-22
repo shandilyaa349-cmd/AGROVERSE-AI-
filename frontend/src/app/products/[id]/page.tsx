@@ -119,10 +119,10 @@ export default function ProductDetailPage() {
           </p>
 
           <div className="mt-4">
-            <TrustBoundaryNotice title="Listing disclosure">
-              This is a marketplace listing. Availability, price, quantity, certifications, and shipping ability are
-              supplier-declared until confirmed through evidence, a quote, and an agreed order. Government trade
-              statistics describe market activity; they do not verify this product.
+            <TrustBoundaryNotice title="Supplier-provided details" tone="info">
+              Price, availability, minimum order, certifications and shipping details are supplied by the seller.
+              Confirm them with the supplier before ordering. {" "}
+              <a href="#product-inquiry" className="font-semibold text-brand underline">Request confirmation</a>
             </TrustBoundaryNotice>
           </div>
 
@@ -215,16 +215,19 @@ export default function ProductDetailPage() {
           )}
 
           {product.certifications && product.certifications.length > 0 && (
-            <div className="mt-4 flex flex-wrap gap-2">
+            <div className="mt-4">
+              <p className="mb-2 text-xs font-semibold text-muted">Supplier-declared certifications</p>
+              <div className="flex flex-wrap gap-2">
               {product.certifications.map((cert) => (
                 <Link
                   key={cert}
-                  href={`/products?certification=${encodeURIComponent(cert)}`}
+                  href={`/products?certification=${encodeURIComponent(cert)}${product.is_demo ? "&include_demo=true" : ""}`}
                   className="inline-flex min-h-[34px] items-center gap-1 rounded-full border border-[#00d084]/40 bg-[#00d084]/12 px-3 py-1 text-xs font-medium text-brand hover:bg-[#00d084]/20"
                 >
                   <ShieldCheck className="h-3.5 w-3.5" /> {cert}
                 </Link>
               ))}
+              </div>
             </div>
           )}
         </section>
@@ -242,6 +245,11 @@ export default function ProductDetailPage() {
               </div>
               <div><dt>Origin</dt><dd>{[product.origin_state, getCountryName(product.origin_country)].filter(Boolean).join(", ")}</dd></div>
               <div><dt>Availability</dt><dd className="capitalize">{product.availability_status.replaceAll("_", " ")}</dd></div>
+              <div><dt>Available quantity</dt><dd>{product.available_quantity == null ? "Not provided" : `${product.available_quantity} ${product.unit}`}</dd></div>
+              <div><dt>GST rate</dt><dd>{product.gst_rate_percent == null ? "Not provided" : `${product.gst_rate_percent}%`}</dd></div>
+              <div><dt>Incoterm</dt><dd>{product.incoterm ? [product.incoterm, product.named_place, product.incoterms_edition].filter(Boolean).join(" · ") : "Not provided"}</dd></div>
+              <div><dt>Lead time</dt><dd>{product.lead_time_days == null ? "Not provided" : `${product.lead_time_days} days`}</dd></div>
+              <div><dt>Payment terms</dt><dd>{product.payment_terms || "Not provided"}</dd></div>
             </dl>
           </section>
           <div className="panel p-5">

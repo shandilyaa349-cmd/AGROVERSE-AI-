@@ -25,7 +25,7 @@ from app.services.audit import record_audit_log
 from app.services.workspace_policy import role_for
 
 router = APIRouter(prefix="/ai-providers", tags=["AI providers"])
-ProviderId = Literal["gemini", "groq", "nvidia", "openrouter", "openai", "anthropic", "ollama"]
+ProviderId = Literal["gemini", "groq", "nvidia", "openrouter", "openai", "anthropic", "ollama", "agroverse_native"]
 
 
 def context(auth: AuthContext = Depends(get_current_auth), db=Depends(get_rls_db)):
@@ -91,7 +91,7 @@ def update_provider(provider: ProviderId, body: SettingsUpdate, ctx=Depends(mana
     except ProviderError as exc:
         raise HTTPException(422, str(exc)) from exc
     key = body.api_key.get_secret_value().strip() if body.api_key else ""
-    if len(key) > 4096 or (key and provider == "ollama") or (key and body.remove_key):
+    if len(key) > 4096 or (key and PROVIDERS[provider].local) or (key and body.remove_key):
         raise HTTPException(422, "Invalid credential update.")
     row = db.get(AIProviderSetting, (auth.org_id, provider))
     previous_url = row.base_url if row else None
@@ -173,6 +173,11 @@ def assist_draft(body: DraftAssistance, auth=Depends(require_trade_capability("b
         provider, model = body.selection.get("selected_provider"), body.selection.get("selected_model")
         prompt = ("Draft an editable RFQ description using only these supplied fields. Do not publish.\n"
                   + json.dumps(body.fields.model_dump(mode="json", exclude_none=True)))
+        if body.fields.quantity is not None and body.fields.unit:
+            # Keep the quantity and unit adjacent for literal evidence validation.
+            # JSON separates them into different properties.
+            prompt += f"\nRequested quantity: {body.fields.quantity:f} {body.fields.unit}."
+        prompt += "\nDo not add prices, quantities, contacts or other facts that were not supplied."
         if "routing" in body.selection:
             routing = parse_request(body.selection["routing"]).model_copy(update={"data_class": "private"})
             manual = provider + "|" + model if provider and model else None
@@ -202,14 +207,22 @@ def assist_draft(body: DraftAssistance, auth=Depends(require_trade_capability("b
                         raise ProviderError("invalid_response") from exc
                 return complete(db, auth.org_id, p, m, key in budgets, prompt + instruction,
                     max_tokens=180, cloud_budget_usd=budgets.get(key, 0), request_type="rfq", data_class="private",
-                    validate_output=validate if structured else None)
+                    validate_output=validate if structured else None,
+                    output_schema=RFQSuggestion.model_json_schema() if structured and p == "agroverse_native" else None)
             (answer, used, _), _ = run_with_recovery(primary, fallbacks, config_for(db, auth.org_id), execute)
         else:
             if not provider or not model:
                 raise ProviderError("invalid_selection")
+            def validate_manual(answer: str) -> str:
+                try:
+                    return RFQSuggestion.model_validate_json(answer).description
+                except ValueError as exc:
+                    raise ProviderError("invalid_response") from exc
             answer, used, _ = complete(db, auth.org_id, provider, model,
                 body.selection.get("cloud_consent") is True, prompt, max_tokens=180,
-                cloud_budget_usd=body.selection.get("cloud_budget_usd") or 0, request_type="rfq")
+                cloud_budget_usd=body.selection.get("cloud_budget_usd") or 0, request_type="rfq",
+                validate_output=validate_manual if provider == "agroverse_native" else None,
+                output_schema=RFQSuggestion.model_json_schema() if provider == "agroverse_native" else None)
         db.commit()
         return {"description": answer[:4000], "provider": used}
     except ProviderError as exc:

@@ -396,7 +396,7 @@ export function SupportEscalationView({
     entries.push({ jobId: activeJobId, data: escalation });
   }
   for (const row of history) {
-    if (row.job_id !== activeJobId) {
+    if (!escalation || row.job_id !== activeJobId) {
       entries.push({
         jobId: row.job_id,
         goal: row.goal,

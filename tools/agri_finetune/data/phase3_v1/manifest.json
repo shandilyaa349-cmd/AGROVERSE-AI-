@@ -1,0 +1,74 @@
+{
+  "counts": {
+    "test": {
+      "languages": {
+        "en": 16,
+        "hi": 16,
+        "hinglish": 16
+      },
+      "skills": {
+        "classification": 6,
+        "conflict": 6,
+        "dated": 6,
+        "mass": 6,
+        "missing": 6,
+        "percent": 6,
+        "tool": 6,
+        "value": 6
+      },
+      "total": 48
+    },
+    "train": {
+      "languages": {
+        "en": 80,
+        "hi": 80,
+        "hinglish": 80
+      },
+      "skills": {
+        "classification": 30,
+        "conflict": 30,
+        "dated": 30,
+        "mass": 30,
+        "missing": 30,
+        "percent": 30,
+        "tool": 30,
+        "value": 30
+      },
+      "total": 240
+    },
+    "validation": {
+      "languages": {
+        "en": 16,
+        "hi": 16,
+        "hinglish": 16
+      },
+      "skills": {
+        "classification": 6,
+        "conflict": 6,
+        "dated": 6,
+        "mass": 6,
+        "missing": 6,
+        "percent": 6,
+        "tool": 6,
+        "value": 6
+      },
+      "total": 48
+    }
+  },
+  "limits": {
+    "heldout": "synthetic_template_separated",
+    "per_skill_language": {
+      "test": 2,
+      "train": 10,
+      "validation": 2
+    },
+    "review": "automated_only",
+    "rows": 336
+  },
+  "sha256": {
+    "test.jsonl": "3df300cb800ef9ee34eacb84770ac32e7a628cbbe0d756c2a49da203736bd518",
+    "train.jsonl": "c80561b3cc75277d9f332a560080c886212064560ce5230994819c0ab91c68ee",
+    "validation.jsonl": "8b1cd35c26fe6ee1eb400b4806a39bb19fb2512bd53ff7ec8c7846c917a53314"
+  },
+  "version": 1
+}

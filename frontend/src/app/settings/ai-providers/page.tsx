@@ -20,7 +20,7 @@ function ProviderForm({ provider, onUpdate }: { provider: Provider; onUpdate: (p
     setBusy(true); setNotice("");
     try {
       const result = await apiFetch<Provider>("/ai-providers/" + provider.id, { method: "PUT",
-        body: JSON.stringify({ enabled, model: model.trim(), base_url: provider.local ? url.trim() : "",
+        body: JSON.stringify({ enabled, model: model.trim(), base_url: provider.id === "ollama" ? url.trim() : "",
           daily_limit: Number(limit), reviewed_vision: vision, ...(key && !remove ? { api_key: key } : {}), remove_key: remove }) });
       setKey(""); onUpdate(result); setNotice("Settings saved. Test the connection to refresh models.");
     } catch { setNotice("Could not save settings. Check the fields and your permissions."); }
@@ -44,8 +44,9 @@ function ProviderForm({ provider, onUpdate }: { provider: Provider; onUpdate: (p
       {!provider.local && <label>New API key
         <input type="password" autoComplete="new-password" value={key} onChange={e => setKey(e.target.value)}
           placeholder="Leave blank to keep stored key" /></label>}
-      {provider.local && <label>Ollama server URL
+      {provider.id === "ollama" && <label>Ollama server URL
         <input type="url" value={url} placeholder="http://127.0.0.1:11434" onChange={e => setUrl(e.target.value)} /></label>}
+      {provider.id === "agroverse_native" && <p>Managed by the backend. Enable the local runtime and configure its model on the server first.</p>}
       <label>Default model ID
         <input value={model} maxLength={160} list={"models-" + provider.id} onChange={e => { setModel(e.target.value); setVision(false); }}
           placeholder="Select after testing connection" />

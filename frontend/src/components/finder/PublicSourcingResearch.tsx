@@ -53,7 +53,7 @@ export function BusinessContact({ contact, conflicting = false }: { contact: Con
   if (!href) return null;
   return <div className="min-w-0">
     <a className="break-all text-brand underline" href={href}>{contact.normalized_value}</a>
-    <div className="text-muted">{conflicting ? "Different published values · review" : contact.is_published_official ? "Officially published · verified profile website" : "Unverified · published page"}</div>
+    <div className="text-muted">{conflicting ? "Different published values · review" : contact.is_published_official ? "Published on reviewed company website" : "Published on linked page · ownership unverified"}</div>
     <div className="break-all text-muted"><Source url={contact.source_url}>{contact.source_url}</Source>
       {" · Checked "}{dateLabel(contact.retrieved_at)}</div>
   </div>;
@@ -172,6 +172,7 @@ function ResearchLead({ company, kind, jobId }: { company: DiscoveredCompany; ki
   const mapsUrl = googleMapsSearchUrl(company.legal_name, company.city, company.country_code);
   return <tr>
     <th scope="row">{company.legal_name}
+      {company.has_direct_public_contact && <div className="text-muted">Direct public contact source</div>}
       <div className="text-muted">{kind === "buyer"
         ? company.buyer_activity_status === "active" ? "Active published requirement" : "Potential buyer"
         : "Supplier / exporter"}</div>
@@ -183,7 +184,7 @@ function ResearchLead({ company, kind, jobId }: { company: DiscoveredCompany; ki
       <DraftInquiryButton company={company} jobId={jobId} />
       </div>{saveState === "error" && <p role="alert">Could not save this lead. Try again.</p>}</details>
     </th>
-    <td>{[company.city, company.country_code].filter(Boolean).join(", ") || "Unconfirmed"}</td>
+    <td>{[company.city, company.country_code].filter(value => value && !["XX", "UNK"].includes(value.toUpperCase())).join(", ") || "Unconfirmed"}</td>
     <td>{commodity}</td>
     {kind === "supplier" && <>
       <td>{company.moq_summary ? <>{company.moq_summary} · <Source url={evidence.find(e => e.field_name === "moq")?.source_url}>Source</Source></> : "Not publicly available"}</td>

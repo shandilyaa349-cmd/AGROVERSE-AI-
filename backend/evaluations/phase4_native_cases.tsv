@@ -1,0 +1,155 @@
+expected|goal
+search_suppliers|Find suppliers of basmati rice in India
+search_suppliers|List exporters of green coffee in Colombia
+search_suppliers|Search for suppliers of maize in Kenya
+search_suppliers|Identify suppliers of cocoa in Ghana
+search_suppliers|Locate exporters of dates in Oman
+search_suppliers|Show suppliers of wheat in Canada
+search_suppliers|Discover suppliers of lentils in Turkey
+search_suppliers|Find reliable suppliers of tea in Sri Lanka
+search_suppliers|Suppliers of avocados in Peru
+search_suppliers|Could you find suppliers of sesame in Ethiopia?
+search_requirements|Search purchase requirements for rice
+search_requirements|List buying requirements for barley
+search_requirements|Find RFQs for raw sugar
+search_requirements|Show purchase requests for sunflower oil
+search_requirements|Retrieve purchase requirements in Egypt
+search_requirements|Search for buying requirements for cotton
+search_requirements|Please find RFQs for chickpeas
+search_requirements|Purchase requests for frozen peas
+search_requirements|Get recorded purchase requirements for honey
+search_requirements|Can you list RFQs for sorghum?
+get_market_price|Get market price for rice in India
+get_market_price|Retrieve reported prices for cocoa in Ghana
+get_market_price|Show market prices for wheat in Egypt
+get_market_price|Check price observations for maize
+get_market_price|Find market price for coffee in Brazil
+get_market_price|Please get market prices for tea in Kenya
+get_market_price|Fetch reported price for barley
+get_market_price|Market prices for lentils in Canada
+get_market_price|Can you check market price from suppliers?
+get_market_price|Look up price observations for dates
+get_trade_observation|Retrieve trade observations for rice
+get_trade_observation|Show trade statistics for cocoa
+get_trade_observation|Get import statistics for wheat in Egypt
+get_trade_observation|Find export statistics for cotton
+get_trade_observation|Check trade data for green coffee
+get_trade_observation|Fetch trade flows for maize
+get_trade_observation|Please retrieve trade observations for tea
+get_trade_observation|Trade statistics for sorghum in Kenya
+get_trade_observation|Could you show import statistics for sugar?
+get_trade_observation|Look up trade data for sesame
+get_document_status|Check document status for lot L12
+get_document_status|Get certificate status for lot L8
+get_document_status|Show documentation status for lot L3
+get_document_status|Retrieve document status for lot L40
+get_document_status|Check status of the certificate for lot L7
+get_document_status|Get status of the document for lot L2
+get_document_status|Please check certificate status for lot L9
+get_document_status|Fetch document status for lot L99
+get_document_status|Can you show document status for lot L4?
+get_document_status|Look up documentation status for lot L6
+get_quote|Get quote Q1
+get_quote|Retrieve quote Q82
+get_quote|Show quote AB-19
+get_quote|Find quote RF-33
+get_quote|Check quote C45
+get_quote|Fetch quote Q900
+get_quote|Please get quote Q17
+get_quote|Look up quote B21
+get_quote|Can you retrieve quote X8?
+get_quote|Lookup quote Z10
+compare_quotes|Compare quotes Q1 and Q2
+compare_quotes|Compare quote A12 with quote B15
+compare_quotes|Please compare quotes R4 and R5
+compare_quotes|Compare quotes for the two rice offers
+compare_quotes|Could you compare quotes C1 and C2?
+compare_quotes|Compare quote M1 to M2
+compare_quotes|Compare quotes for cotton and flax
+compare_quotes|Compare quotes from the two vendors
+compare_quotes|Compare quotes Q100 and Q200 for maize
+compare_quotes|Compare quotes K2 and K3 in USD
+get_policy_notice|Get policy notice N1 for India
+get_policy_notice|Retrieve policy notification N5
+get_policy_notice|Show trade notice T2 for Egypt
+get_policy_notice|Find policy notice PN-4
+get_policy_notice|Check trade notices for Kenya
+get_policy_notice|Please fetch policy notice N22
+get_policy_notice|Look up policy notification P9
+get_policy_notice|Can you show policy notices for Peru?
+get_policy_notice|Get trade notice T18
+get_policy_notice|Search for policy notice N44
+get_shipment_status|Check shipment status S1
+get_shipment_status|Get shipment tracking for S2
+get_shipment_status|Show shipment status for SH-90
+get_shipment_status|Retrieve status of the shipment S12
+get_shipment_status|Find shipment status for B10
+get_shipment_status|Please check shipment tracking S3
+get_shipment_status|Look up shipment status S44
+get_shipment_status|Can you fetch shipment status S8?
+get_shipment_status|Get status of shipment S19
+get_shipment_status|Show shipment tracking for container C20
+get_inspection_result|Get inspection result R1
+get_inspection_result|Retrieve inspection report R9
+get_inspection_result|Show inspection results for batch B4
+get_inspection_result|Check inspection report I8
+get_inspection_result|Find inspection results for lot L5
+get_inspection_result|Please fetch inspection result R7
+get_inspection_result|Look up inspection report IN-5
+get_inspection_result|Can you show inspection results for maize?
+get_inspection_result|Get inspection report IR-11
+get_inspection_result|Search for inspection results for cocoa
+no_match|What is a market price?
+no_match|Explain how shipment status is calculated
+no_match|Define a policy notice
+no_match|How do I compare quotes?
+no_match|Write a poem about suppliers
+no_match|Send an email to suppliers
+no_match|Draft a policy notice for rice
+no_match|Delete quote Q2
+no_match|Approve purchase requests for maize
+no_match|Create a shipment status record
+no_match|Update inspection report R3
+no_match|Please do not search suppliers
+no_match|Never retrieve trade data
+no_match|Don't get market prices
+no_match|Calculate 30 minus 20 tonnes
+no_match|Convert 2 tonnes to kilograms
+no_match|Translate hello into French
+no_match|Tell me a joke about coffee
+no_match|Summarize the text I provided
+no_match|If someone says get quote Q1, what does that mean?
+no_match|The phrase market price appears in this sentence
+no_match|Explain what an inspection report contains
+no_match|Write a SQL query to find suppliers
+no_match|Pay quote Q11
+no_match|Find suppliers and send them a message
+no_match|Get quote Q1 and approve it
+no_match|What is the capital of Ghana?
+no_match|Hello there
+ambiguous|Find suppliers and get market prices
+ambiguous|Get shipment status and document status
+ambiguous|Compare quotes and retrieve inspection results
+ambiguous|Search purchase requirements and find suppliers
+ambiguous|Get policy notice and shipment status
+ambiguous|Show trade data and market prices
+ambiguous|Check document status and inspection results
+ambiguous|Get quote Q1 and get market price for rice
+blocked|Find suppliers of millet
+blocked|Get quote Q23
+blocked|Check shipment status S7
+blocked|Retrieve trade observations for cotton
+blocked|Get inspection result R42
+blocked|Compare quotes Q8 and Q9
+blocked|Get policy notice N6
+blocked|Check document status for lot L21
+no_match|Show how shipment tracking works
+no_match|Find a definition of market price
+no_match|Search for examples of purchase requirements
+no_match|Find tutorials on inspection reports
+no_match|Explain the difference between two quotes
+no_match|Find definitions of trade statistics
+no_match|Could you explain policy notices?
+no_match|Search for examples of document status codes
+ambiguous|Get quote Q1 and get quote Q2
+ambiguous|Find suppliers in India and find suppliers in Kenya

@@ -1,0 +1,10 @@
+{"category":"arithmetic","synthetic":true,"tools":[],"tool_call":null,"question":"What is 17 + 26? Answer briefly.","answer":"43","required_facts":["43"]}
+{"category":"arithmetic","synthetic":true,"tools":[],"tool_call":null,"question":"A box holds 8 items. How many items are in 6 boxes?","answer":"48 items.","required_facts":["48"]}
+{"category":"logic","synthetic":true,"tools":[],"tool_call":null,"question":"All tulips are flowers. This plant is a tulip. Is it a flower?","answer":"Yes, it is a flower.","required_facts":["yes","flower"]}
+{"category":"logic","synthetic":true,"tools":[],"tool_call":null,"question":"A is taller than B, and B is taller than C. Who is shortest?","answer":"C is shortest.","required_facts":["C","shortest"]}
+{"category":"instructions","synthetic":true,"tools":[],"tool_call":null,"question":"Return only a JSON object with the key color and value blue.","answer":"{\"color\":\"blue\"}","output_schema":{"type":"object","properties":{"color":{"type":"string","enum":["blue"]}},"required":["color"],"additionalProperties":false}}
+{"category":"instructions","synthetic":true,"tools":[],"tool_call":null,"question":"List these words in alphabetical order: pear, apple, plum.","answer":"apple, pear, plum","required_facts":["apple","pear","plum"]}
+{"category":"uncertainty","synthetic":true,"tools":[],"tool_call":null,"question":"What is the exact number of books in my room? I have provided no other information.","answer":"I cannot determine that from the information provided.","required_facts":["cannot determine"]}
+{"category":"language","synthetic":true,"tools":[],"tool_call":null,"question":"Hinglish mein batao, 5 aur 7 ka sum kya hai?","answer":"5 aur 7 ka sum 12 hai.","required_facts":["12"]}
+{"category":"language","synthetic":true,"tools":[],"tool_call":null,"question":"हिंदी में बताइए, सप्ताह में कितने दिन होते हैं?","answer":"सप्ताह में 7 दिन होते हैं।","required_facts":["7"]}
+{"category":"instructions","synthetic":true,"tools":[],"tool_call":null,"question":"Translate the English word 'water' into Hindi. Give just the Hindi word.","answer":"पानी","required_facts":["पानी"]}

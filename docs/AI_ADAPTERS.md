@@ -2,6 +2,8 @@
 
 See [AI provider routing and setup](AI_PROVIDERS.md) for workspace model
 selection, budget controls, recovery, comparison and local verification.
+See [Agricultural model fine-tuning](AGRICULTURAL_FINE_TUNING.md) for the
+optional offline LoRA training tool and its evaluation limitations.
 See [AI Workspace](AI_WORKSPACE.md) for reusable agents, schedules and report controls.
 
 **Owner:** Role 4 (Trade Intelligence & AI)  

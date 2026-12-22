@@ -1,0 +1,63 @@
+{
+  "checked_at": "2026-12-22T08:50:29.379803+00:00",
+  "cases": [
+    {
+      "question": "Find 3 UAE basmati rice buyers with public business contacts.",
+      "status": "partial",
+      "degraded": true,
+      "usage": {
+        "budget_max_records": 3,
+        "budget_max_urls": 8,
+        "steps_used": 2,
+        "urls_fetched": 3,
+        "records_collected": 0,
+        "llm_tokens_used": 0,
+        "estimated_cost_usd": 0.0,
+        "elapsed_seconds": 4.22,
+        "duration_seconds": 4.22,
+        "first_result_seconds": null,
+        "search_attempts": 1,
+        "successful_searches": 1,
+        "failed_searches": 0,
+        "provider_errors": 0,
+        "ai_provider_attempts": 0,
+        "ai_provider_failures": 0
+      },
+      "limitations": [
+        "Running in zero-key deterministic mode (no external API keys required).",
+        "Research automatically fetched the top 3 search results for evidence enrichment."
+      ],
+      "companies": [],
+      "answer": "Returned 3 search sources and 3 successfully fetched pages. No company records were established from this run.\n\n### ASK Research Summary (research)\n- **Runtime Engine:** `deterministic`\n- **Commodity / HS:** basmati (`HS 100630`)\n- **Sources Queried:** 3 search items, 3 fetched URLs\n- **Evidence-Backed Companies Found:** 0 (missing fields kept null with reasons; zero synthetic records)\n- **Origin / Destination:** not specified → AE\n- **Requested Quantity:** not specified\n- **Search filters:** Commodity: basmati rice · Variety: basmati · Company type: buyer · Company country: AE\n- **Coverage & Limitations:** Running in zero-key deterministic mode (no external API keys required).; Research automatically fetched the top 3 search results for evidence enrichment.\n- **Requested lead count:** 3; returned 0 evidence-backed records\n- **Lead details:** No company lead was created. Government statistics and source portals are intentionally kept separate from buyer/supplier records until a public company page provides identity and contact evidence.\n\n### Source links\n- https://www.grainmart.in/basmati-rice-importers-united-arab-emirates\n- https://www.gautamgroup.com/en/\n- http://ricekingagro.com/"
+    },
+    {
+      "question": "Find 3 Indian onion suppliers with public business contacts.",
+      "status": "partial",
+      "degraded": true,
+      "usage": {
+        "budget_max_records": 3,
+        "budget_max_urls": 8,
+        "steps_used": 2,
+        "urls_fetched": 6,
+        "records_collected": 0,
+        "llm_tokens_used": 0,
+        "estimated_cost_usd": 0.0,
+        "elapsed_seconds": 6.811,
+        "duration_seconds": 6.811,
+        "first_result_seconds": null,
+        "search_attempts": 1,
+        "successful_searches": 1,
+        "failed_searches": 0,
+        "provider_errors": 0,
+        "ai_provider_attempts": 0,
+        "ai_provider_failures": 0
+      },
+      "limitations": [
+        "Running in zero-key deterministic mode (no external API keys required).",
+        "Research automatically fetched the top 2 search results for evidence enrichment."
+      ],
+      "companies": [],
+      "answer": "Returned 3 search sources and 6 successfully fetched pages. No company records were established from this run.\n\n### ASK Research Summary (research)\n- **Runtime Engine:** `deterministic`\n- **Commodity / HS:** onion (`HS 070310`)\n- **Sources Queried:** 3 search items, 6 fetched URLs\n- **Evidence-Backed Companies Found:** 0 (missing fields kept null with reasons; zero synthetic records)\n- **Origin / Destination:** IN → IN\n- **Requested Quantity:** not specified\n- **Search filters:** Commodity: onion · Company type: supplier · Origin: IN · Company country: IN\n- **Coverage & Limitations:** Running in zero-key deterministic mode (no external API keys required).; Research automatically fetched the top 2 search results for evidence enrichment.\n- **Requested lead count:** 3; returned 0 evidence-backed records\n- **Lead details:** No company lead was created. Government statistics and source portals are intentionally kept separate from buyer/supplier records until a public company page provides identity and contact evidence.\n\n### Source links\n- https://in.kompass.com/a/onions/0222030/\n- https://jainexport.com/\n- https://www.modiexporters.com/"
+    }
+  ]
+}

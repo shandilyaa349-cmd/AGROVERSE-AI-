@@ -44,6 +44,9 @@ test.beforeEach(async ({ page }) => {
       { id: 'one', body: 'New inquiry received', created_at: '2026-12-01', sender_org_id: 'buyer' },
     ]);
     if (path === 'companies') return fulfill({ items: [company], total: 1 });
+    if (path === 'marketplace/public-discovery') {
+      return fulfill({ suppliers: [], products: [], notices: [], status: 'disabled' });
+    }
     if (path === 'products') return fulfill({ items: [product], total: 1 });
     if (path === 'products/' + id) return fulfill(product);
     if (path === 'companies/' + id) return fulfill(company);
@@ -83,7 +86,18 @@ test('catalogue failure leaves supplier cards available', async ({ page }) => {
   await page.route('**/api/v1/products?*', route => mockResponse(route, {}, 503));
   await page.goto('/');
   await expect(page.getByText('Fixture farm')).toBeVisible();
-  await expect(page.locator('main [role="alert"]')).toBeVisible();
+  const recovery = page.getByRole('status').filter({ hasText: 'Service temporarily unavailable' });
+  await expect(recovery).toBeVisible();
+  await expect(recovery.getByRole('button', { name: 'Retry now' })).toBeVisible();
+});
+
+test('invalid public preview leaves marketplace cards available', async ({ page }) => {
+  await page.route('**/api/v1/marketplace/public-discovery', route => mockResponse(route, {
+    status: 'checked', suppliers: [null], products: [], notices: [],
+  }));
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Fixture farm' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Featured Agricultural Products' })).toBeVisible();
 });
 
 for (const route of ['products', 'companies']) {

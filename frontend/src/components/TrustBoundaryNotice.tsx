@@ -15,11 +15,24 @@ export function MarketplaceListingBadge() {
 
 export function TrustBoundaryNotice({
   title = "Know what this record means",
+  tone = "warning",
   children,
 }: {
   title?: string;
+  tone?: "warning" | "info";
   children: ReactNode;
 }) {
+  if (tone === "info") {
+    return (
+      <div className="flex items-start gap-2.5 rounded-xl border border-line bg-canvas p-3 text-sm text-muted">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
+        <div>
+          <p className="font-semibold text-ink">{title}</p>
+          <div className="mt-1 leading-relaxed">{children}</div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="flex items-start gap-2.5 rounded-xl border border-[#f59e0b]/35 bg-[#f59e0b]/10 p-3 text-xs text-warning">
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />

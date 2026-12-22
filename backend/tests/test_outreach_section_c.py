@@ -114,6 +114,12 @@ def test_import_from_ask_pagination_opt_in_draft_lifecycle_and_local_inbox(
                 source_url="https://gulfbasmati.example/contact", source_type="public_web", provider_name="synthetic_fixture",
                 excerpt="Business procurement email: procurement@gulfbasmati.example",
             ))
+            db.add(EvidenceObservation(
+                organization_id=org_id, discovered_company_id=comp_ae.id, job_id=job.id,
+                field_name="legal_name", field_value="Gulf Basmati Foods LLC",
+                source_url="https://gulfbasmati.example/about", source_type="public_web",
+                provider_name="synthetic_fixture", excerpt="Gulf Basmati Foods LLC",
+            ))
             db.add(
                 EvidenceObservation(
                     organization_id=org_id,

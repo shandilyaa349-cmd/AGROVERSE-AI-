@@ -29,6 +29,7 @@ import { DemoBadge, StatusPill, VerificationBadge } from "@/components/StatusBad
 import { EmptyState, ErrorBanner, LoadingSkeleton, ListingGridSkeleton } from "@/components/StateFeedback";
 import { categoryPhoto, commodityThumbnail } from "@/components/CommodityImage";
 import { HomeSourcingSearch } from "@/components/HomeSourcingSearch";
+import { PublicMarketListings, usePublicMarketPreview } from "@/components/PublicMarketListings";
 import { HomeMarketingIntro } from "@/components/MarketingPage";
 import { useI18n } from "@/components/LocaleProvider";
 import { categoryName } from "@/lib/i18n";
@@ -46,6 +47,7 @@ export default function HomePage() {
   const { locale } = useI18n();
   const router = useRouter();
   const { isAuthenticated } = useAuth();
+  const publicPreview = usePublicMarketPreview();
   const [includeDemo, setIncludeDemo] = useState(false);
 
   const [quickRfqTitle, setQuickRfqTitle] = useState("");
@@ -174,7 +176,7 @@ export default function HomePage() {
           <div>
             <h2 className="text-xl font-semibold text-ink">Live Public Buying Leads</h2>
             <p className="text-xs text-muted">
-              Active international buyer requirements open for quotations from verified agricultural suppliers.
+              Published buying requirements from AGROVERSE and checked public procurement sources.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -196,11 +198,15 @@ export default function HomePage() {
         {publicLeads.loading ? (
           <LoadingSkeleton rows={2} />
         ) : publicLeads.error ? (
-          <ErrorBanner error={publicLeads.error} onRetry={publicLeads.retry} />
+          <ErrorBanner error={publicLeads.error} onRetry={publicLeads.retry} autoRetry />
+        ) : leadsList.length === 0 && publicPreview.data?.notices.length ? (
+          <PublicMarketListings kind="notices" data={publicPreview.data} />
+        ) : leadsList.length === 0 && (!publicPreview.data || publicPreview.data.status === "refreshing") && !publicPreview.failed ? (
+          <p role="status" className="text-sm text-muted">Checking public procurement sources…</p>
         ) : leadsList.length === 0 ? (
           <EmptyState
-            title="No live public buying leads right now"
-            description="Buyers can post an agricultural RFQ anytime, or preview sample demonstration leads."
+            title="No verified public buying leads found"
+            description="No current matching notice was verified in the checked sources. Buyers can also post an AGROVERSE RFQ."
             action={
               <div className="flex flex-wrap justify-center gap-2">
                 {!includeDemo && (
@@ -215,6 +221,8 @@ export default function HomePage() {
                 <Link href="/rfqs?compose=1" className="btn-primary min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs">
                   Post a Buying Lead
                 </Link>
+                <a href="https://www.ungm.org/Public/Notice" target="_blank" rel="noopener noreferrer"
+                  className="btn-secondary min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs">Browse UNGM notices ↗</a>
               </div>
             }
           />
@@ -291,7 +299,11 @@ export default function HomePage() {
         {suppliers.loading ? (
           <LoadingSkeleton rows={2} />
         ) : suppliers.error ? (
-          <ErrorBanner error={suppliers.error} onRetry={suppliers.retry} />
+          <ErrorBanner error={suppliers.error} onRetry={suppliers.retry} autoRetry />
+        ) : companies.length === 0 && publicPreview.data?.suppliers.length ? (
+          <PublicMarketListings kind="suppliers" data={publicPreview.data} />
+        ) : companies.length === 0 && (!publicPreview.data || publicPreview.data.status === "refreshing") && !publicPreview.failed ? (
+          <p role="status" className="text-sm text-muted">Checking public supplier pages…</p>
         ) : companies.length > 0 ? (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {companies.map((c) => (
@@ -334,7 +346,11 @@ export default function HomePage() {
         {catalogue.loading ? (
           <ListingGridSkeleton />
         ) : catalogue.error ? (
-          <ErrorBanner error={catalogue.error} onRetry={catalogue.retry} />
+          <ErrorBanner error={catalogue.error} onRetry={catalogue.retry} autoRetry />
+        ) : products.length === 0 && publicPreview.data?.products.length ? (
+          <PublicMarketListings kind="products" data={publicPreview.data} />
+        ) : products.length === 0 && (!publicPreview.data || publicPreview.data.status === "refreshing") && !publicPreview.failed ? (
+          <p role="status" className="text-sm text-muted">Checking public product pages…</p>
         ) : products.length === 0 ? (
           <EmptyState
             title="No live agricultural listings yet"

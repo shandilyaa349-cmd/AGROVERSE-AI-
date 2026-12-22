@@ -9,9 +9,11 @@ from app.trade_ai.ask.providers import FetchProvider
 from app.trade_ai.ask.schemas import (
     ASKMode,
     ASKRunRequest,
+    ContactObservation,
     FetchRequest,
     FetchResponse,
     FetchUrlResult,
+    FieldEvidence,
     SearchResponse,
     SearchResultItem,
 )
@@ -24,6 +26,31 @@ from app.trade_ai.ask.sourcing_sources import (
     trade_lane_evidence,
 )
 from app.trade_ai.ask.tinyfish_client import TinyFishClient
+
+
+def test_direct_public_contact_requires_same_site_identity_product_country_and_fresh_proof() -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from app.trade_ai.ask.orchestrator import direct_public_contacts
+
+    now = datetime.now(timezone.utc)
+    site = "https://rice.example"
+    contact = ContactObservation(contact_type="email", normalized_value="sales@rice.example",
+                                 source_url=site + "/contact", retrieved_at=now)
+    def evidence(field: str, value: str, excerpt: str, url: str = site) -> FieldEvidence:
+        return FieldEvidence(field_name=field, field_value=value, excerpt=excerpt,
+                             source_url=url, source_type="public_web", provider_name="fixture", retrieved_at=now)
+    proof = [evidence("legal_name", "Rice Trading", "Rice Trading"),
+             evidence("product", "basmati rice", "UAE basmati rice importer"),
+             evidence("country_code", "AE", "UAE basmati rice importer"),
+             evidence("business_email", "sales@rice.example", "Sales: sales@rice.example", contact.source_url)]
+    assert direct_public_contacts(site, "Rice Trading", "AE", [contact], proof, now) == [contact]
+    assert not direct_public_contacts(site, "Another Company", "AE", [contact], proof, now)
+    assert not direct_public_contacts(site, "Rice Trading", "IN", [contact], proof, now)
+    assert not direct_public_contacts(site, "Rice Trading", "AE", [contact], proof[:-1], now)
+    assert not direct_public_contacts(site, "Rice Trading", "AE", [contact], proof, now + timedelta(days=31))
+    proof[-1].is_conflicting = True
+    assert not direct_public_contacts(site, "Rice Trading", "AE", [contact], proof, now)
 
 
 def test_compliance_answer_uses_only_fetched_official_statements(monkeypatch) -> None:
@@ -147,7 +174,8 @@ def test_licensed_directory_discovery_checks_company_pages_and_deduplicates(monk
     assert "Conflicting information" in result.answer_markdown
     assert set(fetched) == {home, contact}
     assert len([c for c in calls if c.tinyfish_only]) == 2
-    assert "[sales.trade@rice.example](mailto:sales.trade@rice.example)" in result.answer_markdown
+    assert "mailto:sales.trade@rice.example" not in result.answer_markdown
+    assert "mailto:sales@rice.example" not in result.answer_markdown
 
 
 def test_public_page_fetches_are_bounded_parallel_and_keep_input_order(monkeypatch) -> None:
@@ -1009,7 +1037,7 @@ def test_official_contact_requires_profile_match_and_source_excerpt(monkeypatch)
     assert {c.label for c in company.contacts if c.contact_type == "email"} == {"sales", "trade"}
     assert any(c.contact_type == "whatsapp" and c.source_url == exports for c in company.contacts)
     assert all(c.is_published_official for c in company.contacts)
-    assert all(supported_business_contact(c, company.evidences) for c in company.contacts)
-    assert not supported_business_contact(company.contacts[0], [])
+    assert all(supported_business_contact(c, company.evidences, company.legal_name) for c in company.contacts)
+    assert not supported_business_contact(company.contacts[0], [], company.legal_name)
     assert all("+971 55 999 9999" not in p.content and "info@rice.example" not in p.content for p in result.fetch_results)
     assert not _extract_contacts_from_text("Sales: sales@indiamart.com", "https://www.indiamart.com/contact")

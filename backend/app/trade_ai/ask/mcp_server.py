@@ -7,7 +7,7 @@ Never exposes raw SQL, Vault secrets, admin bypasses, or unapproved external wri
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Any
 
 from app.security.ask_guards import PluginSecurityError
@@ -15,6 +15,12 @@ from app.security.ask_guards import PluginSecurityError
 from ..matching import MatchingEngine
 from ..schemas import MatchCandidate
 from ..taxonomy import NonAgriculturalGoodsError
+from .native_router import (
+    NativeRouterError,
+    prepare_ask_call,
+    route_native_task,
+    validate_ask_supplier_result,
+)
 from .orchestrator import ASKOrchestrator
 from .providers import DatasetRunner, FetchProvider, RegistryProvider, SearchProvider
 from .schemas import (
@@ -193,15 +199,43 @@ class ASKMCPServer:
         org_id: str,
         user_id: str,
         require_enabled_flag: bool = True,
+        allowed_native_tools: Collection[str] = (),
+        allowed_ask_tools: Collection[str] = (),
     ) -> dict[str, Any]:
         """Dispatch one of the 8 authorized MCP tools within caller tenant scope."""
-        if require_enabled_flag and not mcp_server_enabled():
+        # Native dispatch is an internal opt-in entry point. It always observes
+        # the server gate, even when a bound MCP transport skips a second check.
+        if (require_enabled_flag or tool_name == "native_route") and not mcp_server_enabled():
             raise PluginSecurityError(
                 "mcp_server_disabled",
                 "Outbound MCP server is disabled (ASK_MCP_SERVER_ENABLED=false).",
             )
         if not org_id or not user_id:
             raise PluginSecurityError("mcp_auth_required", "Authenticated tenant context required for MCP calls.")
+        if tool_name == "native_route":
+            # Allowlists must come from the authenticated server-side caller.
+            # They are never accepted from the tool's argument payload.
+            try:
+                if not isinstance(arguments, dict) or set(arguments) != {"goal", "proposal"}:
+                    raise NativeRouterError("Invalid native request")
+                route = route_native_task(arguments["goal"], allowed_tools=allowed_native_tools)
+                call = prepare_ask_call(
+                    route, arguments["proposal"], allowed_native_tools=allowed_native_tools,
+                    allowed_ask_tools=allowed_ask_tools, ask_definitions=self.list_tool_definitions(),
+                )
+                # Bind the executable supplier request to the user goal. Accept
+                # the canonical form until a broader deterministic parser exists.
+                args = call["arguments"]
+                expected = f"Find suppliers of {args['commodity']} in {args['origin_country']}"
+                def normalize(value: str) -> str:
+                    return " ".join(value.split()).casefold().rstrip("?.")
+                if normalize(arguments["goal"]) != normalize(expected):
+                    raise NativeRouterError("Arguments do not match goal")
+            except NativeRouterError as exc:
+                raise PluginSecurityError("native_route_denied", "Native tool request denied.") from exc
+            return self.call_tool(
+                tool_name=call["name"], arguments=call["arguments"], org_id=org_id, user_id=user_id,
+            )
         if tool_name not in MCP_EXPOSED_TOOLS:
             raise PluginSecurityError("mcp_tool_not_allowed", f"Tool '{tool_name}' is not exposed by ASK MCP server.")
 
@@ -259,8 +293,26 @@ class ASKMCPServer:
                 }
 
             if tool_name == "ask_find_suppliers":
-                commodity = str(arguments["commodity"])
-                origin_country = str(arguments["origin_country"])
+                # This branch is reached only after the existing ASK tool gate
+                # and tenant checks. Validate the selected read-only tool using
+                # the same native route used by native_route requests.
+                try:
+                    commodity = arguments["commodity"]
+                    origin_country = arguments["origin_country"]
+                    if not isinstance(commodity, str) or not isinstance(origin_country, str):
+                        raise NativeRouterError("Invalid supplier arguments")
+                    goal = f"Find suppliers of {commodity} in {origin_country}"
+                    route = route_native_task(goal, allowed_tools=("search_suppliers",))
+                    call = prepare_ask_call(
+                        route, {"name": "search_suppliers",
+                                "arguments": {"commodity": commodity, "country": origin_country}},
+                        allowed_native_tools=("search_suppliers",),
+                        allowed_ask_tools=(tool_name,), ask_definitions=self.list_tool_definitions(),
+                    )
+                    commodity = call["arguments"]["commodity"]
+                    origin_country = call["arguments"]["origin_country"]
+                except (KeyError, TypeError, NativeRouterError) as exc:
+                    raise PluginSecurityError("native_route_denied", "Supplier request denied.") from exc
                 run_res = self.orchestrator.run(
                     ASKRunRequest(
                         goal=f"Find genuine suppliers of {commodity} from {origin_country}",
@@ -272,10 +324,14 @@ class ASKMCPServer:
                         routing_blocked=True,
                     )
                 )
-                return {
+                result = {
                     "companies": [c.model_dump(mode="json") for c in run_res.discovered_companies[: int(arguments.get("max_records", 10))]],
                     "limitations": run_res.limitations,
                 }
+                try:
+                    return validate_ask_supplier_result(result)
+                except NativeRouterError as exc:
+                    raise PluginSecurityError("native_result_invalid", "Native tool result failed validation.") from exc
 
             if tool_name == "ask_verify_company":
                 cc = str(arguments["country_code"]).upper()

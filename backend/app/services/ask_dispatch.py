@@ -16,7 +16,15 @@ from app.models.organization import Membership
 
 logger = logging.getLogger("agroverse.ask_dispatch")
 MAX_ATTEMPTS = 3
-LEASE_DURATION = timedelta(minutes=8)  # ASK itself is capped at five minutes.
+LEASE_DURATION = timedelta(minutes=8)
+
+
+def _lease_duration_for_job(job: ResearchJob) -> timedelta:
+    """Keep long, explicitly authorized public research from being reclaimed mid-run."""
+    extra = (getattr(job, "query_params", None) or {}).get("extra_params") or {}
+    if extra.get("public_leads_only") is True and extra.get("web_consent") is True and job.depth == "deep":
+        return timedelta(minutes=18)  # 15-minute research cap plus shutdown margin
+    return LEASE_DURATION
 
 
 def _now() -> datetime:
@@ -114,7 +122,7 @@ def claim_next_job(job_id: uuid.UUID | None = None) -> tuple[uuid.UUID, uuid.UUI
             )
             job.started_at = now
             job.lease_token = token
-            job.lease_expires_at = now + LEASE_DURATION
+            job.lease_expires_at = now + _lease_duration_for_job(job)
             job.execution_attempts += 1
             db.commit()
             return job.id, job.organization_id, job.requested_by_user_id, membership.role, token

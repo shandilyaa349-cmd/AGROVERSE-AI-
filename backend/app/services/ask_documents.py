@@ -6,6 +6,7 @@ import csv
 import io
 import math
 import re
+import unicodedata
 import uuid
 import zipfile
 from dataclasses import dataclass
@@ -16,17 +17,37 @@ from sqlalchemy import Float, bindparam, cast, func
 from sqlalchemy.orm import Session
 
 from app.models.ask import AskDocument, AskDocumentChunk, Vector
-from app.services.ask_embeddings import EmbeddingProviderError, embed_texts, embedding_fingerprint
+from app.services.ask_embeddings import (
+    EmbeddingProviderError,
+    embed_texts,
+    embedding_fingerprint,
+    private_embeddings_allowed,
+)
 
 _MAX_EXTRACTED_CHARS = 2_000_000
 _CHUNK_SIZE = 1_200
 _CHUNK_OVERLAP = 180
-_TOKEN_RE = re.compile(r"[\w'-]{2,}", re.UNICODE)
 _STOP_WORDS = {
     "about", "after", "also", "and", "are", "for", "from", "have", "into", "its",
     "more", "not", "our", "that", "the", "their", "there", "these", "this", "those",
     "with", "you", "your", "what", "when", "where", "which", "who", "will", "would",
+    "का", "की", "के", "में", "है", "हैं", "क्या", "और", "से", "को", "पर",
 }
+
+
+def _document_tokens(value: str) -> list[str]:
+    """Keep combining marks in Hindi and other scripts during lexical retrieval."""
+    tokens = []
+    current: list[str] = []
+    for char in unicodedata.normalize("NFKC", value).casefold():
+        if char.isalnum() or (current and unicodedata.category(char).startswith("M")):
+            current.append(char)
+        elif current:
+            tokens.append("".join(current))
+            current = []
+    if current:
+        tokens.append("".join(current))
+    return [token for token in tokens if 1 < len(token) <= 128]
 
 
 class DocumentExtractionError(ValueError):
@@ -194,13 +215,13 @@ def rank_document_chunks(
     rows: list[Any], *, query: str, limit: int = 6
 ) -> list[RankedDocumentChunk]:
     """Rank chunk rows by bounded lexical relevance, keeping stable source metadata."""
-    terms = {t.lower() for t in _TOKEN_RE.findall(query)} - _STOP_WORDS
+    terms = set(_document_tokens(query)) - _STOP_WORDS
     if not terms:
         return []
     ranked: list[RankedDocumentChunk] = []
     for row in rows:
         text = str(row.content or "")
-        tokens = [t.lower() for t in _TOKEN_RE.findall(text)]
+        tokens = _document_tokens(text)
         if not tokens:
             continue
         counts = {term: tokens.count(term) for term in terms}
@@ -286,9 +307,9 @@ def retrieve_document_chunks(
     base = db.query(AskDocumentChunk).filter(
             AskDocumentChunk.organization_id == organization_id,
             AskDocumentChunk.document_id.in_(document_ids),
+            AskDocumentChunk.document.has(organization_id=organization_id),
     )
-    # Intelligence Center documents may only use a loopback Ollama embedding
-    # service. Do not send their queries to a configured external embedder.
+    # Private documents may use approved local embeddings only.
     from app.models.document_intelligence import IntelligenceDocument
     from app.services.document_intelligence import local_embeddings_allowed
     intelligence_document = db.query(IntelligenceDocument.id).filter(
@@ -296,18 +317,20 @@ def retrieve_document_chunks(
         IntelligenceDocument.ask_document_id.in_(document_ids),
     ).first()
     try:
-        query_vectors = embed_texts([query]) if not intelligence_document or local_embeddings_allowed() else None
+        query_vectors = (embed_texts([query]) if private_embeddings_allowed()
+                         and (not intelligence_document or local_embeddings_allowed()) else None)
+        fingerprint = embedding_fingerprint() if query_vectors else None
     except EmbeddingProviderError:
         query_vectors = None
+        fingerprint = None
         if diagnostics is not None:
             diagnostics["warning"] = "Semantic search is unavailable. Keyword search was used."
-    fingerprint = embedding_fingerprint() if query_vectors else None
     # Restrict candidate selection in PostgreSQL before loading document text.
     # Exact pgvector distance is scoped to explicitly attached documents.
     bind = db.get_bind() if hasattr(db, "get_bind") else None
     if bind is not None and bind.dialect.name == "postgresql":
-        terms = list(dict.fromkeys(re.findall(r"[^\W_]+", query.lower())))
-        terms = [term for term in terms if len(term) > 2 and term not in _STOP_WORDS][:32]
+        terms = list(dict.fromkeys(_document_tokens(query)))
+        terms = [term for term in terms if term not in _STOP_WORDS][:32]
         candidates = []
         if terms:
             query_ts = func.to_tsquery("simple", " | ".join(terms))
@@ -329,16 +352,13 @@ def retrieve_document_chunks(
     else:
         # Portable fallback for non-PostgreSQL test/development databases.
         rows = base.all()
-    if query_vectors is None:
+    if not query_vectors or not fingerprint:
         ranked = rank_document_chunks(rows, query=query, limit=limit)
     else:
         # Do not compare vectors produced by a different model or an unknown legacy index.
-        if bind is not None and bind.dialect.name == "postgresql":
-            rank_rows = [
-                _lexical_only_chunk(row) if row.document.embedding_model != fingerprint else row for row in rows
-            ]
-        else:
-            rank_rows = rows
+        rank_rows = [
+            _lexical_only_chunk(row) if row.document.embedding_model != fingerprint else row for row in rows
+        ]
         ranked = rank_document_chunks_hybrid(rank_rows, query=query, query_embedding=query_vectors[0], limit=limit)
     if include_leading_chunks and rows:
         ordered = sorted(rows, key=lambda r: (str(r.document_id), getattr(r, "chunk_index", 0) or 0))

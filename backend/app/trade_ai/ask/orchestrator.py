@@ -10,8 +10,9 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import date, datetime, timezone
+from statistics import median
 from typing import Any
-from urllib.parse import urljoin, urlparse
+from urllib.parse import quote, urlencode, urljoin, urlparse
 
 import httpx
 
@@ -45,6 +46,12 @@ from .providers import (
     RegistryProvider,
     SearchProvider,
 )
+from .public_lead_references import (
+    public_discovery_seeds,
+    published_reference_contact,
+    reference_product_supported,
+    reference_profiles,
+)
 from .schemas import (
     ASKEvent,
     ASKMode,
@@ -66,6 +73,7 @@ from .schemas import (
 )
 from .sourcing_sources import (
     DIRECTORY_SOURCES,
+    company_location_excerpt,
     country_evidence,
     current_requirement_status,
     directory_candidate_name,
@@ -95,7 +103,10 @@ def provider_recovery_message(code: str) -> str:
         "cost_limit": "The request exceeds the configured budget. Review usage limits.",
         "usage_limit": "The workspace usage limit was reached. Review usage limits.",
     }.get(code, "Check the provider connection and model settings, then retry.")
-PHONE_EXTRACT_RE = re.compile(r"(?:\+\d{1,3}[\s-]?)?(?:\(?\d{2,4}\)?[\s-]?){2,4}\d{3,5}")
+PHONE_EXTRACT_RE = re.compile(
+    r"\+\d{1,3}[ \t().-]*\(?\d{1,4}\)?(?:[ .-]+\(?\d{1,8}\)?){1,5}"
+    r"|\+\d{8,15}|(?:\+\d{1,3}[\s-]?)?(?:\(?\d{2,4}\)?[\s-]?){2,4}\d{3,5}"
+)
 ACTIVE_BUYER_INTENT_RE = re.compile(
     r"(?is)\b(?:"
     r"(?:we|our company|the company)\s+(?:are|is)\s+(?:currently\s+)?(?:sourcing|seeking|buying|procuring|looking\s+for)"
@@ -105,6 +116,7 @@ ACTIVE_BUYER_INTENT_RE = re.compile(
     r")\b[^\n.!?]{0,240}"
 )
 NON_COMPANY_SOURCE_DOMAINS = {
+    "tradedatabase.net",
     "fao.org",
     "comtradeplus.un.org",
     "comtrade.un.org",
@@ -121,7 +133,27 @@ def _is_non_company_source(url: str) -> bool:
     if directory_source(url):
         return True
     host = (url.split("/", 3)[2] if "://" in url else "").lower().split(":", 1)[0]
+    if re.search(r"\.gov(?:\.[a-z]{2})?$", host):
+        return True
     return any(host == domain or host.endswith(f".{domain}") for domain in NON_COMPANY_SOURCE_DOMAINS)
+
+
+def _public_company_identity(title: str, url: str) -> bool:
+    """Reject document and statistics titles before making a company card."""
+    if re.fullmatch(r"(?:company profile|company overview|about us|contact us|home)", title.strip(), re.I):
+        return False
+    if _is_non_company_source(url) or re.search(
+        r"\b(?:statistics|yearbook|reports?|stocks?|dataset|research|market size|industry data)\b"
+        r"|\b(?:buyers|suppliers|importers|exporters|manufacturers|distributors|wholesalers)\s+(?:in|of|from|for|near|to)\b"
+        r"|\b(?:directory|marketplace|list of|top \d+)\b|^best\s+.+\s+in\s+", title, re.I
+    ):
+        return False
+    host = (urlparse(url).hostname or "").removeprefix("www.").split(".", 1)[0]
+    name = re.sub(r"[^a-z0-9]", "", title.lower().replace("&", "and"))
+    brand = re.sub(r"[^a-z0-9]", "", host.lower())
+    return bool((len(brand) >= 5 and brand in name) or re.search(
+        r"\b(?:inc\.?|ltd\.?|llc|limited|company|corporation|corp\.?|industries|trading|milling)\b", title, re.I
+    ))
 
 
 def _company_name_from_page(metadata: dict[str, Any], page_url: str) -> str:
@@ -132,6 +164,10 @@ def _company_name_from_page(metadata: dict[str, Any], page_url: str) -> str:
         or metadata.get("title")
         or ""
     ).strip()
+    raw_title = re.sub(r"^home\s*[-–—|│]\s*", "", raw_title, flags=re.I)
+    # Page labels often precede a brand without a separator, as in
+    # "About Mad Era International". Keep the brand used by the page.
+    raw_title = re.sub(r"^(?:about(?: us)?|contact(?: us)?)\s+(?=\S)", "", raw_title, flags=re.I)
     # Product-page headlines describe an offer, not the organization's name.
     # A brand following the separator is usable; otherwise retain the domain
     # as an explicit, unverified identifier instead of inventing a legal name.
@@ -143,7 +179,14 @@ def _company_name_from_page(metadata: dict[str, Any], page_url: str) -> str:
         return (urlparse(page_url).hostname or "").removeprefix("www.")[:160]
     if raw_title:
         # Common page-title format: ``Company name | About``.
-        title = re.split(r"\s+(?:\||·|•|—)\s+", raw_title, maxsplit=1)[0].strip()
+        parts = re.split(r"\s+(?:\||│|·|•|—)\s+", raw_title, maxsplit=1)
+        if len(parts) == 2 and re.search(r"\b(?:inc\.?|ltd\.?|llc|limited|company|corp\.?|corporation)\s*$", parts[1], re.I):
+            return parts[1].strip()[:160]
+        title = re.split(r"\s+(?:\||│|·|•|—)\s+", raw_title, maxsplit=1)[0].strip()
+        title = re.split(r"\s+-\s+(?=[^\n]{0,100}\b(?:supplier|buyer|importer|exporter|manufacturer)s?\b)",
+                         title, maxsplit=1, flags=re.I)[0].strip()
+        title = re.split(r"(?<=\w)\s+(?:is|are)\s+(?=(?:a|an|the|established|based|located)\b)",
+                         title, maxsplit=1, flags=re.I)[0].strip()
         if title:
             return title[:160]
     host = (urlparse(page_url).hostname or "").removeprefix("www.")
@@ -198,7 +241,7 @@ def _flag_contact_variants(company: DiscoveredCompanyProfile) -> None:
     """Flag differing published values for the same contact purpose across pages."""
     groups: dict[tuple[str, str], list[ContactObservation]] = {}
     for contact in company.contacts:
-        if supported_business_contact(contact, company.evidences):
+        if supported_business_contact(contact, company.evidences, company.legal_name):
             groups.setdefault((contact.contact_type, contact.label), []).append(contact)
     for (kind, _label), contacts in groups.items():
         if len({c.normalized_value for c in contacts}) < 2 or len({c.source_url for c in contacts}) < 2:
@@ -256,13 +299,20 @@ def _extract_contacts_from_text(text: str, source_url: str) -> list[ContactObser
         if len(contacts) >= 5:
             break
 
-    for line in (text or "").splitlines():
+    lines = (text or "").splitlines()
+    for index, line in enumerate(lines):
         if re.search(r"\b(?:personal|private|home|individual|direct line)\b", line, re.I):
             continue
         phone_label = re.search(r"\b(whatsapp|telephone|tel|phone|office|call)\b", line, re.I)
         if not phone_label:
             continue
-        for match in PHONE_EXTRACT_RE.findall(line[phone_label.end():]):
+        value_text = line[phone_label.end():]
+        # Many contact pages put the number immediately below a heading.
+        if (not PHONE_EXTRACT_RE.search(value_text) and index + 1 < len(lines)
+                and re.fullmatch(r"\s*(?:call us|call now|phone|telephone|tel|business phone|office phone|whatsapp)\s*:?\s*", line, re.I)
+                and re.match(r"\s*[+(\d]", lines[index + 1])):
+            value_text = lines[index + 1]
+        for match in PHONE_EXTRACT_RE.findall(value_text):
             digits = re.sub(r"[^\d+]", "", match)
             if not 8 <= len(re.sub(r"\D", "", digits)) <= 15 or digits in seen:
                 continue
@@ -277,13 +327,37 @@ def _extract_contacts_from_text(text: str, source_url: str) -> list[ContactObser
     return contacts
 
 
-def supported_business_contact(contact: Any, evidence: list[Any]) -> bool:
-    """Require a matching public excerpt before reusing a stored contact."""
-    if contact.opt_out_status == "opted_out" or _is_non_company_source(contact.source_url):
+def supported_business_contact(contact: Any, evidence: list[Any], company_name: str | None = None) -> bool:
+    """Require contact and company identity evidence on the same public site."""
+    if (not company_name or not contact.syntax_valid or contact.opt_out_status == "opted_out"
+            or _is_non_company_source(contact.source_url)):
         return False
+    def host(url: str) -> str:
+        try:
+            parsed = urlparse(url)
+            if parsed.scheme != "https" or parsed.username or parsed.password:
+                return ""
+            return (parsed.hostname or "").lower().removeprefix("www.")
+        except ValueError:
+            return ""
+
+    site = host(contact.source_url)
+    identity = re.sub(r"[^a-z0-9]", "", company_name.casefold())
+    if not site or not identity:
+        return False
+    if not any(e.field_name == "legal_name" and str(e.field_value).casefold() == company_name.casefold()
+               and e.source_type == "public_web" and not e.is_conflicting and e.excerpt
+               and host(e.source_url) == site
+               and identity in re.sub(r"[^a-z0-9]", "", e.excerpt.casefold()) for e in evidence):
+        return False
+    if any(e.is_conflicting and e.field_name == "business_" + contact.contact_type
+           and e.field_value == contact.normalized_value for e in evidence):
+        return False
+    if published_reference_contact(contact, evidence):
+        return True
     proof = next((e for e in evidence if e.field_name == "business_" + contact.contact_type
                   and e.field_value == contact.normalized_value and e.source_url == contact.source_url
-                  and e.source_type == "public_web" and e.excerpt), None)
+                  and e.source_type == "public_web" and not e.is_conflicting and e.excerpt), None)
     if not proof:
         return False
     try:
@@ -291,6 +365,52 @@ def supported_business_contact(contact: Any, evidence: list[Any]) -> bool:
                    for c in _extract_contacts_from_text(proof.excerpt, contact.source_url))
     except ValueError:
         return False
+
+
+def direct_public_contacts(website: str | None, name: str, country: str | None,
+                           contacts: list[Any], evidence: list[Any],
+                           now: datetime | None = None) -> list[Any]:
+    """Return recently published contacts on the self-identified company site.
+
+    This establishes a direct public source, not legal ownership or buying intent.
+    Registry-reviewed websites remain a separate verification signal.
+    """
+    def host(url: str | None) -> str:
+        try:
+            parsed = urlparse(url or "")
+            if parsed.scheme != "https" or parsed.username or parsed.password:
+                return ""
+            return (parsed.hostname or "").lower().removeprefix("www.")
+        except ValueError:
+            return ""
+
+    site = host(website)
+    if not site or _is_non_company_source(website or "") or not country or country == "XX":
+        return []
+    public = [e for e in evidence if e.source_type == "public_web" and e.excerpt
+              and not e.is_conflicting and host(e.source_url) == site]
+    identity = re.sub(r"[^a-z0-9]", "", name.casefold())
+    if not identity or not any(e.field_name == "legal_name" and str(e.field_value).casefold() == name.casefold()
+                               and identity in re.sub(r"[^a-z0-9]", "", e.excerpt.casefold()) for e in public):
+        return []
+    if not any(e.field_name == "product" for e in public) or not any(
+        e.field_name == "country_code" and str(e.field_value).upper() == country.upper()
+        and country_evidence(e.excerpt, country) for e in public
+    ):
+        return []
+    now = now or datetime.now(timezone.utc)
+    result = []
+    for contact in contacts:
+        checked = contact.retrieved_at
+        if checked is None:
+            continue
+        if checked.tzinfo is None:
+            checked = checked.replace(tzinfo=timezone.utc)
+        age = (now - checked).total_seconds()
+        if (contact.contact_type in {"email", "phone", "whatsapp"} and host(contact.source_url) == site
+                and 0 <= age <= 30 * 86400 and supported_business_contact(contact, public, name)):
+            result.append(contact)
+    return result
 
 
 def redact_unqualified_contacts(text: str, allowed: list[ContactObservation] | None = None) -> str:
@@ -309,13 +429,19 @@ def redact_unqualified_contacts(text: str, allowed: list[ContactObservation] | N
 
 def _contact_excerpt(text: str, contact: ContactObservation) -> str | None:
     """Locate the actual published value on its source page."""
-    for line in (text or "").splitlines():
+    lines = (text or "").splitlines()
+    for index, line in enumerate(lines):
         if contact.contact_type == "email":
             if contact.normalized_value.casefold() in line.casefold():
                 return line.strip()[:320]
         elif contact.contact_type in ("phone", "whatsapp"):
             target = re.sub(r"\D", "", contact.normalized_value)
             if target and any(re.sub(r"\D", "", value) == target for value in PHONE_EXTRACT_RE.findall(line)):
+                if index and re.fullmatch(
+                    r"\s*(?:call us|call now|phone|telephone|tel|business phone|office phone|whatsapp)\s*:?\s*",
+                    lines[index - 1], re.I,
+                ):
+                    return (lines[index - 1].strip() + "\n" + line.strip())[:320]
                 return line.strip()[:320]
     return None
 
@@ -341,6 +467,8 @@ def compute_lead_score(
     def matches_product(e: FieldEvidence) -> bool:
         if not e.excerpt:
             return False
+        if reference_product_supported(e, commodity):
+            return True
         if e.source_type == "marketplace_registry":
             terms = re.findall(r"[a-z0-9]+", (commodity or "").lower())
             return bool(not terms or all(re.search(r"\b" + re.escape(t) + r"\b", e.excerpt, re.I) for t in terms))
@@ -360,13 +488,18 @@ def compute_lead_score(
                   current_requirement_status(profile.documented_rfq, now) == "active")
     intent = any(e.field_name == "buyer_intent" for e in public)
     activity_score = 1.0 if active else 0.45 if product or intent else 0.0
-    contacts = [c for c in profile.contacts if supported_business_contact(c, profile.evidences)
+    contacts = [c for c in profile.contacts if supported_business_contact(c, profile.evidences, profile.legal_name)
                 and not any(e.is_conflicting and e.field_name == "business_" + c.contact_type
                             and e.field_value == c.normalized_value for e in profile.evidences)]
+    direct = direct_public_contacts(profile.website, profile.legal_name, profile.country_code,
+                                    contacts, profile.evidences)
+    direct_types = {c.contact_type for c in direct}
     official = {c.contact_type for c in contacts if c.is_published_official}
     unverified = {c.contact_type for c in contacts}
-    contact_score = min(1.0, (0.5 if "email" in official else 0.2 if "email" in unverified else 0)
-                        + (0.5 if "phone" in official else 0.2 if "phone" in unverified else 0))
+    contact_score = min(1.0, sum(
+        0.5 if kind in official else 0.4 if kind in direct_types else 0.2 if kind in unverified else 0
+        for kind in ("email", "phone")
+    ))
     ages = []
     for evidence in (product, lane):
         if not evidence or not evidence.record_period:
@@ -387,7 +520,9 @@ def compute_lead_score(
     reasons = []
     warnings = []
     if product:
-        reasons.append("The marketplace listing declares the commodity and role." if product.source_type == "marketplace_registry"
+        reasons.append("The company page describes relevant rice products or trade; current demand is unconfirmed."
+                       if product.provider_name == "curated_public_reference" else
+                       "The marketplace listing declares the commodity and role." if product.source_type == "marketplace_registry"
                        else "Commodity and trading role appear together in source text.")
     else:
         warnings.append("Exact commodity and trading role are unconfirmed.")
@@ -405,6 +540,8 @@ def compute_lead_score(
         warnings.append("Trade with the requested counterpart is unconfirmed.")
     if official:
         reasons.append("Public business contact appears on a reviewed official website.")
+    elif direct:
+        reasons.append("Business contact is published on the self-identified company website; ownership is unverified.")
     elif unverified:
         warnings.append("Published contact ownership is unverified.")
     else:
@@ -478,7 +615,8 @@ def _rank_company_profiles(
     def ranking_key(company: DiscoveredCompanyProfile) -> tuple[float, float, bool, float]:
         score = company.lead_score
         assert score is not None
-        return score.product_relevance_score, score.country_score, score.activity_score == 1.0, score.overall_score
+        return (score.product_relevance_score, score.country_score, score.activity_score == 1.0,
+                score.overall_score)
 
     return sorted(companies, key=ranking_key, reverse=True)
 
@@ -500,6 +638,57 @@ def _commercial_evidence(text: str, url: str, retrieved_at: datetime) -> tuple[d
             source_type="public_web", provider_name="ask_fetch", excerpt=line.strip()[:200],
             retrieved_at=retrieved_at, confidence_reason="Explicitly labeled on the fetched page; terms require confirmation."))
     return values, evidence
+
+
+def _public_price_rows(page: FetchUrlResult, commodity: str) -> list[dict[str, str]]:
+    """Read prices only from matching product rows with an explicit currency."""
+    terms = [t for t in re.findall(r"[a-z0-9]+", commodity.lower()) if len(t) > 2]
+    if not terms:
+        return []
+    rows = []
+    for table in page.metadata.get("price_tables", []):
+        if not isinstance(table, list) or len(table) < 2 or not table[0]:
+            continue
+        headers = [str(c) for c in table[0]]
+        price_col = next((i for i, h in enumerate(headers) if re.search(r"\b(?:price|prices|rate|rates|FOB|CIF)\b", h, re.I)), None)
+        if price_col is None:
+            continue
+        moq_col = next((i for i, h in enumerate(headers) if re.search(r"\b(?:MOQ|minimum order)\b", h, re.I)), None)
+        for row in table[1:]:
+            if not isinstance(row, list) or len(row) <= price_col:
+                continue
+            product = str(row[0])
+            if re.search(r"\bnon[\s-]*basmati\b", product, re.I):
+                continue
+            matches = all(re.search(r"\b" + re.escape(t) + r"\b", product, re.I) for t in terms)
+            # Some rice price sheets use cultivar codes as row labels. Require
+            # an explicit basmati page title before interpreting a known code.
+            if (not matches and set(terms) <= {"basmati", "rice"} and "basmati" in terms
+                    and re.search(r"(?<!non[ -])\bbasmati\b", str(page.metadata.get("title", "")), re.I)
+                    and re.search(r"\b(?:1121|1509|1718|1401)\b", product)):
+                matches = True
+            if not matches:
+                continue
+            raw = str(row[price_col])
+            currency_text = headers[price_col] + " " + raw
+            currencies = re.findall(r"\b(?:USD|INR|AED|EUR|GBP|PKR|CNY)\b|\bUS\$|₹", currency_text, re.I)
+            codes = {{"US$": "USD", "₹": "INR"}.get(c.upper(), c.upper()) for c in currencies}
+            amount = re.fullmatch(
+                r"\s*(?:(?:from|about|approx\.?)\s+)?(?:(?:USD|INR|AED|EUR|GBP|PKR|CNY|US\$|₹|\$)\s*)?"
+                r"\d[\d,]*(?:\.\d+)?(?:\s*[-–]\s*\d[\d,]*(?:\.\d+)?)?"
+                r"(?:\s*(?:per|/)\s*(?:metric\s+tonne?s?|metric\s+tons?|tonnes?|tons?|MT|kg|kilograms?|lb|pounds?))?\s*", raw, re.I)
+            if len(codes) != 1 or not amount:
+                continue
+            code = next(iter(codes))
+            unit = re.search(r"(?:\bper\s+|/\s*)(metric\s+tonne?s?|metric\s+tons?|tonnes?|tons?|MT|kg|kilograms?|lb|pounds?)\b",
+                             currency_text, re.I)
+            details = [str(row[i]) for i, h in enumerate(headers) if i > 0 and i < len(row)
+                       and re.fullmatch(r"(?:rice form|form|grade|crop|quality)", h.strip(), re.I) and row[i]]
+            rows.append({"product": " · ".join([product, *details]), "price": raw, "currency": code,
+                         "unit": unit.group(1) if unit else "Not stated",
+                         "moq": str(row[moq_col]) if moq_col is not None and len(row) > moq_col else "Request quotation",
+                         "basis": headers[price_col], "excerpt": " | ".join(headers) + "\n" + " | ".join(map(str, row))})
+    return rows[:12]
 
 
 def _within_bound(value: float, bound: float, operator: str) -> bool:
@@ -564,7 +753,7 @@ def _apply_search_requirements(
                 return False
         for kind in ("email", "phone"):
             if filters.get("require_" + kind) and not any(
-                c.contact_type == kind and supported_business_contact(c, company.evidences)
+                c.contact_type == kind and supported_business_contact(c, company.evidences, company.legal_name)
                 for c in company.contacts
             ):
                 return False
@@ -631,6 +820,7 @@ def _discovery_fetch_order(
         text = f"{result.title}\n{result.snippet}" if result else ""
         path = urlparse(url).path.lower()
         return (
+            not bool(result and result.source_provider == "public_reference_seed"),
             bool(re.search(r"/(?:blog|news|wiki|top-)", path)),
             not bool(commodity and product_evidence(text, commodity, role)),
             not bool(country and country_evidence(text, country)),
@@ -648,6 +838,70 @@ def _discovery_fetch_order(
             hosts.add(host)
             first.append(url)
     return first + repeated
+
+
+_CONTACT_PAGE_PATH = re.compile(
+    r"/(?:contact(?:-us|us)?|contacts|get-in-touch|about(?:-us)?|sales|exports?)(?:/|\.|$)", re.I
+)
+
+
+def _public_location_evidence(
+    page: FetchUrlResult, pages: list[FetchUrlResult], country: str | None, title: str,
+) -> tuple[str | None, FetchUrlResult]:
+    """Use an explicitly linked company contact page for its office location."""
+    excerpt = company_location_excerpt(page.content, country, title)
+    if excerpt or not country:
+        return excerpt, page
+    host = (urlparse(page.final_url or page.url).hostname or "").removeprefix("www.")
+    for other in pages:
+        url = other.final_url or other.url
+        if (not other.ok or not host or (urlparse(url).hostname or "").removeprefix("www.") != host
+                or not _CONTACT_PAGE_PATH.search(urlparse(url).path)):
+            continue
+        excerpt = company_location_excerpt(other.content, country, title)
+        if excerpt:
+            return excerpt, other
+    return None, page
+
+
+def _qualified_public_lead_keys(
+    pages: list[FetchUrlResult], *, commodity: str, role: str, country: str | None,
+    countries_by_url: dict[str, str | None],
+) -> set[str]:
+    """Count distinct companies with both relevant page evidence and a published contact."""
+    keys: set[str] = set()
+    hosts: set[str] = set()
+    pages_by_host: dict[str, list[FetchUrlResult]] = {}
+    for page in pages:
+        host = (urlparse(page.final_url or page.url).hostname or "").removeprefix("www.")
+        pages_by_host.setdefault(host, []).append(page)
+    for page in pages:
+        url = page.final_url or page.url
+        if not page.ok or _is_non_company_source(url):
+            continue
+        title = _company_name_from_page(page.metadata, url)
+        if not _public_company_identity(title, url) or not product_evidence(page.content, commodity, role):
+            continue
+        requested_country = countries_by_url.get(page.url) or country
+        if requested_country and not _public_location_evidence(page, pages_by_host.get(
+            (urlparse(url).hostname or "").removeprefix("www."), []
+        ), requested_country, title)[0]:
+            continue
+        identity = re.sub(r"[^a-z0-9]", "", title.lower())
+        if not identity or identity not in re.sub(r"[^a-z0-9]", "", page.content.lower()):
+            continue
+        host = (urlparse(url).hostname or "").removeprefix("www.")
+        if not host or host in hosts or identity in keys:
+            continue
+        contacts = _extract_contacts_from_text(page.content, url)
+        for other in pages_by_host.get(host, []):
+            other_url = other.final_url or other.url
+            if other.ok and _CONTACT_PAGE_PATH.search(urlparse(other_url).path):
+                contacts.extend(_extract_contacts_from_text(other.content, other_url))
+        if any(contact.contact_type in {"email", "phone"} for contact in contacts):
+            keys.add(identity)
+            hosts.add(host)
+    return keys
 
 
 def _ordered_indices(response: str, count: int) -> list[int]:
@@ -697,6 +951,107 @@ class ASKOrchestrator:
         self.selected_completion = selected_completion
         self.official_company_website = official_company_website
 
+    def _public_price_research(self, request: ASKRunRequest, plan: dict, emit: Callable,
+                               events: list[ASKEvent], cancel_check: Callable[[], bool] | None,
+                               tracker: AskBudgetTracker) -> ASKRunResult:
+        commodity = "basmati rice" if plan["commodity"] == "basmati" else plan["commodity"]
+        settings = get_settings()
+        limitations: list[str] = []
+        pages: list[FetchUrlResult] = []
+        searches: list[SearchResultItem] = []
+        evidence: list[FieldEvidence] = []
+        lines = ["### Published supplier prices", "Prices are indicative listings. Confirm quantity, delivery and validity with the supplier.", ""]
+        emit("tool_start", ASKRuntimeRole.BUYER_INTELLIGENCE, {"tool": "public_price_search", "phase": "searching"})
+        if not (commodity and request.web_consent and settings.ASK_PUBLIC_WEB_ENABLED and not settings.STAGING_OFFLINE_PROVIDERS):
+            limitations.append("Public price search requires a recognized commodity and enabled, consented public web access.")
+        else:
+            from app.core.country_reference import COUNTRIES
+            country = plan.get("target_country") or plan.get("origin_country")
+            location = COUNTRIES.get(country or "", "")
+            queries = [f"{commodity} {location} supplier price list FOB per tonne",
+                       f"{commodity} {location} wholesale price exporter price list",
+                       f"{commodity} export price list USD metric tonne supplier"]
+            for query in queries:
+                if cancel_check and cancel_check():
+                    limitations.append("Search cancelled.")
+                    break
+                try:
+                    tracker.check_time()
+                    response = self.search_provider.search(SearchRequest(query=query, public_query=query,
+                        allow_web_search=True, include_public_web=True, allow_paid_integrations=False, limit=12))
+                    searches.extend(response.results)
+                    if response.degraded:
+                        limitations.append("A public search provider was unavailable.")
+                except (AskBudgetExceededError, OSError, httpx.HTTPError, RuntimeError, ValueError):
+                    limitations.append("A public search could not be completed.")
+            urls = list(dict.fromkeys(item.url for item in searches if item.url.startswith(("https://", "http://"))
+                                      and not _is_non_company_source(item.url)
+                                      and not item.source_provider.startswith(("curated_registry:", "directory_reference:"))))
+            urls = urls[:min(24, tracker.policy.max_urls)]
+            for start in range(0, len(urls), 8):
+                if cancel_check and cancel_check():
+                    limitations.append("Search cancelled.")
+                    break
+                try:
+                    tracker.check_time()
+                    batch = urls[start:start + 8]
+                    tracker.charge_urls(len(batch))
+                    emit("tool_start", ASKRuntimeRole.BROWSER_EXTRACTION,
+                         {"tool": "public_price_fetch", "phase": "checking_websites", "count": len(batch)})
+                    pages.extend(self.fetch_provider.fetch_batch(FetchRequest(urls=batch, discovery_only=True,
+                        cache_preference="bypass_cache", allow_paid_integrations=False)).results)
+                except (AskBudgetExceededError, OSError, httpx.HTTPError, RuntimeError, ValueError):
+                    limitations.append("A website batch could not be checked.")
+                    break
+        rows = []
+        for page in pages:
+            if not page.ok:
+                continue
+            url = page.final_url or page.url
+            parsed = urlparse(url)
+            if parsed.scheme not in ("https", "http") or not parsed.hostname or parsed.username or parsed.password:
+                continue
+            site = str(page.metadata.get("site_name") or parsed.hostname.removeprefix("www."))
+            page_rows = _public_price_rows(page, commodity or "")
+            amounts: dict[tuple[str, str, str], list[float]] = {}
+            def listed_amount(value: str) -> float:
+                match = re.search(r"\d[\d,]*(?:\.\d+)?", value)
+                return float(match.group().replace(",", "")) if match else 0
+            for row in page_rows:
+                key = (row["currency"], row["unit"].lower(), row["basis"])
+                amounts.setdefault(key, []).append(listed_amount(row["price"]))
+            for row in page_rows[:3]:
+                def safe_cell(value: str) -> str:
+                    return re.sub(r"[\n\r|\[\]<>`]", " ", value)[:120].strip()
+                peers = amounts[(row["currency"], row["unit"].lower(), row["basis"])]
+                unusual = len(peers) >= 3 and median(peers) > 0 and listed_amount(row["price"]) < median(peers) / 3
+                price = safe_cell(row["price"]) + (" · unusual value, verify" if unusual else "")
+                rows.append({"supplier": safe_cell(site), "commodity": commodity, "product": safe_cell(row["product"]), "price": price,
+                    "currency": row["currency"], "unit": row["unit"], "moq": safe_cell(row["moq"]),
+                    "basis": safe_cell(row["basis"]), "source_url": quote(url, safe=":/?&=%#@+;,-._~"),
+                    "checked_at": page.retrieved_at.date().isoformat(), "unusual": unusual,
+                    "unit_price": (listed_amount(row["price"]) if not re.search(r"\d\s*[-–]\s*\d", row["price"]) else None)})
+                evidence.append(FieldEvidence(field_name="price", field_value=row["price"], source_url=url,
+                    source_type="public_web", provider_name="ask_fetch", excerpt=row["excerpt"][:500],
+                    retrieved_at=page.retrieved_at, confidence_reason="Published table value; a binding quote requires confirmation."))
+        if rows:
+            lines.extend(["| Supplier / source | Product | Listed price | Currency | Unit | MOQ | Price basis | Source | Last checked |",
+                          "|---|---|---|---|---|---|---|---|---|"])
+            for display_row in rows[:30]:
+                lines.append(f"| {display_row['supplier']} | {display_row['product']} | {display_row['price']} | {display_row['currency']} | "
+                             f"{display_row['unit']} | {display_row['moq']} | {display_row['basis']} | [Source]({display_row['source_url']}) | {display_row['checked_at']} |")
+        else:
+            lines.append("No matching published price with an explicit currency could be verified. **Request quotation** from the supplier.")
+        lines.append("\nLast checked is the retrieval date. Publication dates may be unavailable. "
+                     "Delivery to the requested market and availability require supplier confirmation. Restricted directories are excluded.")
+        emit("completed", ASKRuntimeRole.ORCHESTRATOR, {"tool": "public_price_research", "prices_found": len(rows)})
+        return ASKRunResult(goal=request.goal, mode_requested=request.mode, mode_executed=ASKMode.RESEARCH,
+            language_detected=plan["language"], status="completed" if rows else "partial", degraded=not bool(rows),
+            plan_steps=["Search public supplier price lists", "Check matching product rows", "Report published prices and sources"],
+            answer_markdown="\n".join(lines), search_results=searches, fetch_results=pages, evidences=evidence,
+            public_price_rows=rows[:30],
+            limitations=limitations, usage_summary={**tracker.summary(), "ai_provider_attempts": 0}, events=events)
+
     def run(
         self,
         request: ASKRunRequest,
@@ -705,6 +1060,30 @@ class ASKOrchestrator:
         cancel_check: Callable[[], bool] | None = None,
         document_citations: list[dict[str, Any]] | None = None,
     ) -> ASKRunResult:
+        if request.public_leads_only:
+            # A public-company lookup never needs private context, a model, or
+            # external actions. Search terms are built from the public taxonomy below.
+            request = request.model_copy(update={
+                "mode": ASKMode.RESEARCH, "policy_mode": "auto_local_first",
+                "document_context": "", "memory_context": "", "conversation_context": "",
+                "listing_context": "", "previous_question": "", "prior_public_pages": [],
+                "prior_companies": [], "prior_buying_requirements": [], "prior_search_requirements": {},
+                "sourcing_preferences": {}, "urls": [], "selected_provider": None, "selected_model": None,
+                "ollama_model": None, "agent_template": None, "cloud_consent": False,
+                "cloud_budget_usd": 0, "routing_blocked": True, "directory_search_consent": False,
+            })
+        if request.public_fetch_only:
+            # Explicit public-page fetches never need private context or model calls.
+            request = request.model_copy(update={
+                "mode": ASKMode.FETCH, "policy_mode": "auto_local_first",
+                "document_context": "", "memory_context": "", "conversation_context": "",
+                "listing_context": "", "previous_question": "", "prior_public_pages": [],
+                "prior_companies": [], "prior_buying_requirements": [], "prior_search_requirements": {},
+                "sourcing_preferences": {}, "urls": request.urls[:1],
+                "selected_provider": None, "selected_model": None, "ollama_model": None,
+                "agent_template": None, "cloud_consent": False, "cloud_budget_usd": 0,
+                "routing_blocked": True, "directory_search_consent": False,
+            })
         events: list[ASKEvent] = []
         seq = 0
         run_started = time.monotonic()
@@ -733,11 +1112,88 @@ class ASKOrchestrator:
             if event_sink is not None:
                 event_sink(ev)
 
+        # Exact, narrowly recognized calculations never depend on model arithmetic.
+        if not (request.public_leads_only or request.public_fetch_only or request.output_schema):
+            from .native_math import MathInputError, format_calculation, recognize_calculation
+            try:
+                calculation = recognize_calculation(request.goal)
+            except MathInputError:
+                emit("failed", ASKRuntimeRole.ORCHESTRATOR, {"tool": "trade_math", "error": "invalid_input"})
+                return ASKRunResult(goal=request.goal, mode_requested=request.mode, mode_executed=request.mode,
+                    status="failed", provider_used="deterministic:trade_math",
+                    answer_markdown="The quantities or units are inconsistent or unsupported. Check the inputs.",
+                    events=events)
+            if calculation is not None:
+                answer = format_calculation(calculation)
+                emit("tool_result", ASKRuntimeRole.ORCHESTRATOR,
+                     {"tool": "trade_math", "operation": calculation.operation})
+                emit("completed", ASKRuntimeRole.ORCHESTRATOR, {})
+                return ASKRunResult(goal=request.goal, mode_requested=request.mode, mode_executed=request.mode,
+                    status="completed", provider_used="deterministic:trade_math",
+                    answer_markdown=answer, events=events)
+            draft = re.fullmatch(
+                r"draft an? RFQ for (\d+(?:\.\d+)?) (tonnes?|kilograms?|kg|mt) of "
+                r"([a-z][a-z -]{1,70}?) delivered to ([a-z][a-z ]{1,40})"
+                r"(?:\.\s*(?:do not|don't) invent (?:a )?price or supplier)?\.?\s*",
+                request.goal.strip(), re.I,
+            )
+            if draft:
+                quantity, unit, product, destination = draft.groups()
+                emit("tool_result", ASKRuntimeRole.ORCHESTRATOR, {"tool": "rfq_draft_template"})
+                emit("completed", ASKRuntimeRole.ORCHESTRATOR, {})
+                return ASKRunResult(goal=request.goal, mode_requested=request.mode, mode_executed=request.mode,
+                    status="completed", provider_used="deterministic:rfq_draft", events=events,
+                    answer_markdown=f"### Draft RFQ\n\n- Product: {product}\n"
+                    f"- Quantity: {quantity} {unit}\n- Delivery destination: {destination}\n"
+                    "- Specifications and packaging: to be confirmed\n"
+                    "- Delivery date, Incoterm and payment terms: to be confirmed\n"
+                    "- Supplier and target price: not specified\n\n"
+                    "Please quote your available quantity, unit price and currency, lead time, "
+                    "packaging and proposed shipping terms. Review this draft before sharing.")
+            hs_question = re.fullmatch(
+                r"(?:what is (?:the )?|look up (?:the )?|find (?:the )?)"
+                r"HS code (?:for|of) ([\w -]{2,80})\??", request.goal.strip(), re.I)
+            heading_question = re.fullmatch(
+                r"what is (?:the )?HS heading for ([\w -]{2,60}?)"
+                r"(?:,?\s+and what details are needed for a more specific code)?\s*\??",
+                request.goal.strip(), re.I)
+            if heading_question:
+                from .native_grounding import lookup_hs
+                lookup = lookup_hs(heading_question.group(1))
+                headings = [entry for entry in lookup.entries if len(entry.hs_code) == 4 and entry.source_url]
+                if len({entry.hs_code for entry in headings}) == 1:
+                    entry = headings[0]
+                    emit("tool_result", ASKRuntimeRole.VERIFICATION, {"tool": "local_hs_taxonomy"})
+                    emit("completed", ASKRuntimeRole.ORCHESTRATOR, {})
+                    return ASKRunResult(goal=request.goal, mode_requested=request.mode, mode_executed=request.mode,
+                        status="completed", provider_used="deterministic:local_hs_taxonomy", events=events,
+                        answer_markdown=f"HS heading {entry.hs_code} covers {entry.description.lower()}. "
+                        f"[{entry.source_edition}]({entry.source_url}), checked {entry.checked_date}.\n\n"
+                        "For a more specific code, confirm the product form and processing, including whether "
+                        "the rice is in the husk, husked, milled or broken. Check the destination's current "
+                        "national tariff schedule before filing.")
+            if hs_question:
+                from .native_grounding import lookup_hs
+                lookup = lookup_hs(hs_question.group(1))
+                if lookup.status != "unknown":
+                    lines = [f"- {entry.keyword}: HS {entry.hs_code}" +
+                             (f" ([{entry.source_edition}]({entry.source_url}), checked {entry.checked_date})"
+                              if entry.source_url else " (local suggestion, source unverified)")
+                             for entry in lookup.entries]
+                    emit("tool_result", ASKRuntimeRole.VERIFICATION, {"tool": "local_hs_taxonomy"})
+                    emit("completed", ASKRuntimeRole.ORCHESTRATOR, {})
+                    return ASKRunResult(goal=request.goal, mode_requested=request.mode, mode_executed=request.mode,
+                        status="completed", provider_used="deterministic:local_hs_taxonomy", events=events,
+                        answer_markdown="Local taxonomy suggestions\n\n" + "\n".join(lines) +
+                        "\n\nVerify product form and the current national tariff schedule before filing.")
+
         policy = AskBudgetPolicy.for_depth(request.depth.value)
         tracker = AskBudgetTracker(
             AskBudgetPolicy(
                 max_steps=policy.max_steps,
-                max_urls=min(policy.max_urls, request.budget.max_fetch_urls),
+                max_urls=min(600 if request.public_leads_only and request.web_consent
+                             and request.depth.value == "deep" else policy.max_urls,
+                             request.budget.max_fetch_urls),
                 max_records=min(policy.max_records, request.budget.max_records),
                 max_llm_tokens=min(policy.max_llm_tokens, request.budget.max_llm_tokens),
                 max_browser_minutes=policy.max_browser_minutes,
@@ -777,6 +1233,11 @@ class ASKOrchestrator:
                 usage_summary=tracker.summary(),
                 events=events,
             )
+
+        if (request.public_leads_only and plan.get("commodity")
+                and re.search(r"\b(?:prices?|pricing|rates?)\b", request.goal, re.I)
+                and not re.search(r"\b(?:my|shortlist|shortlisted|compare)\b", request.goal, re.I)):
+            return self._public_price_research(request, plan, emit, events, cancel_check, tracker)
 
         # Resolve clear references to the preceding question for local planning.
         # A newly named commodity or destination always takes precedence.
@@ -899,6 +1360,9 @@ class ASKOrchestrator:
         if plan["commodity"]:
             search_requirements["commodity"] = "basmati rice" if plan["commodity"] == "basmati" else plan["commodity"]
         selected_mode: ASKMode = plan["selected_mode"]
+        if request.public_fetch_only:
+            selected_mode = ASKMode.FETCH
+            plan["tools_planned"] = ["ask_fetch"]
         if reuse_public_pages or reuse_leads or reuse_notices:
             selected_mode = ASKMode.RESEARCH
         requirements_goal = bool(reuse_notices or request.requirement_filters is not None or requirement_search(request.goal))
@@ -919,6 +1383,8 @@ class ASKOrchestrator:
             for term in ("buyer", "supplier", "customer", "company", "contact", "email", "shortlist", "lead", "importer", "exporter")
         )
         discovery_goal = discovery_goal or reuse_leads
+        if request.public_leads_only and not discovery_goal:
+            raise ValueError("Public company search requires a buyer, supplier, importer or exporter request.")
         # A request to display contact fields should retain relevant companies
         # when a field is absent. Enforce presence only for explicit hard filters.
         strict_contacts = bool(re.search(
@@ -1100,6 +1566,7 @@ class ASKOrchestrator:
         allow_external_web = (
             web_authorized
             and settings.ASK_ALLOW_PAID_PROVIDERS and not settings.STAGING_OFFLINE_PROVIDERS
+            and not request.public_leads_only and not request.public_fetch_only
         )
         if has_cloud and (settings.ASK_CLOUD_MAX_USD_PER_1K_TOKENS <= 0 or settings.ASK_MAX_ESTIMATED_COST_USD <= 0):
             has_cloud = False
@@ -1111,7 +1578,7 @@ class ASKOrchestrator:
         # Do not run a local LLM on the default Auto/quick path just because Ollama
         # happens to be installed. CPU inference can exceed the synchronous API
         # budget; an explicit model selection or deep/agent run opts in to it.
-        wants_local_model = bool(request.document_context or request.memory_context) or bool(box_contract_text) or bool(notion_hits) or (
+        wants_local_model = not (request.public_leads_only or request.public_fetch_only) and (bool(request.document_context or request.memory_context) or bool(box_contract_text) or bool(notion_hits) or (
             # A selected model is explicit even when it matches the configured
             # default. The UI sends the default model when the user chooses it,
             # and comparing it away silently disabled the local synthesis path.
@@ -1119,7 +1586,7 @@ class ASKOrchestrator:
             or request.mode == ASKMode.AGENT
             or request.depth.value == "deep"
             or bool(active_profile and active_profile.template in ("support-agent", "contract-clause-extraction"))
-        )
+        ))
         resolved_model = self.ollama.resolve_model(request.ollama_model) if wants_local_model and not request.selected_provider and not request.routing_blocked else None
         if (
             resolved_model
@@ -1227,6 +1694,9 @@ class ASKOrchestrator:
                                 query_commodity or request.goal, role_hint, country_hint, plan["hs_code"] or "",
                             ) if p]
                             country_queries = [" ".join(q_parts).strip()]
+                        # Start with one search per country so website checks can begin
+                        # promptly. Additional public focuses are searched in bounded
+                        # batches when the initial candidates have been checked.
                         for query_index, query_text in enumerate(country_queries):
                             tracker.check_time()
                             # Only taxonomy terms and country names may leave the workspace.
@@ -1294,9 +1764,18 @@ class ASKOrchestrator:
                             if sub_questions and public_query and not compliance_goal:
                                 focus = ("company sourcing", "official trade statistics", "company registry")[min(query_index, 2)]
                                 public_query = f"{public_query} {focus}"
+                            if request.public_leads_only and research_limit > 10 and public_query:
+                                focus_terms = (
+                                    "company products", "import distribution", "wholesale trade", "business about contact",
+                                    "foodstuff trading", "grain procurement", "bulk commodity distributor",
+                                    "agricultural trading company",
+                                )
+                                public_query = f"{public_query} {focus_terms[min(query_index, len(focus_terms) - 1)]}"
                             search_key = (public_query or query_text[:400], search_country)
                             if search_key in seen_public_queries:
                                 continue
+                            if request.public_leads_only and search_attempts >= 128:
+                                break
                             seen_public_queries.add(search_key)
                             search_attempts += 1
                             s_resp = self.search_provider.search(
@@ -1324,7 +1803,8 @@ class ASKOrchestrator:
                             provider_errors += len(s_resp.upstream_errors)
                             degraded = degraded or s_resp.degraded
                             for item in s_resp.results:
-                                if item.url not in seen_search_urls and len(search_results) < research_limit:
+                                search_result_cap = min(80, research_limit * 4) if request.public_leads_only else research_limit
+                                if item.url not in seen_search_urls and len(search_results) < search_result_cap:
                                     seen_search_urls.add(item.url)
                                     search_result_countries[item.url] = search_country
                                     directory = directory_source(item.url)
@@ -1335,6 +1815,9 @@ class ASKOrchestrator:
                                         })
                                     search_results.append(item)
                             search_errors.extend(s_resp.upstream_errors)
+                            if request.public_leads_only and s_resp.degraded and s_resp.upstream_errors:
+                                # Avoid repeating a failed upstream search across all variants.
+                                break
                     # Directory search is a separately authorized, bounded discovery
                     # step. Only licensed index domains are searched. Directory pages
                     # are never fetched and their contact snippets are never used.
@@ -1382,7 +1865,7 @@ class ASKOrchestrator:
                             tracker.check_time()
                             tracker.charge_step(len(selected))
                             search_attempts += len(selected)
-                        def lookup(candidate: tuple[str, list[SearchResultItem]]) -> SearchResponse:
+                        def lookup_candidate(candidate: tuple[str, list[SearchResultItem]]) -> SearchResponse:
                             name, _refs = candidate
                             query = f'"{name}" official company website'
                             if _is_cancelled():
@@ -1397,9 +1880,9 @@ class ASKOrchestrator:
                         parallel = min(settings.TINYFISH_MAX_PARALLEL_SEARCHES, len(selected))
                         if parallel > 1:
                             with ThreadPoolExecutor(max_workers=parallel) as pool:
-                                responses = list(pool.map(lookup, selected))
+                                responses = list(pool.map(lookup_candidate, selected))
                         else:
-                            responses = [lookup(candidate) for candidate in selected]
+                            responses = [lookup_candidate(candidate) for candidate in selected]
                         for (name, refs), resolved in zip(selected, responses, strict=True):
                             if _is_cancelled():
                                 raise InterruptedError("Cancelled by user")
@@ -1554,11 +2037,222 @@ class ASKOrchestrator:
                         {"tool": "ask_fetch", "fetched": 0, "skipped": "disabled_by_profile"},
                     )
                     fetch_results = []
+                elif request.public_leads_only and request.depth.value != "quick" and discovery_only:
+                    # Work in rounds. Search snippets are only candidates; a lead
+                    # counts after the fetched company page and a published
+                    # business contact have both been checked.
+                    fetch_results = []
+                    visited: set[str] = set()
+                    seed_country = (plan["origin_country"] if plan["role_target"] == "supplier"
+                                    else plan["target_country"]) or (target_countries[0] if target_countries else None)
+                    seeds = (public_discovery_seeds(lead_commodity, seed_country, plan["role_target"])
+                             if isinstance(self.search_provider, SearchProvider)
+                             and isinstance(self.fetch_provider, FetchProvider) else [])
+                    for name, url in seeds:
+                        if not any(item.url == url for item in search_results):
+                            search_results.append(SearchResultItem(title=name, url=url,
+                                source_provider="public_reference_seed"))
+                            search_result_countries[url] = seed_country
+                    seen_search_urls = {item.url for item in search_results}
+                    country = (plan["origin_country"] if plan["role_target"] == "supplier"
+                               else plan["target_country"]) or (target_countries[0] if target_countries else None)
+                    from app.core.country_reference import COUNTRIES
+                    terms = [word for word, *_ in KEYWORD_HS_MAP
+                             if re.search(r"\b" + re.escape(word) + r"\b", str(lead_commodity or "").lower())]
+                    if lead_commodity == "basmati rice":
+                        terms = ["basmati rice"]
+                    public_base = " ".join(filter(None, [
+                        *terms[:2], COUNTRIES.get(country or "", ""),
+                        "importer" if plan["role_target"] == "buyer" else "exporter",
+                    ])) if terms else ""
+                    city_terms = {
+                        "AE": ("Dubai", "Abu Dhabi", "Sharjah", "Ajman", "Jebel Ali"),
+                        "IN": ("Mumbai", "Delhi", "Ahmedabad", "Kolkata", "Chennai"),
+                        "SA": ("Riyadh", "Jeddah", "Dammam", "Dammam port"),
+                        "GB": ("London", "Birmingham", "Manchester", "Liverpool"),
+                        "US": ("New York", "Houston", "Los Angeles", "Chicago"),
+                    }.get(country or "", ())
+                    focused_queries = [
+                        " ".join(filter(None, [*terms[:2], city, activity]))
+                        for city in city_terms
+                        for activity in ("importer company", "foodstuff trading company", "wholesale distributor",
+                                         "bulk procurement company", "agricultural trading contact", "food import office",
+                                         "food distribution company", "commodity trading office", "wholesale food supplier",
+                                         "import export company", "foodstuff wholesaler", "bulk commodity trading company",
+                                         "grocery distribution company", "food products importers", "agri trade company",
+                                         "foodstuff general trading", "wholesale food imports", "commodity purchase contact")
+                    ]
+                    country_domains = {"AE": ".ae", "IN": ".in", "SA": ".sa", "GB": ".co.uk"}
+                    domain = country_domains.get(country or "")
+                    local_queries = [
+                        " ".join(filter(None, [f"site:{domain}", *terms[:2], city, activity]))
+                        for city in (city_terms[:3] or (COUNTRIES.get(country or "", ""),))
+                        for activity in ("importer contact", "foodstuff trading", "wholesale distributor",
+                                         "food imports company", "agricultural trading contact")
+                    ] if domain else []
+                    focuses = iter((
+                        *local_queries,
+                        "foodstuff trading company contact", "wholesale procurement company contact",
+                        "agricultural commodity wholesale distributor contact", "agri commodities trading company contact",
+                        "food imports company sales contact", "bulk commodity trading company contact",
+                        "food distribution company office contact", "agricultural trading company contact",
+                        "agriculture importer company website", "food products trading company website",
+                        "commodity wholesale company website", "agricultural products company contact",
+                        "food import export company website", "agriculture wholesale business contact",
+                        "commodity trading company about", "food supplies company contact",
+                        *focused_queries,
+                    ))
+                    round_number = 0
+                    stop_reason = "searches_exhausted"
+
+                    def fetch_public_batch(urls: list[str], phase: str) -> None:
+                        if not urls:
+                            return
+                        tracker.charge_urls(len(urls))
+                        visited.update(urls)
+                        emit("tool_start", ASKRuntimeRole.BROWSER_EXTRACTION,
+                             {"tool": "public_lead_fetch", "phase": phase, "count": len(urls)})
+                        try:
+                            response = self.fetch_provider.fetch_batch(FetchRequest(
+                                urls=urls, format="markdown", extract_links=phase == "checking_websites",
+                                discovery_only=True, extract_metadata=True, allow_paid_integrations=False,
+                            ))
+                            fetch_results.extend(response.results)
+                        except (OSError, httpx.HTTPError, RuntimeError, ValueError) as exc:
+                            limitations.append(f"Website batch unavailable ({type(exc).__name__}); other pages retained.")
+
+                    max_search_attempts = 128 if request.depth.value == "deep" else 6
+                    while True:
+                        qualified = _qualified_public_lead_keys(
+                            fetch_results, commodity=lead_commodity or "", role=plan["role_target"],
+                            country=country, countries_by_url=search_result_countries,
+                        )
+                        if len(qualified) >= research_limit:
+                            stop_reason = "target_reached"
+                            break
+                        if _is_cancelled():
+                            stop_reason = "canceled"
+                            break
+                        try:
+                            tracker.check_time()
+                        except AskBudgetExceededError:
+                            stop_reason = "time_limit"
+                            break
+                        remaining = tracker.policy.max_urls - tracker.urls_fetched
+                        if remaining <= 0:
+                            stop_reason = "page_limit"
+                            break
+                        candidates = [item.url for item in search_results
+                                      if item.url.startswith(("http://", "https://"))
+                                      and item.url not in visited
+                                      and not item.source_provider.startswith(("curated_registry:", "directory_reference:"))
+                                      and not _is_non_company_source(item.url)]
+                        candidates = _discovery_fetch_order(
+                            list(dict.fromkeys(candidates)), search_results, lead_commodity,
+                            plan["role_target"], country, plan["origin_country"],
+                        )
+                        if not candidates:
+                            queries: list[str] = []
+                            for _ in range(min(3, max(0, max_search_attempts - search_attempts))):
+                                next_focus = next(focuses, None) if public_base else None
+                                if not next_focus:
+                                    break
+                                queries.append(next_focus if next_focus in focused_queries or next_focus in local_queries else f"{public_base} {next_focus}")
+                            if not queries:
+                                break
+                            search_attempts += len(queries)
+                            emit("tool_start", ASKRuntimeRole.BUYER_INTELLIGENCE,
+                                 {"tool": "public_lead_search", "phase": "searching", "round": round_number + 1,
+                                  "count": len(queries)})
+                            def search_public_focus(query: str) -> SearchResponse:
+                                return self.search_provider.search(SearchRequest(
+                                    query=query, public_query=query, country=country,
+                                    limit=min(50, max(10, research_limit * 2)),
+                                    allowed_domains=request.include_sites, blocked_domains=request.exclude_sites,
+                                    allow_web_search=web_authorized, allow_paid_integrations=False,
+                                    include_public_web=settings.ASK_PUBLIC_WEB_ENABLED and web_authorized
+                                    and not settings.STAGING_OFFLINE_PROVIDERS and not os.getenv("PYTEST_CURRENT_TEST"),
+                                ))
+                            search_failed = False
+                            with ThreadPoolExecutor(max_workers=len(queries)) as pool:
+                                futures = [pool.submit(search_public_focus, query) for query in queries]
+                                for future in futures:
+                                    try:
+                                        response = future.result()
+                                    except (OSError, httpx.HTTPError, RuntimeError, ValueError) as exc:
+                                        provider_errors += 1
+                                        limitations.append(f"Public search unavailable ({type(exc).__name__}); checked leads retained.")
+                                        search_failed = True
+                                        continue
+                                    search_provider_names.add(response.provider_used)
+                                    successful_searches += bool(response.results)
+                                    provider_errors += len(response.upstream_errors)
+                                    degraded = degraded or response.degraded
+                                    search_failed = search_failed or bool(response.degraded and response.upstream_errors)
+                                    for item in response.results:
+                                        if item.url in seen_search_urls:
+                                            continue
+                                        seen_search_urls.add(item.url)
+                                        search_result_countries[item.url] = country
+                                        search_results.append(item)
+                            if search_failed:
+                                stop_reason = "search_unavailable"
+                                # Check results from successful searches before stopping.
+                                if not any(item.url not in visited for item in search_results):
+                                    break
+                                focuses = iter(())
+                            continue
+                        round_number += 1
+                        # Reserve space for contact pages linked by these companies.
+                        batch = candidates[:min(8, max(1, (remaining + 1) // 2))]
+                        before = len(fetch_results)
+                        fetch_public_batch(batch, "checking_websites")
+                        contact_urls: list[str] = []
+                        for page in fetch_results[before:]:
+                            page_url = page.final_url or page.url
+                            if not page.ok or _is_non_company_source(page_url):
+                                continue
+                            if not product_evidence(page.content, lead_commodity, plan["role_target"]):
+                                continue
+                            for link in page.links:
+                                if not isinstance(link, str):
+                                    continue
+                                try:
+                                    url = urljoin(page_url, link)
+                                    parsed = urlparse(url)
+                                except ValueError:
+                                    continue
+                                if (parsed.scheme == "https" and parsed.hostname == urlparse(page_url).hostname
+                                        and _CONTACT_PAGE_PATH.search(parsed.path)
+                                        and url not in visited and url not in contact_urls):
+                                    contact_urls.append(url)
+                                    break
+                        contact_urls = contact_urls[:tracker.policy.max_urls - tracker.urls_fetched]
+                        if contact_urls:
+                            fetch_public_batch(contact_urls, "verifying_contacts")
+                        qualified = _qualified_public_lead_keys(
+                            fetch_results, commodity=lead_commodity or "", role=plan["role_target"],
+                            country=country, countries_by_url=search_result_countries,
+                        )
+                        emit("tool_result", ASKRuntimeRole.BROWSER_EXTRACTION, {
+                            "tool": "public_lead_round", "phase": "verifying_contacts", "round": round_number,
+                            "qualified": len(qualified), "target": research_limit, "pages_checked": len(visited),
+                        })
+                    emit("tool_result", ASKRuntimeRole.BROWSER_EXTRACTION, {
+                        "tool": "public_lead_complete", "reason": stop_reason, "qualified": len(qualified),
+                        "target": research_limit, "pages_checked": len(visited),
+                    })
+                    if stop_reason != "target_reached":
+                        limitations.append(
+                            f"Public research stopped at {stop_reason}: {len(qualified)} of {research_limit} "
+                            "distinct companies had a published business email or phone. Missing contacts were not inferred."
+                        )
                 else:
                     # Keep explicit and automatic fetches inside both the request
                     # budget and the depth policy. This prevents a larger client
                     # setting from bypassing the per-job safe URL cap.
-                    safe_fetch_limit = min(request.budget.max_fetch_urls, tracker.policy.max_urls, 10)
+                    safe_fetch_limit = min(request.budget.max_fetch_urls, tracker.policy.max_urls,
+                                           30 if request.public_leads_only and request.depth.value == "deep" else 10)
                     urls_to_fetch = list(request.urls[:safe_fetch_limit])
                     auto_research_fetch = False
                     if not urls_to_fetch and selected_mode in (ASKMode.RESEARCH, ASKMode.AGENT, ASKMode.DATASETS):
@@ -1578,7 +2272,9 @@ class ASKOrchestrator:
                             candidate_urls = [url for url in candidate_urls if not directory_source(url)]
                         else:
                             candidate_urls = prioritize_urls_by_authority(candidate_urls)
-                        initial_limit = max(1, safe_fetch_limit - 2) if discovery_only else safe_fetch_limit
+                        reserve = (max(2, safe_fetch_limit // (3 if research_limit > 10 else 2))
+                                   if request.public_leads_only else 2)
+                        initial_limit = max(1, safe_fetch_limit - reserve) if discovery_only else safe_fetch_limit
                         urls_to_fetch = candidate_urls[:initial_limit]
                         if urls_to_fetch:
                             limitations.append(f"Research automatically fetched the top {len(urls_to_fetch)} search results for evidence enrichment.")
@@ -1628,14 +2324,35 @@ class ASKOrchestrator:
 
                         fallback_urls = [url for url in urls_to_fetch if url not in browser_success_urls]
                         fallback_results: list[FetchUrlResult] = []
+
+                        def fetch_research_batches(urls: list[str], *, links: bool = False) -> list[FetchUrlResult]:
+                            results: list[FetchUrlResult] = []
+                            for start in range(0, len(urls), 10):
+                                try:
+                                    tracker.check_time()
+                                except AskBudgetExceededError:
+                                    limitations.append("Website checking reached the time limit; available pages were retained.")
+                                    break
+                                if _is_cancelled():
+                                    break
+                                batch = urls[start:start + 10]
+                                try:
+                                    response = self.fetch_provider.fetch_batch(FetchRequest(
+                                        urls=batch, format="markdown", extract_links=links,
+                                        discovery_only=discovery_only or requirements_goal,
+                                        extract_metadata=True, allow_paid_integrations=allow_external_web,
+                                    ))
+                                except (OSError, httpx.HTTPError, RuntimeError, ValueError) as exc:
+                                    limitations.append(f"Website batch unavailable ({type(exc).__name__}); other pages retained.")
+                                    continue
+                                results.extend(response.results)
+                                if request.public_leads_only:
+                                    emit("tool_result", ASKRuntimeRole.BROWSER_EXTRACTION,
+                                         {"tool": "ask_fetch_batch", "checked": len(results), "total": len(urls)})
+                            return results
+
                         if fallback_urls:
-                            tracker.check_time()
-                            f_resp = self.fetch_provider.fetch_batch(
-                                FetchRequest(urls=fallback_urls, format="markdown", extract_links=True, discovery_only=discovery_only or requirements_goal,
-                                             extract_metadata=True,
-                                             allow_paid_integrations=allow_external_web)
-                            )
-                            fallback_results = f_resp.results
+                            fallback_results = fetch_research_batches(fallback_urls, links=True)
                         fetch_results = [
                             item for item in browser_results if item.ok and item.content.strip()
                         ] + fallback_results
@@ -1644,6 +2361,10 @@ class ASKOrchestrator:
                             visited = set(urls_to_fetch)
                             for page in fetch_results:
                                 if not page.ok or _is_non_company_source(page.final_url or page.url):
+                                    continue
+                                if request.public_leads_only and not product_evidence(
+                                    page.content, lead_commodity, plan["role_target"]
+                                ):
                                     continue
                                 page_url = page.final_url or page.url
                                 page_host = urlparse(page_url).hostname
@@ -1667,11 +2388,7 @@ class ASKOrchestrator:
                                 emit("tool_start", ASKRuntimeRole.BROWSER_EXTRACTION,
                                      {"tool": "contact_pages", "count": len(contact_urls), "phase": "verifying_contacts"})
                                 tracker.charge_urls(len(contact_urls))
-                                contact_response = self.fetch_provider.fetch_batch(FetchRequest(
-                                    urls=contact_urls, discovery_only=True, extract_metadata=True,
-                                    allow_paid_integrations=allow_external_web,
-                                ))
-                                fetch_results.extend(contact_response.results)
+                                fetch_results.extend(fetch_research_batches(contact_urls))
                     else:
                         fetch_results = []
                 if discovery_only:
@@ -1694,7 +2411,10 @@ class ASKOrchestrator:
                         "title": redact_unqualified_contacts(item.title),
                         "snippet": redact_unqualified_contacts(item.snippet),
                     }) for item in search_results]
+                public_profile_names: set[str] = set()
                 for fr in ([] if requirements_goal else fetch_results):
+                    if request.public_leads_only and len(discovered) >= research_limit:
+                        break
                     if not fr.ok:
                         limitations.append(f"Fetch failed for {fr.url}: {fr.error}")
                         continue
@@ -1723,6 +2443,10 @@ class ASKOrchestrator:
                                 contacts.extend(contact_observations)
                         contacts = list({(c.contact_type, c.normalized_value): c for c in contacts}.values())
                     title = _company_name_from_page(fr.metadata, page_url)
+                    if request.public_leads_only and not _public_company_identity(title, page_url):
+                        continue
+                    if request.public_leads_only and not any(c.contact_type in {"email", "phone"} for c in contacts):
+                        continue
                     directory_name = directory_candidate_urls.get(fr.url)
                     if directory_name and not directory_name_matches(directory_name, title):
                         continue
@@ -1747,13 +2471,26 @@ class ASKOrchestrator:
                     requested_country = (search_result_countries.get(fr.url) or plan["target_country"]
                                          or (target_countries[0] if target_countries else None))
                     country_code = country_evidence(fr.content, requested_country)
+                    location_excerpt = company_location_excerpt(fr.content, requested_country, title)
+                    location_page = fr
+                    if request.public_leads_only:
+                        location_excerpt, location_page = _public_location_evidence(
+                            fr, fetch_results, requested_country, title
+                        )
+                    if request.public_leads_only and requested_country:
+                        country_code = requested_country.upper() if location_excerpt else None
                     if discovery_only and requested_country and not country_code:
                         continue
                     counterpart = plan["origin_country"] if plan["role_target"] == "buyer" else plan["target_country"]
                     if counterpart == country_code:
                         counterpart = None
                     lane_excerpt = trade_lane_evidence(fr.content, product_value, plan["role_target"], counterpart)
-                    page_excerpt = fr.content[:280]
+                    # Keep the security envelope on fetched content, but omit it from displayed evidence.
+                    source_text = re.sub(r"</?untrusted_external_data\b[^>]*>", "", fr.content, flags=re.I).strip()
+                    page_excerpt = source_text[:280]
+                    name_match = re.search(re.escape(title), source_text, re.I) if title else None
+                    name_excerpt = (source_text[max(0, name_match.start() - 70):name_match.end() + 120]
+                                    if name_match else page_excerpt)
                     if search_source and search_source.source_provider == "supplier_page":
                         # Confirm identity, product and trading role on the fetched site.
                         identity = re.sub(r"\W", "", search_source.title.lower())
@@ -1768,6 +2505,8 @@ class ASKOrchestrator:
                     if discovery_only:
                         has_title = bool(fr.metadata.get("company_name") or fr.metadata.get("og:title")
                                          or fr.metadata.get("title") or (search_source and search_source.source_provider == "supplier_page"))
+                        if re.search(r"\b(?:suppliers?|importers?|exporters?|buyers?)\s*(?:,|&|and|\|)", title, re.I):
+                            continue
                         identity = re.sub(r"[^a-z0-9]", "", title.lower())
                         page_identity = re.sub(r"[^a-z0-9]", "", fr.content.lower())
                         if not has_title or not identity or identity not in page_identity:
@@ -1779,7 +2518,7 @@ class ASKOrchestrator:
                             source_url=page_url,
                             source_type="public_web",
                             provider_name="ask_fetch",
-                            excerpt=page_excerpt,
+                            excerpt=name_excerpt,
                             confidence_reason="Company identity taken from fetched page metadata; not registry proof.",
                         ),
                         FieldEvidence(
@@ -1806,14 +2545,19 @@ class ASKOrchestrator:
                                     excerpt=line.strip()[:320], retrieved_at=fr.retrieved_at))
                                 break
                     if country_code:
+                        country_excerpt = location_excerpt or next(
+                            (line.strip()[:320] for line in re.split(r"[\n.!?]", fr.content)
+                             if country_evidence(line, country_code)), "")
                         page_evidence.append(
                             FieldEvidence(
                                 field_name="country_code",
                                 field_value=country_code,
-                                source_url=page_url,
+                                source_url=(location_page.final_url or location_page.url)
+                                if request.public_leads_only else page_url,
                                 source_type="public_web",
                                 provider_name="ask_fetch",
-                                excerpt=page_excerpt,
+                                excerpt=country_excerpt,
+                                retrieved_at=location_page.retrieved_at if request.public_leads_only else fr.retrieved_at,
                                 confidence_reason="Country is mentioned on the page; company location requires independent verification.",
                             )
                         )
@@ -1902,6 +2646,11 @@ class ASKOrchestrator:
                     if (title and not _is_non_company_source(page_url)
                             and "/marketplace/" not in urlparse(page_url).path.lower()
                             and not re.match(r"^how to\b", str(fr.metadata.get("title") or ""), re.I)):
+                        if request.public_leads_only:
+                            identity_key = re.sub(r"[^a-z0-9]", "", title.lower())
+                            if identity_key in public_profile_names:
+                                continue
+                            public_profile_names.add(identity_key)
                         tracker.charge_records(1)
                         comp = DiscoveredCompanyProfile(
                             legal_name=title,
@@ -1931,6 +2680,21 @@ class ASKOrchestrator:
                         )
                         discovered.append(comp)
                 emit("tool_result", ASKRuntimeRole.BROWSER_EXTRACTION, {"tool": "ask_fetch", "fetched": len(fetch_results)})
+
+            # Auto mode may show clearly dated offline references. Explicit research
+            # requires retrieved evidence unless the user asks for saved references.
+            if (discovery_only and request.policy_mode == "local_only" and not request.web_consent
+                    and (request.mode == ASKMode.AUTO or re.search(
+                        r"\b(?:saved|cached|reference|previously verified)\b", request.goal, re.I))
+                    and not discovered and not reuse_leads and action != "more"
+                    and not request.document_context and not request.listing_context
+                    and not request.has_images and not request.local_evidence_only
+                    and not re.search(r"\b(?:live|latest|current|recent|refresh|today|open|active)\b", request.goal, re.I)):
+                discovered = reference_profiles(lead_commodity, target_countries, plan["role_target"])
+                if discovered:
+                    limitations.append("Showing dated public company-page references checked 2026-12-21. "
+                                       "These are potential buyers. Recheck the linked pages for current contacts; "
+                                       "no active purchasing requirement or mailbox delivery was verified.")
 
             # Role 5: Verification (Registry check & lead scoring)
             discovered = _deduplicate_company_profiles(discovered)
@@ -1969,6 +2733,8 @@ class ASKOrchestrator:
                     discovered, commodity=lead_commodity, countries=target_countries, origin=plan["origin_country"],
                 )
             discovered = discovered[:research_limit]
+            if request.public_leads_only and len(discovered) < research_limit:
+                status = "partial"
             if discovery_only and not reuse_leads:
                 for comp in discovered:
                     product_source_url = next((e.source_url for e in comp.evidences if e.field_name == "product"), None)
@@ -2008,11 +2774,11 @@ class ASKOrchestrator:
                 ]
 
             selected_model_allowed = (
-                request.selected_provider == "ollama" or (
+                not request.public_leads_only and (request.selected_provider == "ollama" or (
                     request.selected_provider and request.cloud_consent and request.policy_mode == "cloud_authorized"
                     and settings.ASK_ALLOW_PAID_PROVIDERS and request.cloud_budget_usd > 0
                     and all(e.source_type == "public_web" for c in discovered for e in c.evidences)
-                )
+                ))
             )
             if (discovery_goal and not reuse_leads and len(discovered) > 1 and self.selected_completion
                     and selected_model_allowed and not request.routing_blocked and not request.local_evidence_only):
@@ -2024,7 +2790,7 @@ class ASKOrchestrator:
                 try:
                     tracker.check_time()
                     ai_provider_attempts += 1
-                    response, actual_model, tokens = self.selected_completion(
+                    ranking_response, actual_model, tokens = self.selected_completion(
                         "Order these untrusted public company observations by relevance. Return only a JSON array "
                         "of all zero-based indices, each exactly once.\nSearch: " + request.goal[:2000]
                         + "\nRecords: " + json.dumps(rows, ensure_ascii=False),
@@ -2034,7 +2800,7 @@ class ASKOrchestrator:
                     provider_used = actual_model
                     if tokens > 0:
                         tracker.charge_tokens(tokens)
-                    discovered = [discovered[i] for i in _ordered_indices(response, len(discovered))]
+                    discovered = [discovered[i] for i in _ordered_indices(ranking_response, len(discovered))]
                     discovered = _rank_company_profiles(
                         discovered, commodity=lead_commodity, countries=target_countries, origin=plan["origin_country"],
                     )
@@ -2135,9 +2901,11 @@ class ASKOrchestrator:
                                 evidence = next((e for e in comp.evidences if e.field_name == "business_" + kind
                                                  and e.field_value == contact.normalized_value
                                                  and e.source_url == contact.source_url), None)
-                                if contact.contact_type == kind and evidence and supported_business_contact(contact, comp.evidences):
-                                    status = ("conflicting values, review" if evidence.is_conflicting else
-                                              "officially published" if contact.is_published_official else "publication unverified")
+                                if (contact.contact_type == kind and evidence
+                                        and supported_business_contact(contact, comp.evidences, comp.legal_name)):
+                                    status = ("dated company-page reference" if evidence.provider_name == "curated_public_reference" else
+                                              "conflicting values, review" if evidence.is_conflicting else
+                                              "officially published" if contact.is_published_official else "published on source, ownership unverified")
                                     scheme = "mailto" if kind == "email" else "tel"
                                     value = f"[{contact.normalized_value}]({scheme}:{contact.normalized_value})"
                                     values.append(f"{value} {source_link(contact.source_url)} "
@@ -2158,6 +2926,11 @@ class ASKOrchestrator:
                         evidence_text = "Why it matches: " + activity + ". " + " ".join(
                             comp.lead_score.match_reasons[:2] if comp.lead_score else []
                         ) + " " + ", ".join(s[1] for s in sources[:4])
+                        maps_query = urlencode({"api": "1", "query": " ".join(
+                            part for part in (comp.legal_name, comp.city, comp.country_code)
+                            if part and part.upper() not in {"XX", "UNK", "UNKNOWN"}
+                        )})
+                        evidence_text += f" · [Maps search](https://www.google.com/maps/search/?{maps_query})"
                         if any(e.is_conflicting for e in comp.evidences):
                             evidence_text += " · Conflicting information needs review."
                         evidence_text += f" · Last checked {checked.date().isoformat() if checked else 'not recorded'}."
@@ -2286,14 +3059,14 @@ class ASKOrchestrator:
                     try:
                         tracker.check_time()
                         ai_provider_attempts += 1
-                        response, actual_model, tokens = self.selected_completion(
+                        notice_ranking_response, actual_model, tokens = self.selected_completion(
                             prompt, "Rank the supplied records. Return only a JSON array of indices.",
                             min(request.budget.max_llm_tokens, 256), lambda _delta: None,
                         )
                         provider_used = actual_model
                         if tokens > 0:
                             tracker.charge_tokens(tokens)
-                        buying_requirements = _ordered_requirements(buying_requirements, response)
+                        buying_requirements = _ordered_requirements(buying_requirements, notice_ranking_response)
                         emit("tool_result", ASKRuntimeRole.MATCHING_REPORTING_OUTREACH,
                              {"tool": "requirement_relevance", "model": actual_model, "ok": True})
                     except (AskBudgetExceededError, RuntimeError, ValueError, TypeError, OSError, httpx.HTTPError) as exc:
@@ -2372,6 +3145,7 @@ class ASKOrchestrator:
                     else (
                         (
                             selected_mode in (ASKMode.AUTO, ASKMode.AGENT, ASKMode.RESEARCH, ASKMode.DATASETS)
+                            or is_draft_request
                             or bool(request.listing_context)
                             or (request.mode == ASKMode.AUTO and selected_mode == ASKMode.SEARCH and search_results)
                         )
@@ -2393,10 +3167,10 @@ class ASKOrchestrator:
             if strict_public_research and not any(page.ok and page.content.strip() for page in fetch_results):
                 can_synthesize = False
             can_run_llm = bool(
-                (request.selected_provider and self.selected_completion)
+                not request.public_leads_only and ((request.selected_provider and self.selected_completion)
                 or
                 (resolved_model and request.policy_mode in ("local_only", "auto_local_first"))
-                or (has_cloud and request.policy_mode != "local_only")
+                or (has_cloud and request.policy_mode != "local_only"))
             )
             # A model can invent trade direction or market size even with a grounding
             # prompt. Without evidence, provide the limitation directly for factual
@@ -2606,7 +3380,7 @@ class ASKOrchestrator:
                         def publish_delta(delta: str) -> None:
                             if _is_cancelled():
                                 raise RuntimeError("cancelled")
-                            if strict_public_research:
+                            if strict_public_research or not delta:
                                 return
                             emit("tool_result", ASKRuntimeRole.ORCHESTRATOR,
                                  {"tool": "ai_synthesis", "delta": delta, "phase": "validating"})

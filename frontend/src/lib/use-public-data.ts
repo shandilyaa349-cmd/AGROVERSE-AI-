@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "./api";
+import { isTemporaryConnectionError } from "./connection-recovery";
 import { useAuth } from "./auth";
 import { invalidatePublicData, publicCacheGeneration, readPublicData, storePublicData } from "./public-data-cache";
 import { detectLocale, storedLocale } from "./i18n";
@@ -30,26 +31,57 @@ function useData<T>(path: string | null, delay: number, scope: string | null, pu
     if (!path) return;
     const controller = new AbortController();
     const { signal } = controller;
-    const timer = window.setTimeout(() => {
+    let timer: number | undefined;
+    let running = false;
+    let interrupted = false;
+    let failures = 0;
+    const schedule = (wait: number): void => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(load, wait);
+    };
+    const load = async (): Promise<void> => {
+      if (signal.aborted || running) return;
       const locale = storedLocale() || detectLocale(navigator.languages);
-      const cached = publicRead ? readPublicData(path, locale) : undefined;
+      const cached = publicRead && !interrupted ? readPublicData(path, locale) : undefined;
       if (cached !== undefined) {
         setResult({ path, scope, attempt, data: cached as T });
         return;
       }
       const generation = publicCacheGeneration();
-      apiFetch<T>(path, { auth: scope !== null, signal, ...(publicRead ? { credentials: "omit" as const } : {}) }).then(
-        (data) => {
-          if (signal.aborted) return;
-          if (publicRead) storePublicData(path, data, generation, locale);
-          setResult({ path, scope, attempt, data });
-        },
-        (error) => { if (!signal.aborted) setResult({ path, scope, attempt, error }); }
-      );
-    }, delay);
+      running = true;
+      try {
+        const data = await apiFetch<T>(path, { auth: scope !== null, signal, ...(publicRead ? { credentials: "omit" as const } : {}) });
+        if (signal.aborted) return;
+        interrupted = false;
+        failures = 0;
+        if (publicRead) storePublicData(path, data, generation, locale);
+        setResult({ path, scope, attempt, data });
+      } catch (error) {
+        if (signal.aborted) return;
+        setResult({ path, scope, attempt, error });
+        interrupted = isTemporaryConnectionError(error);
+        if (interrupted) {
+          failures += 1;
+          // Two quick retries, then a quiet periodic check until the connection returns.
+          schedule(navigator.onLine === false ? 30000 : failures <= 2 ? 1000 * failures : 30000);
+        }
+      } finally {
+        running = false;
+      }
+    };
+    const reconnect = () => {
+      if (interrupted && !running && navigator.onLine !== false && document.visibilityState === "visible") schedule(0);
+    };
+    schedule(delay);
+    window.addEventListener("online", reconnect);
+    window.addEventListener("focus", reconnect);
+    document.addEventListener("visibilitychange", reconnect);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
+      window.removeEventListener("online", reconnect);
+      window.removeEventListener("focus", reconnect);
+      document.removeEventListener("visibilitychange", reconnect);
     };
   }, [path, delay, attempt, scope, publicRead]);
 

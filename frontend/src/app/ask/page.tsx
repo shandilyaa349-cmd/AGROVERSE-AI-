@@ -14,6 +14,7 @@ import { useI18n } from "@/components/LocaleProvider";
 import { trackResearchCompletionOnce } from "@/lib/analytics";
 import { AskSidebar } from "@/components/ask/AskSidebar";
 import { AskMessageContent } from "@/components/ask/AskMessageContent";
+import { AskPriceComparison } from "@/components/ask/AskPriceComparison";
 import { AskJobProgress } from "@/components/ask/AskJobProgress";
 import type {
   AgentMemoryItem,
@@ -49,6 +50,24 @@ const AskDrawers = dynamic(() => import("@/components/ask/AskDrawers").then(m =>
 const AskResultsPane = dynamic(() => import("@/components/ask/AskResultsPane").then(m => m.AskResultsPane));
 const DocumentChunkModal = dynamic(() => import("@/components/ask/AskAgentInsights").then(m => m.DocumentChunkModal));
 const GmailConnectModal = dynamic(() => import("@/components/outreach/GmailConnectModal").then(m => m.GmailConnectModal));
+
+async function restoreFetchContext(latest: AskJobResults): Promise<AskJobResults> {
+  const chain = [latest];
+  const seen = new Set([latest.job.id]);
+  let current = latest;
+  while (current.fetch_parent_job_id && chain.length < 11 && !seen.has(current.fetch_parent_job_id)) {
+    seen.add(current.fetch_parent_job_id);
+    try {
+      current = await askApi.getJobResults(current.fetch_parent_job_id);
+      chain.push(current);
+    } catch {
+      break;
+    }
+  }
+  if (chain.length === 1) return latest;
+  const pages = chain.reverse().flatMap(item => item.fetch_results || []);
+  return { ...current, fetch_results: Array.from(new Map(pages.map(page => [page.url, page])).values()) };
+}
 
 const CHAT_RESOURCES = ["conversations", "datasets", "providerStatus"] as const;
 
@@ -92,6 +111,7 @@ function AskWorkspaceInner() {
   const [activeTab, setActiveTab] = useState<AskResultTab>("events");
   const [policyMode, setPolicyMode] = useState("local_only");
   const [webConsent, setWebConsent] = useState(false);
+  const [publicLeadResearch, setPublicLeadResearch] = useState(false);
   const [directoryConsent, setDirectoryConsent] = useState(false);
 
   const [conversations, setConversations] = useState<AskConversation[]>([]);
@@ -114,6 +134,9 @@ function AskWorkspaceInner() {
   const [browserSession, setBrowserSession] = useState<BrowserSession | null>(null);
   const [monitors, setMonitors] = useState<MonitorRule[]>([]);
   const [monitorRuns, setMonitorRuns] = useState<MonitorRun[]>([]);
+  const [selectedMonitorId, setSelectedMonitorId] = useState<string | null>(null);
+  const monitorRequestRef = useRef(0);
+  const datasetRequestRef = useRef(0);
   const [datasets, setDatasets] = useState<DatasetDefinition[]>([]);
   const [activeDataset, setActiveDataset] = useState<DatasetDefinition | null>(null);
 
@@ -272,6 +295,8 @@ function AskWorkspaceInner() {
     workspaceIdentity.current = identity;
     if (!previous || previous === identity) return;
     workspaceRequests.current = {};
+    monitorRequestRef.current += 1;
+    datasetRequestRef.current += 1;
     loadedResources.current = new Set(CHAT_RESOURCES);
     conversationLoadRef.current += 1;
     streamVersionRef.current += 1;
@@ -281,6 +306,7 @@ function AskWorkspaceInner() {
     queueMicrotask(() => {
       setConversations([]); setMessages([]); setLoadingMessages(false); setJobs([]); setActiveConversationId(null);
       setActiveJob(null); setResults(null); setEvents([]); setDatasets([]); setActiveDataset(null);
+      setMonitorRuns([]); setSelectedMonitorId(null); setBrowserSession(null);
       setDocuments([]); setMemories([]); setVaultSecrets([]); setBrowserProfiles([]);
       setCatalog([]); setInstances([]); setContractRuns([]); setEscalationRuns([]); setMonitors([]);
       setProviderStatus(null); setResourceErrors({}); setInspectedCitation(null); setInspectedChunks(null);
@@ -389,8 +415,9 @@ function AskWorkspaceInner() {
             ? await Promise.resolve(askApi.getJobResults(latestJobMsg.job_id))
               .then((value) => ({ status: "fulfilled" as const, value }), (reason: unknown) => ({ status: "rejected" as const, reason }))
             : null;
+          const restored = resultsResult?.status === "fulfilled" ? await restoreFetchContext(resultsResult.value) : null;
           if (sequence !== conversationLoadRef.current) return;
-          if (resultsResult?.status === "fulfilled") setResults(resultsResult.value);
+          if (restored) setResults(restored);
           setResourceErrors((prev) => {
             const next = { ...prev };
             if (jobResult.status === "rejected") next.jobs = jobResult.reason;
@@ -498,14 +525,14 @@ function AskWorkspaceInner() {
   }, []);
 
   const attachJobStream = useCallback(
-    (job: AskJob, convId: string) => {
+    (job: AskJob, convId: string, fetchedFrom?: AskJobResults | null) => {
       if (sseStopRef.current) sseStopRef.current();
       const version = ++streamVersionRef.current;
       setActiveJob(job);
-      setResults(null);
+      setResults(fetchedFrom || null);
       setEvents([]);
       setStreamWarning(false);
-      setActiveTab("events");
+      setActiveTab(fetchedFrom ? "search_fetch" : "events");
 
       let stopped = false;
       let lastSeq = 0;
@@ -552,17 +579,16 @@ function AskWorkspaceInner() {
         eventBatcher.dispose();
         sseStopRef.current = null;
         void Promise.all([
-          askApi.getJobResults(job.id).then((res) => {
+          askApi.getJobResults(job.id).then(async (res) => {
             if (version !== streamVersionRef.current) return;
-            setResults(res);
-            if (res.contract_tracker) {
-              setActiveTab("contracts");
-            } else if (res.support_escalation?.escalated) {
-              setActiveTab("escalations");
-            } else if (res.search_results?.length && !res.discovered_companies?.length) {
-              setActiveTab("search_fetch");
-            } else if (res.discovered_companies?.length) {
-              setActiveTab("leads");
+            // Fetch is a follow-up action. Keep the original research visible
+            // while adding the newly retrieved page to its source results.
+            if (fetchedFrom) {
+              const pages = [...(fetchedFrom.fetch_results || []), ...(res.fetch_results || [])];
+              setResults({ ...fetchedFrom, fetch_results: Array.from(new Map(pages.map(page => [page.url, page])).values()) });
+            } else {
+              const restored = await restoreFetchContext(res);
+              if (version === streamVersionRef.current) setResults(restored);
             }
           }).catch((err) => {
             setResourceErrors((prev) => ({ ...prev, jobResults: err }));
@@ -645,8 +671,16 @@ function AskWorkspaceInner() {
     return () => window.clearTimeout(timer);
   }, [activeJobId, activeJobStatus, activeJobCreatedAt]);
 
-  const handleComposerSubmit = async (payload: ComposerSubmitPayload) => {
+  const handleComposerSubmit = async (payload: ComposerSubmitPayload, publicLeadsOnly = false, publicFetchOnly = false) => {
     if (submitLockRef.current) return false;
+    if (!publicLeadsOnly && publicLeadResearch && !publicFetchOnly && !payload.attachments.length
+      && /\b(?:find|search|discover|list|show)\b/i.test(payload.goal)
+      && /\b(?:buyers?|suppliers?|importers?|exporters?|companies|leads?)\b/i.test(payload.goal)
+      && !/\b(?:compare|shortlist|my|previous|first|more)\b/i.test(payload.goal)) {
+      publicLeadsOnly = true;
+      payload = { ...payload, mode: "research", depth: "deep",
+        budget: { max_seconds: 900, max_cost_usd: 0, max_urls: 600, max_time_seconds: 900, max_fetch_urls: 600 } };
+    }
     submitLockRef.current = true;
     setSubmitting(true);
     setError(null);
@@ -666,7 +700,7 @@ function AskWorkspaceInner() {
       }
 
       const routing = payload.extraParams.routing as { profile?: string } | undefined;
-      const effectivePolicy = webConsent && policyMode === "auto_local_first" && routing?.profile !== "local_only"
+      const effectivePolicy = publicLeadsOnly || publicFetchOnly ? "auto_local_first" : webConsent && policyMode === "auto_local_first" && routing?.profile !== "local_only"
         && payload.extraParams.policy_mode === "local_only"
         ? "auto_local_first" : (payload.extraParams.policy_mode || policyMode);
       const res = await askApi.sendMessage(convId, {
@@ -682,7 +716,7 @@ function AskWorkspaceInner() {
         browser_profile_id: payload.browserProfileId,
         agent_template: payload.agentTemplate || null,
         reasoning_effort: payload.reasoningEffort,
-        extra_params: { ...payload.extraParams, policy_mode: effectivePolicy, web_consent: webConsent && effectivePolicy !== "local_only", directory_search_consent: directoryConsent && webConsent && effectivePolicy !== "local_only", response_language: locale,
+        extra_params: { ...payload.extraParams, policy_mode: effectivePolicy, public_leads_only: publicLeadsOnly, public_fetch_only: publicFetchOnly, ...(publicFetchOnly && activeJob ? { fetch_parent_job_id: activeJob.id } : {}), web_consent: publicLeadsOnly || publicFetchOnly || (webConsent && effectivePolicy !== "local_only"), directory_search_consent: !publicLeadsOnly && !publicFetchOnly && directoryConsent && webConsent && effectivePolicy !== "local_only", response_language: locale,
           ...(handoffRef.current.shipment ? { trade_shipment_id: handoffRef.current.shipment } : {}),
           ...(handoffRef.current.biFilters ? { bi_filters: handoffRef.current.biFilters } : {}),
           ...(handoffRef.current.listings ? { listing_ids: handoffRef.current.listings.split(",").slice(0, 4) } : {}) },
@@ -690,7 +724,7 @@ function AskWorkspaceInner() {
 
       threadScroll.current = { kind: "bottom" };
       setMessages((prev) => prev.some((message) => message.id === res.message.id) ? prev : [...prev, res.message]);
-      attachJobStream(res.job, convId);
+      attachJobStream(res.job, convId, publicFetchOnly ? results : null);
       return true;
     } catch (err) {
       setError(err);
@@ -914,7 +948,7 @@ function AskWorkspaceInner() {
             aria-expanded={mobileSidebarOpen} onClick={() => setMobileSidebarOpen(true)}><PanelLeft size={20} /></button>
           <div><h1>ASK AI</h1><p>Agricultural research workspace</p>
             {providerStatus && <span className={`ask-provider-status ${ollamaAvailable ? "is-connected" : ""}`} role="status">
-              <span aria-hidden="true" />{ollamaAvailable ? "Local AI connected" : "Local AI offline"}
+              <span aria-hidden="true" />{ollamaAvailable ? "Ollama connected" : "Ollama offline"}
             </span>}
           </div>
         </div>
@@ -1061,9 +1095,28 @@ function AskWorkspaceInner() {
                   onInspect={handleInspectDocument} onDownload={downloadReport} />
               ))}
             </section>
+            {results?.job.id === activeJob?.id && !!results?.public_price_rows?.length &&
+              <AskPriceComparison key={results.job.id} rows={results.public_price_rows} canDraft={canBuy} />}
             {activeJob && <AskJobProgress job={activeJob} events={events} />}
             {streamWarning && <p role="status" className="ask-upload-error">The connection was interrupted. ASK will keep checking the saved job status.</p>}
             <div className="ask-composer-dock">
+              {/\b(?:prices?|pricing|rates?)\b/i.test(composerGoal) &&
+                /\b(?:suppliers?|exporters?|wholesale|FOB)\b/i.test(composerGoal) &&
+                !/\b(?:my|shortlist|shortlisted|compare)\b/i.test(composerGoal) &&
+                <button type="button" className="btn-secondary mb-2" disabled={submitting || jobActionPending}
+                  onClick={async () => {
+                    const ok = await handleComposerSubmit({
+                      goal: composerGoal, mode: "research", depth: "deep", agentTemplate: "", reasoningEffort: "low",
+                      filters: {}, maxRecords: 20, budget: { max_seconds: 180, max_cost_usd: 0, max_urls: 24,
+                        max_time_seconds: 180, max_fetch_urls: 24 }, outputSchema: null, vaultSecretRefs: [],
+                      browserProfileId: null, attachments: [], extraParams: {},
+                    }, true);
+                    if (ok) setComposerGoal("");
+                  }}>Check public supplier prices · no paid AI</button>}
+              <label className="mb-2 flex items-start gap-2 text-xs text-muted">
+                <input type="checkbox" checked={publicLeadResearch} onChange={e => setPublicLeadResearch(e.target.checked)} />
+                Research public company leads automatically for this session · no paid AI providers
+              </label>
               {canBuy && messages.some(m => m.role === "user") && <button type="button" className="btn-secondary mb-2" onClick={() => {
                 const question = [...messages].reverse().find(m => m.role === "user")?.content || "";
                 if (saveAskRfqQuestion(question)) router.push("/rfqs?compose=1&from_ask=1");
@@ -1099,14 +1152,35 @@ function AskWorkspaceInner() {
             setBrowserSession={setBrowserSession}
             monitors={monitors}
             monitorRuns={monitorRuns}
-            onSelectMonitorRuns={(ruleId) =>
-              void askApi.listMonitorRuns(ruleId).then(setMonitorRuns).catch(setError)
-            }
+            selectedMonitorId={selectedMonitorId}
+            onSelectMonitorRuns={(ruleId) => {
+              const request = ++monitorRequestRef.current;
+              setSelectedMonitorId(ruleId);
+              setMonitorRuns([]);
+              void askApi.listMonitorRuns(ruleId).then(runs => {
+                if (request === monitorRequestRef.current) setMonitorRuns(runs);
+              }).catch(setError);
+            }}
             datasets={datasets}
             activeDataset={activeDataset}
-            onSelectDataset={(dsId) =>
-              void askApi.getDataset(dsId).then(setActiveDataset).catch(setError)
-            }
+            onSelectDataset={(dsId) => {
+              const request = ++datasetRequestRef.current;
+              void askApi.getDataset(dsId).then(dataset => {
+                if (request === datasetRequestRef.current) setActiveDataset(dataset);
+              }).catch(setError);
+            }}
+            onSearchPublicLeads={/\b(?:buyers?|suppliers?|importers?|exporters?|companies|leads?)\b/i.test(
+              [...messages].reverse().find(message => message.role === "user")?.content || ""
+            ) ? () => {
+              const goal = [...messages].reverse().find(message => message.role === "user")?.content;
+              if (!goal || submitting) return;
+              void handleComposerSubmit({
+                goal, mode: "research", depth: "deep", agentTemplate: "", reasoningEffort: "low",
+                filters: {}, maxRecords: 10, budget: { max_seconds: 900, max_cost_usd: 0, max_urls: 600,
+                  max_time_seconds: 900, max_fetch_urls: 600 },
+                outputSchema: null, vaultSecretRefs: [], browserProfileId: null, attachments: [], extraParams: {},
+              }, true);
+            } : undefined}
             onFetchUrlFromSearch={(url) => {
               void handleComposerSubmit({
                 goal: `Fetch ${url}`,
@@ -1122,10 +1196,20 @@ function AskWorkspaceInner() {
                 browserProfileId: null,
                 attachments: [],
                 extraParams: { urls: [url], format: "markdown", extract_links: true, extract_metadata: true },
-              });
+              }, false, true);
             }}
-            onRefreshMonitors={() => void refreshWorkspace()}
-            onRefreshDatasets={() => void refreshWorkspace()}
+            onQuickAction={(kind, params) => void handleQuickAction(kind, params)}
+            submitting={submitting}
+            onRefreshMonitors={() => void refreshWorkspace("monitors")}
+            onRefreshDatasets={() => {
+              void refreshWorkspace("datasets");
+              if (activeDataset) {
+                const request = ++datasetRequestRef.current;
+                void askApi.getDataset(activeDataset.id).then(dataset => {
+                  if (request === datasetRequestRef.current) setActiveDataset(dataset);
+                }).catch(setError);
+              }
+            }}
             contractRuns={contractRuns}
             escalationRuns={escalationRuns}
             onInspectDocument={(cit) => void handleInspectDocument(cit)}

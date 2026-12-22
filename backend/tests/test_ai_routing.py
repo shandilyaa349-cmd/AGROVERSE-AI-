@@ -86,7 +86,8 @@ def test_routing_comparison_and_isolation(monkeypatch):
         assert client.get(base + "/comparisons", headers=other).json() == []
         assert client.put(base + "/comparisons/" + result["id"], headers=other, json={}).status_code == 404
         assert client.delete(base + "/comparisons/" + result["id"], headers=other).status_code == 404
-        assert client.get(base + "/health", headers=owner).json()["providers"][-1]["last_success"]
+        health = client.get(base + "/health", headers=owner).json()["providers"]
+        assert next(row for row in health if row["provider"] == "ollama")["last_success"]
         usage = client.get(base + "/usage", headers=owner).json()["rows"]
         assert sum(r["requests"] for r in usage) == 2
         assert client.get(base + "/usage", headers=other).json()["rows"] == []

@@ -16,6 +16,7 @@ import { ConsentBanner } from "@/components/ConsentBanner";
 import { MainShell } from "@/components/MainShell";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { MobileNavigation } from "@/components/MobileNavigation";
+import { WhatsAppContact } from "@/components/WhatsAppContact";
 import { privateRobots, siteOrigin } from "@/lib/seo";
 
 const geist = localFont({
@@ -81,6 +82,7 @@ export default function RootLayout({
             <MainShell>{children}</MainShell>
             <Footer />
             <MobileNavigation />
+            <WhatsAppContact />
           </PwaProvider>
           <ConsentBanner />
         </LocaleProvider></AuthProvider></ThemeProvider>
