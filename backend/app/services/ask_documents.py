@@ -38,7 +38,7 @@ _STOP_WORDS = {
 def _document_tokens(value: str) -> list[str]:
     """Keep combining marks in Hindi and other scripts during lexical retrieval."""
     tokens = []
-    current = []
+    current: list[str] = []
     for char in unicodedata.normalize("NFKC", value).casefold():
         if char.isalnum() or (current and unicodedata.category(char).startswith("M")):
             current.append(char)

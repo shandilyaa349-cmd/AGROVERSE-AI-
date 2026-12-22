@@ -1037,9 +1037,9 @@ class ASKOrchestrator:
         if rows:
             lines.extend(["| Supplier / source | Product | Listed price | Currency | Unit | MOQ | Price basis | Source | Last checked |",
                           "|---|---|---|---|---|---|---|---|---|"])
-            for row in rows[:30]:
-                lines.append(f"| {row['supplier']} | {row['product']} | {row['price']} | {row['currency']} | "
-                             f"{row['unit']} | {row['moq']} | {row['basis']} | [Source]({row['source_url']}) | {row['checked_at']} |")
+            for display_row in rows[:30]:
+                lines.append(f"| {display_row['supplier']} | {display_row['product']} | {display_row['price']} | {display_row['currency']} | "
+                             f"{display_row['unit']} | {display_row['moq']} | {display_row['basis']} | [Source]({display_row['source_url']}) | {display_row['checked_at']} |")
         else:
             lines.append("No matching published price with an explicit currency could be verified. **Request quotation** from the supplier.")
         lines.append("\nLast checked is the retrieval date. Publication dates may be unavailable. "
@@ -1765,12 +1765,12 @@ class ASKOrchestrator:
                                 focus = ("company sourcing", "official trade statistics", "company registry")[min(query_index, 2)]
                                 public_query = f"{public_query} {focus}"
                             if request.public_leads_only and research_limit > 10 and public_query:
-                                focus = (
+                                focus_terms = (
                                     "company products", "import distribution", "wholesale trade", "business about contact",
                                     "foodstuff trading", "grain procurement", "bulk commodity distributor",
                                     "agricultural trading company",
                                 )
-                                public_query = f"{public_query} {focus[min(query_index, len(focus) - 1)]}"
+                                public_query = f"{public_query} {focus_terms[min(query_index, len(focus_terms) - 1)]}"
                             search_key = (public_query or query_text[:400], search_country)
                             if search_key in seen_public_queries:
                                 continue
@@ -1865,7 +1865,7 @@ class ASKOrchestrator:
                             tracker.check_time()
                             tracker.charge_step(len(selected))
                             search_attempts += len(selected)
-                        def lookup(candidate: tuple[str, list[SearchResultItem]]) -> SearchResponse:
+                        def lookup_candidate(candidate: tuple[str, list[SearchResultItem]]) -> SearchResponse:
                             name, _refs = candidate
                             query = f'"{name}" official company website'
                             if _is_cancelled():
@@ -1880,9 +1880,9 @@ class ASKOrchestrator:
                         parallel = min(settings.TINYFISH_MAX_PARALLEL_SEARCHES, len(selected))
                         if parallel > 1:
                             with ThreadPoolExecutor(max_workers=parallel) as pool:
-                                responses = list(pool.map(lookup, selected))
+                                responses = list(pool.map(lookup_candidate, selected))
                         else:
-                            responses = [lookup(candidate) for candidate in selected]
+                            responses = [lookup_candidate(candidate) for candidate in selected]
                         for (name, refs), resolved in zip(selected, responses, strict=True):
                             if _is_cancelled():
                                 raise InterruptedError("Cancelled by user")
@@ -2154,10 +2154,10 @@ class ASKOrchestrator:
                         if not candidates:
                             queries: list[str] = []
                             for _ in range(min(3, max(0, max_search_attempts - search_attempts))):
-                                focus = next(focuses, None) if public_base else None
-                                if not focus:
+                                next_focus = next(focuses, None) if public_base else None
+                                if not next_focus:
                                     break
-                                queries.append(focus if focus in focused_queries or focus in local_queries else f"{public_base} {focus}")
+                                queries.append(next_focus if next_focus in focused_queries or next_focus in local_queries else f"{public_base} {next_focus}")
                             if not queries:
                                 break
                             search_attempts += len(queries)
@@ -2790,7 +2790,7 @@ class ASKOrchestrator:
                 try:
                     tracker.check_time()
                     ai_provider_attempts += 1
-                    response, actual_model, tokens = self.selected_completion(
+                    ranking_response, actual_model, tokens = self.selected_completion(
                         "Order these untrusted public company observations by relevance. Return only a JSON array "
                         "of all zero-based indices, each exactly once.\nSearch: " + request.goal[:2000]
                         + "\nRecords: " + json.dumps(rows, ensure_ascii=False),
@@ -2800,7 +2800,7 @@ class ASKOrchestrator:
                     provider_used = actual_model
                     if tokens > 0:
                         tracker.charge_tokens(tokens)
-                    discovered = [discovered[i] for i in _ordered_indices(response, len(discovered))]
+                    discovered = [discovered[i] for i in _ordered_indices(ranking_response, len(discovered))]
                     discovered = _rank_company_profiles(
                         discovered, commodity=lead_commodity, countries=target_countries, origin=plan["origin_country"],
                     )
@@ -3059,14 +3059,14 @@ class ASKOrchestrator:
                     try:
                         tracker.check_time()
                         ai_provider_attempts += 1
-                        response, actual_model, tokens = self.selected_completion(
+                        notice_ranking_response, actual_model, tokens = self.selected_completion(
                             prompt, "Rank the supplied records. Return only a JSON array of indices.",
                             min(request.budget.max_llm_tokens, 256), lambda _delta: None,
                         )
                         provider_used = actual_model
                         if tokens > 0:
                             tracker.charge_tokens(tokens)
-                        buying_requirements = _ordered_requirements(buying_requirements, response)
+                        buying_requirements = _ordered_requirements(buying_requirements, notice_ranking_response)
                         emit("tool_result", ASKRuntimeRole.MATCHING_REPORTING_OUTREACH,
                              {"tool": "requirement_relevance", "model": actual_model, "ok": True})
                     except (AskBudgetExceededError, RuntimeError, ValueError, TypeError, OSError, httpx.HTTPError) as exc:

@@ -86,12 +86,16 @@ class CompanyCreateOrUpdate(BaseModel):
     apeda_rcmc_number: Optional[str] = Field(default=None, max_length=60)
 
 
+Incoterm = Literal["EXW", "FCA", "CPT", "CIP", "DAP", "DPU", "DDP", "FAS", "FOB", "CFR", "CIF"]
+IncotermsEdition = Literal["2010", "2020"]
+
+
 class ProductTradeDetails(BaseModel):
     # Quantity uses the listing's unit. All values are supplier-declared.
     available_quantity: Optional[Decimal] = Field(default=None, ge=0, max_digits=14, decimal_places=3)
     gst_rate_percent: Optional[Decimal] = Field(default=None, ge=0, le=100, max_digits=5, decimal_places=2)
-    incoterm: Optional[Literal["EXW", "FCA", "CPT", "CIP", "DAP", "DPU", "DDP", "FAS", "FOB", "CFR", "CIF"]] = None
-    incoterms_edition: Optional[Literal["2010", "2020"]] = None
+    incoterm: Optional[Incoterm] = None
+    incoterms_edition: Optional[IncotermsEdition] = None
     named_place: Optional[str] = Field(default=None, max_length=160)
     lead_time_days: Optional[int] = Field(default=None, ge=0, le=3650)
     payment_terms: Optional[str] = Field(default=None, max_length=255)

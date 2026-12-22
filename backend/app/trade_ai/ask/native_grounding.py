@@ -227,7 +227,9 @@ def validate_grounding(sources: list[EvidenceSource], claims: list[GroundedClaim
             elif not any(_scope(f) == scope and _value(f.value) == _value(claim.value)
                          for f in indexed[citation]):
                 reasons.append(f"Source does not support claim: {citation}")
-        status = "conflicting" if conflict else "unsupported" if reasons else "supported"
+        status: Literal["supported", "unsupported", "conflicting"] = (
+            "conflicting" if conflict else "unsupported" if reasons else "supported"
+        )
         checks.append(ClaimCheck(status=status, reasons=reasons))
     return GroundingReport(valid=bool(claims) and not errors and all(c.status == "supported" for c in checks),
                            claims=checks, source_errors=errors)
@@ -323,7 +325,7 @@ def derive_from_evidence(
             calculation = f"({subset} / {whole}) × 100, rounded to 2 decimal places"
         else:
             value = whole - subset
-            unit = a.claim.unit
+            unit = a.claim.unit or total.unit
             calculation = f"{whole} - {subset}"
     return DerivedAnswer(status="supported", value=format(value, "f"), unit=unit,
                          citations=sorted(set(a.claim.citations + b.claim.citations)),

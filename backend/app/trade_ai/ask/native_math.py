@@ -89,36 +89,36 @@ def _currency(currency: str) -> str:
     return currency.strip().upper()
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, init=False)
 class Quantity:
-    value: Number
+    value: Decimal
     unit: str
 
-    def __post_init__(self):
-        object.__setattr__(self, "value", _nonnegative(self.value))
-        object.__setattr__(self, "unit", _unit(self.unit))
+    def __init__(self, value: Number, unit: str):
+        object.__setattr__(self, "value", _nonnegative(value))
+        object.__setattr__(self, "unit", _unit(unit))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, init=False)
 class Money:
-    amount: Number
+    amount: Decimal
     currency: str
 
-    def __post_init__(self):
-        object.__setattr__(self, "amount", _nonnegative(self.amount))
-        object.__setattr__(self, "currency", _currency(self.currency))
+    def __init__(self, amount: Number, currency: str):
+        object.__setattr__(self, "amount", _nonnegative(amount))
+        object.__setattr__(self, "currency", _currency(currency))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, init=False)
 class UnitPrice:
-    amount: Number
+    amount: Decimal
     currency: str
     per: str
 
-    def __post_init__(self):
-        object.__setattr__(self, "amount", _nonnegative(self.amount))
-        object.__setattr__(self, "currency", _currency(self.currency))
-        object.__setattr__(self, "per", _unit(self.per))
+    def __init__(self, amount: Number, currency: str, per: str):
+        object.__setattr__(self, "amount", _nonnegative(amount))
+        object.__setattr__(self, "currency", _currency(currency))
+        object.__setattr__(self, "per", _unit(per))
 
 
 @_deterministic

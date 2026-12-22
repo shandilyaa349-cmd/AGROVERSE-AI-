@@ -91,7 +91,7 @@ class NativeRuntime:
                 key = secrets.token_urlsafe(32)
                 env = {k: os.environ[k] for k in ("PATH", "SystemRoot", "WINDIR", "TEMP", "TMP") if k in os.environ}
                 env["LLAMA_API_KEY"] = key
-                flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+                flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
                 process = subprocess.Popen(
                     [str(server), "-m", str(model), "--host", "127.0.0.1", "--port", str(port),
                      "--alias", MODEL, "--ctx-size", "2048", "--threads", "2", "--parallel", "1",

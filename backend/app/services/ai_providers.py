@@ -361,7 +361,10 @@ def complete(db: Session, org_id: uuid.UUID, provider: str, model: str, cloud_co
     try:
         arguments = (provider, model, row, credential(db, org_id, provider) if not PROVIDERS[provider].local else "",
                      prompt, system, max_tokens, on_delta, images or [])
-        answer, tokens = _generate(*arguments, **({"schema": output_schema} if output_schema else {}))
+        if output_schema:
+            answer, tokens = _generate(*arguments, schema=output_schema)
+        else:
+            answer, tokens = _generate(*arguments)
         if validate_output:
             answer = validate_output(answer)
         status = "completed"

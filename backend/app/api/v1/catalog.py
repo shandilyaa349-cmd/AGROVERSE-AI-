@@ -7,6 +7,7 @@ import secrets
 import uuid
 from decimal import Decimal
 from typing import Optional
+from typing import cast as type_cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import Text, asc, case, cast, desc, func, or_, select
@@ -33,6 +34,8 @@ from app.schemas.catalog import (
     CompanyCreateOrUpdate,
     CompanyPrivateOut,
     CompanyPublicOut,
+    Incoterm,
+    IncotermsEdition,
     ProductCreate,
     ProductDisclosureOut,
     ProductOut,
@@ -330,8 +333,8 @@ def _to_product_out(product: Product, company: Optional[Company] = None, trust: 
         price_max_usd=product.price_max_usd,
         available_quantity=product.available_quantity,
         gst_rate_percent=product.gst_rate_percent,
-        incoterm=product.incoterm,
-        incoterms_edition=product.incoterms_edition,
+        incoterm=type_cast(Incoterm | None, product.incoterm),
+        incoterms_edition=type_cast(IncotermsEdition | None, product.incoterms_edition),
         named_place=product.named_place,
         lead_time_days=product.lead_time_days,
         payment_terms=product.payment_terms,

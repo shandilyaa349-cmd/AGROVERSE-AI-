@@ -134,7 +134,9 @@ def _load_preview() -> dict:
     if not settings.ASK_PUBLIC_WEB_ENABLED or settings.STAGING_OFFLINE_PROVIDERS:
         return {"suppliers": [], "products": [], "notices": [], "status": "disabled"}
     fetch = FetchProvider(timeout_seconds=12, tinyfish_mode="disabled")
-    suppliers, products, notices = [], [], []
+    suppliers: list[dict[str, str]] = []
+    products: list[dict[str, str]] = []
+    notices = []
     checks = {"supplier_pages": "unavailable", "notice_search": "unavailable", "notice_pages": "unavailable"}
 
     def page_check(pages: list[FetchUrlResult]) -> str:
