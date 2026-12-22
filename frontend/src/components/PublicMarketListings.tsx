@@ -9,6 +9,17 @@ type Product = Source & { product: string; price: string; currency: string; unit
 type Notice = { title: string; source_url: string; published_on: string; deadline: string; checked_at: string; source: string };
 type Preview = { suppliers: Source[]; products: Product[]; notices: Notice[]; status: "checked" | "refreshing" | "disabled" | "partial" | "unavailable" };
 
+function isPreview(value: unknown): value is Preview {
+  if (!value || typeof value !== "object") return false;
+  const preview = value as Record<string, unknown>;
+  const hasFields = (item: unknown, fields: string[]) => !!item && typeof item === "object" &&
+    fields.every(field => typeof (item as Record<string, unknown>)[field] === "string");
+  return ["checked", "refreshing", "disabled", "partial", "unavailable"].includes(String(preview.status)) &&
+    Array.isArray(preview.suppliers) && preview.suppliers.every(item => hasFields(item, ["supplier", "source_url", "checked_at"])) &&
+    Array.isArray(preview.products) && preview.products.every(item => hasFields(item, ["supplier", "source_url", "checked_at", "product", "price", "currency", "unit", "moq", "basis"])) &&
+    Array.isArray(preview.notices) && preview.notices.every(item => hasFields(item, ["title", "source_url", "published_on", "deadline", "checked_at", "source"]));
+}
+
 export function usePublicMarketPreview(enabled = true) {
   const [data, setData] = useState<Preview | null>(null);
   const [failed, setFailed] = useState(false);
@@ -18,10 +29,11 @@ export function usePublicMarketPreview(enabled = true) {
     let timer: ReturnType<typeof setTimeout>;
     async function load() {
       try {
-        const result = await apiFetch<Preview>("/marketplace/public-discovery", {
+        const result = await apiFetch<unknown>("/marketplace/public-discovery", {
           auth: false, credentials: "omit", signal: controller.signal, timeoutMs: 65000,
         });
         if (controller.signal.aborted) return;
+        if (!isPreview(result)) throw new Error("Invalid public market preview");
         setData(result);
         setFailed(false);
         timer = setTimeout(load, result.status === "refreshing" ? 3000 : 900000);
