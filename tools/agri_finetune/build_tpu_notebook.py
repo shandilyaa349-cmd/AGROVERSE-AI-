@@ -165,6 +165,34 @@ with torch.no_grad():
 answer = tokenizer.decode(generated[0, inputs["input_ids"].shape[1]:].cpu(), skip_special_tokens=True)
 print("Held-out sample prompt:", prompt, "\\nExpected:", expected, "\\nGenerated:", answer)
 '''),
+        code('''# Small, deterministic held-out generation check. This is not a release gate.
+import json, re
+from pathlib import Path
+def normalize(text):
+    return " ".join(text.strip().lower().split())
+by_family = {}
+for row in SPLITS["test"]:
+    prompt, expected = row["text"].rsplit("\\n\\nAnswer:\\n", 1)
+    match = re.search(r"Lot test-([a-z]+)-", prompt)
+    if match:
+        by_family.setdefault(match.group(1), []).append((prompt, expected))
+selected = [rows[0] for rows in by_family.values()]
+selected.extend(item for rows in by_family.values() for item in rows[1:])
+results = []
+model.eval()
+for prompt, expected in selected[:10]:
+    inputs = tokenizer(prompt + "\\n\\nAnswer:\\n", return_tensors="pt").to(device)
+    with torch.no_grad():
+        generated = model.generate(**inputs, max_new_tokens=24, do_sample=False,
+                                   pad_token_id=tokenizer.pad_token_id)
+    answer = tokenizer.decode(generated[0, inputs["input_ids"].shape[1]:].cpu(),
+                              skip_special_tokens=True)
+    results.append({"prompt": prompt, "expected": expected, "answer": answer,
+                    "exact_match": normalize(answer) == normalize(expected)})
+print("Exact matches:", sum(r["exact_match"] for r in results), "/", len(results))
+Path("/content/agroverse-mistral-live-eval.json").write_text(
+    json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
+'''),
         code('''# Download the adapter to your computer. No Hub upload or deployment occurs.
 import shutil
 import zipfile
