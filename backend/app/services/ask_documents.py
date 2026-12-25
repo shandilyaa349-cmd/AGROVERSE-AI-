@@ -157,18 +157,18 @@ def extract_document(filename: str, content_type: str, data: bytes) -> list[Extr
                 workbook.close()
         elif suffix == "csv":
             text = data.decode("utf-8-sig")
-            reader = csv.reader(io.StringIO(text, newline=""))
+            csv_reader = csv.reader(io.StringIO(text, newline=""))
             pages = []
             lines: list[str] = []
             start_line = 1
-            for row in reader:
+            for row in csv_reader:
                 lines.append(" | ".join(row))
                 if len(lines) == 50:
-                    pages.append(ExtractedPage(None, f"Lines {start_line}-{reader.line_num}", "\n".join(lines)))
+                    pages.append(ExtractedPage(None, f"Lines {start_line}-{csv_reader.line_num}", "\n".join(lines)))
                     lines = []
-                    start_line = reader.line_num + 1
+                    start_line = csv_reader.line_num + 1
             if lines:
-                pages.append(ExtractedPage(None, f"Lines {start_line}-{reader.line_num}", "\n".join(lines)))
+                pages.append(ExtractedPage(None, f"Lines {start_line}-{csv_reader.line_num}", "\n".join(lines)))
         elif suffix == "txt":
             text = data.decode("utf-8-sig")
             lines = text.splitlines()

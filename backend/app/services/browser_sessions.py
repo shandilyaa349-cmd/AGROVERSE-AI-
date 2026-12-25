@@ -11,7 +11,7 @@ import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Any, Optional
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException, status
@@ -144,8 +144,11 @@ class _BrowserWorker:
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ask-browser")
         self.expires_at = expires_at
         self.domain_scope = domain_scope
-        self.cleanup_timer = None
-        self.playwright = self.browser = self.context = self.page = None
+        self.cleanup_timer: Optional[threading.Timer] = None
+        self.playwright: Any = None
+        self.browser: Any = None
+        self.context: Any = None
+        self.page: Any = None
         self.closed = False
         self.lock = threading.Lock()
 

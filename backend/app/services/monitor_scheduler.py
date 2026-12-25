@@ -8,6 +8,7 @@ import logging
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
@@ -272,7 +273,7 @@ def execute_monitor_rule(db: Session, rule: MonitorRule, *, role: str = "buyer")
 
     try:
         evaluator = MonitorEvaluator()
-        common = dict(rule_id=str(rule.id), previous_hash=rule.last_snapshot_hash,
+        common: dict[str, Any] = dict(rule_id=str(rule.id), previous_hash=rule.last_snapshot_hash,
                       previous_excerpt=previous_excerpt, condition_prompt=rule.condition_prompt)
         if rule.target_type == "url":
             eval_res = evaluator.evaluate_url_monitor(target_url=rule.target_value, **common)
