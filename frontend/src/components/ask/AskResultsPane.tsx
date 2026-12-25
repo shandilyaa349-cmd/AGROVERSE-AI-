@@ -2,7 +2,7 @@
 import { WorkspaceShareButton } from "@/components/WorkspaceShareButton";
 import { trackEvent } from "@/lib/analytics";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import {
   Activity,
   Search,
@@ -26,6 +26,8 @@ import { ApiClientError, apiFetch, getStoredTokens } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import Link from "next/link";
 import { safeExternalUrl } from "@/components/CompanyCard";
+import { privateScreenshotUrl, publicSourceUrl } from "@/lib/ask-source-url";
+import { nextAskTabIndex } from "@/lib/ask-tab-navigation";
 import { BusinessContact, BuyingRequirementCard, DraftInquiryButton } from "@/components/finder/PublicSourcingResearch";
 import { API_ORIGIN, ASK_API_BASE, askApi, googleMapsSearchUrl, publishedBusinessContacts as publishedContacts } from "@/lib/ask-api";
 import {
@@ -57,6 +59,36 @@ export type AskResultTab =
   | "monitors"
   | "datasets"
   | "leads";
+
+function citationHref(raw?: string): string | undefined {
+  if (!raw || Array.from(raw).some((char) => char.charCodeAt(0) <= 32 || char.charCodeAt(0) === 127)) return undefined;
+  if (/^\/(?!\/)[^\\]*$/.test(raw)) return raw;
+  if (!/^https?:\/\//i.test(raw)) return undefined;
+  return publicSourceUrl(raw) || undefined;
+}
+
+function CitationSources({ citations }: { citations: AskCitation[] }) {
+  if (!citations.length) return null;
+  return (
+    <div className="mt-3 border-t border-line pt-3">
+      <h4 className="text-xs font-semibold text-ink">Source citations ({citations.length})</h4>
+      <ul className="mt-2 space-y-2">
+        {citations.map((cit, index) => {
+          const href = citationHref(cit.url);
+          return <li key={index} className="rounded border border-line bg-canvas p-2 text-[11px] text-muted">
+            <div className="font-semibold text-ink">
+              {cit.citation_numbers?.length ? `[${cit.citation_numbers.join(", ")}] ` : ""}
+              {href ? <a href={href} className="break-all text-brand underline" target={href.startsWith("/") ? undefined : "_blank"} rel="noopener noreferrer">{cit.title || cit.url}</a> : cit.title || "Source URL unavailable"}
+            </div>
+            {cit.url && <p className="break-all">{cit.url}</p>}
+            {[cit.source_type, cit.published_at && `Published ${cit.published_at}`, cit.retrieved_at && `Retrieved ${cit.retrieved_at}`].filter(Boolean).join(" · ")}
+            {cit.excerpt && <p className="mt-1 whitespace-pre-wrap">{cit.excerpt}</p>}
+          </li>;
+        })}
+      </ul>
+    </div>
+  );
+}
 
 export function AskResultsPane({
   activeTab,
@@ -118,6 +150,7 @@ export function AskResultsPane({
   onError: (err: unknown) => void;
 }) {
   const { role } = useAuth();
+  const tabGroupId = useId();
   const [reviewRow, setReviewRow] = useState<string | null>(null);
   const [reviewNote, setReviewNote] = useState("");
   const [reviewPending, setReviewPending] = useState(false);
@@ -134,6 +167,7 @@ export function AskResultsPane({
   useEffect(() => {
     let cancelled = false;
     let objectUrl: string | null = null;
+    const controller = new AbortController();
 
     const loadScreenshot = async () => {
       if (!browserSession?.screenshot_url) {
@@ -141,14 +175,13 @@ export function AskResultsPane({
         return;
       }
 
-      const resolveUrl = (url: string) =>
-        url.startsWith("http") ? url : `${API_ORIGIN}${url}`;
       const { accessToken } = getStoredTokens();
       const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
 
       try {
-        let currentUrl = resolveUrl(browserSession.screenshot_url);
-        let response = await fetch(currentUrl, { headers });
+        let currentUrl = privateScreenshotUrl(browserSession.screenshot_url, API_ORIGIN);
+        if (!currentUrl) throw new Error("Invalid browser preview URL");
+        let response = await fetch(currentUrl, { headers, signal: controller.signal });
 
         // Screenshot download tokens are intentionally short-lived. Refresh the
         // serialized session once when an old conversation has a stale preview.
@@ -160,14 +193,16 @@ export function AskResultsPane({
             setBrowserScreenshotSrc(null);
             return;
           }
-          currentUrl = resolveUrl(refreshed.screenshot_url);
-          response = await fetch(currentUrl, { headers });
+          currentUrl = privateScreenshotUrl(refreshed.screenshot_url, API_ORIGIN);
+          if (!currentUrl) throw new Error("Invalid browser preview URL");
+          response = await fetch(currentUrl, { headers, signal: controller.signal });
         }
 
         if (!response.ok) throw new Error(`Browser preview unavailable (${response.status})`);
         const blob = await response.blob();
+        if (cancelled) return;
         objectUrl = URL.createObjectURL(blob);
-        if (!cancelled) setBrowserScreenshotSrc(objectUrl);
+        setBrowserScreenshotSrc(objectUrl);
       } catch {
         if (!cancelled) setBrowserScreenshotSrc(null);
       }
@@ -176,6 +211,7 @@ export function AskResultsPane({
     void loadScreenshot();
     return () => {
       cancelled = true;
+      controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [browserSession?.id, browserSession?.screenshot_url, setBrowserSession]);
@@ -216,7 +252,13 @@ export function AskResultsPane({
     ...searchResults.map((item) => item.url),
     ...fetchedResults.map((item) => item.url),
     ...evidenceUrls,
-  ]).size;
+    ...(results?.citations || []).map((item) => item.url),
+    ...(results?.document_citations || []).map((item) => item.url),
+  ].filter((url): url is string => Boolean(url?.trim()))).size;
+  const successfulFetchCount = fetchedResults.filter((item) =>
+    !item.error && item.ok !== false && (item.ok === true ||
+      ((item.http_status ?? item.status ?? 0) >= 200 && (item.http_status ?? item.status ?? 0) < 300))
+  ).length;
   const missingFieldCounts = discoveredCompanies.reduce<Record<string, number>>((counts, company) => {
     const hasEmail = publishedContacts(company).some(contact => contact.contact_type === "email");
     const hasPhone = publishedContacts(company).some(contact => contact.contact_type === "phone");
@@ -238,13 +280,15 @@ export function AskResultsPane({
   const guidance = (() => {
     if (status === "queued") return "Your request is queued. Results will appear here automatically.";
     if (status === "running") return "Research is in progress. Follow Plan & Events for updates.";
-    if (status === "failed") return "Research failed. Check Plan & Events before retrying.";
+    if (status === "failed") return "Research failed. Review the error and Plan & Events before retrying.";
     if (status === "cancelled") return "Research was cancelled. Any results shown may be incomplete.";
     if (!results) return "Waiting for the research results.";
+    if (status === "partial") return "Research is partial. Review the available sources and limitations before relying on the findings.";
+    if (results.answer_markdown || results.report_markdown) return "Review the research summary and its available sources before relying on the findings.";
     if (discoveredCompanies.length) return "Review each company’s sources and trading role before contacting it." +
       (missingSummary ? " Verify missing details independently." : "");
     if (portalsOnly) return "Only background portals were found. Search public company websites to look for relevant leads and published contacts.";
-    if (fetchedResults.length && fetchedResults.every((item) => item.ok === false || item.error)) return "No pages could be read. Review the fetch errors or try another public company URL.";
+    if (fetchedResults.length && fetchedResults.every((item) => item.ok === false || item.error || (item.http_status ?? item.status ?? 0) >= 400)) return "No pages could be read. Review the fetch errors or try another public company URL.";
     if (sourceCount) return "No company matched the available evidence. Review the sources or try a broader market.";
     return "No sources matched this request. Check the country and site filters, or use Fetch with a public company URL.";
   })();
@@ -419,7 +463,7 @@ export function AskResultsPane({
                   Review leads
                 </button>
               )}
-              {searchResults.length > 0 && (
+              {(sourceCount > 0 || !!results?.document_citations?.length || !!results?.evidence_observations?.length || !!results?.evidences?.length) && (
                 <button
                   type="button"
                   onClick={() => setActiveTab("search_fetch")}
@@ -470,12 +514,12 @@ export function AskResultsPane({
               <p className="mt-0.5 text-base font-semibold">{discoveredCompanies.length}</p>
             </div>
             <div className="rounded-md border border-line bg-paper px-2.5 py-2">
-              <p className="text-[10px] uppercase tracking-wide text-muted">Sources</p>
+              <p className="text-[10px] uppercase tracking-wide text-muted">Distinct source URLs</p>
               <p className="mt-0.5 text-base font-semibold">{sourceCount}</p>
             </div>
             <div className="rounded-md border border-line bg-paper px-2.5 py-2">
-              <p className="text-[10px] uppercase tracking-wide text-muted">Search / fetched</p>
-              <p className="mt-0.5 text-base font-semibold">{searchResults.length} / {fetchedResults.length}</p>
+              <p className="text-[10px] uppercase tracking-wide text-muted">Search hits / successful fetches</p>
+              <p className="mt-0.5 text-base font-semibold">{searchResults.length} / {successfulFetchCount}</p>
             </div>
             <div className="rounded-md border border-line bg-paper px-2.5 py-2">
               <p className="text-[10px] uppercase tracking-wide text-muted">Missing / restricted</p>
@@ -489,11 +533,33 @@ export function AskResultsPane({
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <p>{guidance}</p>
           </div>
+          {(activeJob ? activeJob.error_message : results?.job.error_message) && (
+            <p className="mt-2 text-[11px] text-danger" role="alert">
+              {activeJob ? activeJob.error_message : results?.job.error_message}
+            </p>
+          )}
+          {!!results?.limitations?.length && !results.answer_markdown && !results.report_markdown && (
+            <div className="mt-2 text-[11px] text-warning">
+              <strong>Coverage &amp; limitations</strong>
+              <ul className="list-disc pl-4">{results.limitations.map((limit, index) => <li key={index}>{limit}</li>)}</ul>
+            </div>
+          )}
+          {results && activeJob && !currentResearchJob && (
+            <p className="mt-2 text-[11px] text-warning">The displayed results belong to a different research job.</p>
+          )}
         </div>
       )}
 
       {/* Tabs */}
-      <div className="mb-4 flex flex-wrap gap-1.5 border-b border-line pb-3" role="tablist">
+      <div className="mb-4 flex flex-wrap gap-1.5 border-b border-line pb-3" role="tablist"
+        aria-label="Research details" onKeyDown={(event) => {
+          const index = tabs.findIndex(tab => tab.id === activeTab);
+          const next = nextAskTabIndex(event.key, index, tabs.length);
+          if (next === null) return;
+          event.preventDefault();
+          setActiveTab(tabs[next].id);
+          document.getElementById(`${tabGroupId}-tab-${tabs[next].id}`)?.focus();
+        }}>
         {tabs.map((t) => {
           const active = activeTab === t.id;
           return (
@@ -501,7 +567,10 @@ export function AskResultsPane({
               key={t.id}
               type="button"
               role="tab"
+              id={`${tabGroupId}-tab-${t.id}`}
+              aria-controls={`${tabGroupId}-panel`}
               aria-selected={active}
+              tabIndex={active ? 0 : -1}
               onClick={() => setActiveTab(t.id)}
               className={`inline-flex min-h-[44px] sm:min-h-[34px] items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                 active
@@ -516,6 +585,8 @@ export function AskResultsPane({
         })}
       </div>
 
+      <div role="tabpanel" id={`${tabGroupId}-panel`}
+        aria-labelledby={`${tabGroupId}-tab-${activeTab}`} tabIndex={0}>
       {/* Tab 1: Plan & Events */}
       {activeTab === "events" && (
         <div className="space-y-4 text-xs">
@@ -641,6 +712,7 @@ export function AskResultsPane({
               <pre className="mt-2 whitespace-pre-wrap font-sans text-xs leading-relaxed text-ink">
                 {results.answer_markdown || results.report_markdown}
               </pre>
+              <CitationSources citations={results.citations || []} />
               {results.limitations && results.limitations.length > 0 && (
                 <div className="mt-3 rounded border border-line bg-warning-surface p-2.5 text-[11px] text-warning">
                   <strong>Coverage & Limitations:</strong> {results.limitations.join(" · ")}
@@ -654,6 +726,39 @@ export function AskResultsPane({
       {/* Tab 2: Search & Fetch */}
       {activeTab === "search_fetch" && (
         <div className="space-y-4 text-xs">
+          <CitationSources citations={results?.citations || []} />
+          {!!results?.document_citations?.length && (
+            <div>
+              <h3 className="font-semibold text-ink">Linked documents</h3>
+              <ul className="mt-2 space-y-1">
+                {results.document_citations.map((cit, index) => <li key={index}>
+                  <button type="button" className="text-brand underline" onClick={() => onInspectDocument(cit)}>
+                    {cit.title || "Document"}{cit.location ? ` · ${cit.location}` : cit.page_number != null ? ` · Page ${cit.page_number}` : ""}
+                  </button>
+                  {cit.excerpt && <p className="text-muted">{cit.excerpt}</p>}
+                </li>)}
+              </ul>
+            </div>
+          )}
+          {!!(results?.evidence_observations?.length || results?.evidences?.length) && (
+            <div>
+              <h3 className="font-semibold text-ink">Evidence observations</h3>
+              <ul className="mt-2 space-y-2">
+                {[...(results.evidence_observations || []), ...(results.evidences || [])].map((e, index) => {
+                  const href = citationHref(e.source_url || undefined);
+                  return <li key={index} className="rounded border border-line bg-canvas p-2">
+                    <strong>{e.field_name.replaceAll("_", " ")}</strong>
+                    {e.field_value && <span> · {e.field_value}</span>}
+                    {e.is_conflicting && <span className="text-warning"> · Conflicting</span>}
+                    {href ? <a href={href} className="block break-all text-brand underline" target="_blank" rel="noopener noreferrer">{e.source_url}</a> : <p className="text-muted">Source URL unavailable</p>}
+                    {[e.provider_name, e.source_type, e.retrieved_at && `Retrieved ${e.retrieved_at}`].filter(Boolean).join(" · ")}
+                    {e.excerpt && <p className="mt-1 text-muted">{e.excerpt}</p>}
+                    {e.limitations && <p className="text-warning">{e.limitations}</p>}
+                  </li>;
+                })}
+              </ul>
+            </div>
+          )}
           <div>
             <h3 className="font-semibold text-ink">
               Search Results ({results?.search_results?.length || 0})
@@ -669,7 +774,7 @@ export function AskResultsPane({
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <a
-                          href={safeExternalUrl(item.url) || undefined}
+                          href={publicSourceUrl(item.url) || undefined}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 font-semibold text-brand hover:underline"
@@ -681,7 +786,7 @@ export function AskResultsPane({
                       </div>
                       <button
                         type="button"
-                        disabled={submitting || !safeExternalUrl(item.url)}
+                        disabled={submitting || !publicSourceUrl(item.url)}
                         onClick={() => onFetchUrlFromSearch(item.url)}
                         className="btn-secondary px-2.5 py-1 text-[11px] disabled:opacity-50"
                       >
@@ -689,6 +794,9 @@ export function AskResultsPane({
                       </button>
                     </div>
                     <p className="mt-0.5 truncate font-mono text-[11px] text-muted">{item.url}</p>
+                    <p className="mt-1 text-[11px] text-muted">
+                      Search result{item.source_provider ? ` · ${item.source_provider}` : ""}{item.retrieved_at ? ` · Retrieved ${item.retrieved_at}` : ""}
+                    </p>
                     {item.snippet && <p className="mt-1 text-muted">{item.snippet}</p>}
                   </div>
                   );
@@ -711,13 +819,15 @@ export function AskResultsPane({
                   <div key={idx} className="rounded-lg border border-line bg-canvas p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                        <span className="truncate font-mono font-semibold text-ink">{fr.url}</span>
+                        {citationHref(fr.url) ? <a href={citationHref(fr.url)} target="_blank" rel="noopener noreferrer" className="break-all font-mono font-semibold text-brand underline">{fr.url}</a> : <span className="break-all font-mono font-semibold text-ink">{fr.url}</span>}
                         <SourceAuthorityBadge tier={tier} />
                       </div>
                       <span className="rounded bg-paper px-2 py-0.5 text-[11px]">
-                        {fr.http_status ?? fr.status ? `HTTP ${fr.http_status ?? fr.status}` : fr.ok ? "Fetched" : "Fetch failed"}
+                        {fr.error || fr.ok === false || (fr.http_status ?? fr.status ?? 0) >= 400 ? "Fetch failed" : fr.ok === true ? "Fetched" : "Fetch status unknown"}
+                        {(fr.http_status ?? fr.status) != null ? ` · HTTP ${fr.http_status ?? fr.status}` : ""}
                       </span>
                     </div>
+                    {fr.retrieved_at && <p className="mt-1 text-[11px] text-muted">Retrieved {fr.retrieved_at}</p>}
                     {fr.error ? (
                       <p className="mt-1 text-danger">{fr.error}</p>
                     ) : (
@@ -1082,10 +1192,10 @@ export function AskResultsPane({
                               reviewRow === row.id ? (
                                 <div className="space-y-2">
                                   {Object.entries(row.cell_provenance_json || {}).filter(([, p]) =>
-                                    typeof p?.source_url === "string" && /^https?:\/\//i.test(p.source_url)
+                                    typeof p?.source_url === "string" && Boolean(publicSourceUrl(p.source_url))
                                   ).slice(0, 10).map(([field, p]) => (
                                     <p key={field} className="text-xs text-muted">
-                                      <a className="text-brand underline" href={safeExternalUrl(p.source_url) || undefined} target="_blank" rel="noopener noreferrer">{field} source</a>
+                                      <a className="text-brand underline" href={publicSourceUrl(p.source_url) || undefined} target="_blank" rel="noopener noreferrer">{field} source</a>
                                       {p.retrieved_at ? ` · ${new Date(p.retrieved_at).toLocaleDateString()}` : " · Date unavailable"}
                                     </p>
                                   ))}
@@ -1144,7 +1254,7 @@ export function AskResultsPane({
                   {discoveredCompanies.map(comp => {
                     const evidence = comp.evidence?.find(e => e.field_name === "product");
                     const contacts = publishedContacts(comp);
-                    const source = safeExternalUrl(evidence?.source_url || comp.website);
+                    const source = publicSourceUrl(evidence?.source_url || comp.website);
                     return (
                       <tr key={comp.id} className="border-b border-line align-top">
                         <th scope="row" className="px-3 py-2 font-semibold text-ink">
@@ -1176,7 +1286,7 @@ export function AskResultsPane({
                             target="_blank" rel="noopener noreferrer" className="text-brand underline">Find on Google Maps</a></div>}
                           {source && <div><a href={source} target="_blank" rel="noopener noreferrer" className="text-brand underline">Commodity source</a></div>}
                           {comp.evidence?.filter(e => e.field_name === "directory_reference").map((e, index) => {
-                            const directoryUrl = safeExternalUrl(e.source_url);
+                          const directoryUrl = publicSourceUrl(e.source_url);
                             return <div key={index} className="text-muted">Directory only · unverified{" "}
                               {directoryUrl && <a href={directoryUrl} target="_blank" rel="noopener noreferrer" className="text-brand underline">{e.provider_name || "Source"}</a>}
                             </div>;
@@ -1302,7 +1412,7 @@ export function AskResultsPane({
                     <summary className="cursor-pointer font-semibold text-brand">Claim sources ({comp.evidence.length})</summary>
                     <ul className="mt-2 space-y-2">
                       {comp.evidence.map((e, index) => {
-                        const url = safeExternalUrl(e.source_url);
+                        const url = publicSourceUrl(e.source_url);
                         return <li key={index} className="rounded border border-line p-2">
                           <strong className="text-ink">{e.field_name.replaceAll("_", " ")}</strong>
                           {" · "}{e.freshness || "unknown"}{e.retrieved_at ? ` · checked ${new Date(e.retrieved_at).toLocaleDateString()}` : " · date unavailable"}
@@ -1353,9 +1463,9 @@ export function AskResultsPane({
                                 · checked {new Date(rc.checked_at).toLocaleDateString()}
                               </span>
                             )}
-                            {rc.source_url && (
+                            {publicSourceUrl(rc.source_url) && (
                               <a
-                                href={rc.source_url}
+                                href={publicSourceUrl(rc.source_url)!}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="ml-1.5 inline-flex items-center gap-0.5 text-[10px] font-medium text-brand underline"
@@ -1374,10 +1484,16 @@ export function AskResultsPane({
           )}
         </div>
       )}
+      </div>
       {tabs.findIndex(tab => tab.id === activeTab) < tabs.length - 1 && (
         <div className="mt-4 flex justify-end border-t border-line pt-3">
           <button type="button" className="btn-secondary px-3 py-2"
-            onClick={() => setActiveTab(tabs[tabs.findIndex(tab => tab.id === activeTab) + 1].id)}>
+            onClick={() => {
+              const next = tabs[tabs.findIndex(tab => tab.id === activeTab) + 1];
+              if (!next) return;
+              setActiveTab(next.id);
+              document.getElementById(`${tabGroupId}-tab-${next.id}`)?.focus();
+            }}>
             Next: {tabs[tabs.findIndex(tab => tab.id === activeTab) + 1].label}
           </button>
         </div>

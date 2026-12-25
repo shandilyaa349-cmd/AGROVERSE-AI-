@@ -39,10 +39,19 @@ def test_local_ollama_ask_round_trip(monkeypatch):
         url = "/api/v1/ai-providers/ollama"
         assert client.put(url, headers=headers, json={"enabled": True, "model": model}).status_code == 200
         assert client.post(url + "/test", headers=headers).json()["status"] == "connected"
+        upload = client.post("/api/ask/documents", headers=headers, files={
+            "file": ("synthetic-trade-note.txt",
+                     b"Synthetic private record: the rice order is 100 tonnes. "
+                     b"One synthetic India-to-UAE basmati rice shipment is described; "
+                     b"this record does not establish market-wide volumes or prices.", "text/plain"),
+        })
+        assert upload.status_code == 201, upload.text
+        attachment = {"document_id": upload.json()["id"], "name": "synthetic-trade-note.txt", "kind": "document"}
         conv = client.post("/api/ask/conversations", headers=headers, json={"title": "Synthetic rice"}).json()["id"]
         selection = {"selected_provider": "ollama", "selected_model": model, "policy_mode": "local_only"}
 
         def run_message(conversation, payload):
+            payload["attachments"] = [attachment]
             payload["budget"] = {"max_llm_tokens": 128, "max_time_seconds": 240, "max_records": 1}
             message = client.post("/api/ask/conversations/" + conversation + "/messages", headers=headers, json=payload)
             assert message.status_code == 201, message.text
@@ -53,11 +62,11 @@ def test_local_ollama_ask_round_trip(monkeypatch):
             assert job["provider_used"] == "ollama:" + model, job.get("result_summary")
             assert job["status"] in {"completed", "partial"}, job
 
-        run_message(conv, {"content": "Confirm this synthetic fact in one sentence: the rice order is 100 tonnes.",
+        run_message(conv, {"content": "According to the attached synthetic record, what is the order quantity?",
                            "extra_params": selection})
-        run_message(conv, {"content": "What quantity did I mention?", "extra_params": selection})
+        run_message(conv, {"content": "What order quantity does the attached record state?", "extra_params": selection})
         market_conv = client.post("/api/ask/conversations", headers=headers,
                                   json={"title": "Synthetic India–UAE trade", "default_mode": "research"}).json()["id"]
-        run_message(market_conv, {"content": "Summarize available India–UAE basmati rice trade evidence and limitations.",
+        run_message(market_conv, {"content": "Summarize the attached synthetic India–UAE rice trade note and its limitations.",
                                  "mode": "research", "depth": "quick", "max_records": 1,
                                  "extra_params": {**selection, "market_workspace": True}})

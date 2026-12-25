@@ -7,9 +7,12 @@ it does not invent a vendor-specific tool catalogue when Sellbird is unavailable
 from __future__ import annotations
 
 from collections.abc import Sequence
+from copy import deepcopy
 from typing import Any
 
 from jsonschema import Draft202012Validator, SchemaError, ValidationError
+from referencing import Registry
+from referencing.exceptions import Unresolvable
 
 from app.security.ask_guards import PluginSecurityError
 from app.trade_ai.ask.mcp_client import ASKMCPClient
@@ -56,14 +59,20 @@ class SellbirdMCPAdapter:
         self._tools: dict[str, dict[str, Any]] = {}
 
     def discover(self, *, include_unallowed: bool = False) -> list[dict[str, Any]]:
+        # Failed or changed discovery must not leave stale tools usable.
+        self._tools.clear()
         tools = self.client.discover_remote_http_tools(
             url=self.endpoint,
             instance_slug=self.instance_slug,
             bearer_token=self.bearer_token,
         )
         accepted: list[dict[str, Any]] = []
+        discovered: dict[str, dict[str, Any]] = {}
         seen: set[str] = set()
         for tool in tools:
+            if not isinstance(tool, dict):
+                raise PluginSecurityError("sellbird_invalid_tool", "Sellbird returned an invalid tool")
+            tool = deepcopy(tool)
             name = tool.get("tool_name")
             if not isinstance(name, str) or not name or name in seen:
                 raise PluginSecurityError("sellbird_invalid_tool", "Sellbird returned an empty or duplicate tool name")
@@ -73,11 +82,12 @@ class SellbirdMCPAdapter:
             if output_schema is not None:
                 _validate_schema(output_schema, label=f"{name} output")
             normalized = {**tool, "input_schema": schema, "output_schema": output_schema}
-            self._tools[name] = normalized
+            discovered[name] = normalized
             if name in self.allowed_tools:
-                accepted.append({**normalized, "is_allowed": True})
+                accepted.append({**deepcopy(normalized), "is_allowed": True})
             elif include_unallowed:
-                accepted.append({**normalized, "is_allowed": False})
+                accepted.append({**deepcopy(normalized), "is_allowed": False})
+        self._tools = discovered
         return accepted
 
     def invoke(
@@ -86,6 +96,10 @@ class SellbirdMCPAdapter:
         tool_name: str,
         arguments: dict[str, Any],
         approval_confirmed: bool = False,
+        approval_db: Any = None,
+        approval_org_id: Any = None,
+        approval_request_id: Any = None,
+        approval_registry_id: Any = None,
     ) -> dict[str, Any]:
         tool = self._tools.get(tool_name)
         if tool is None or tool_name not in self.allowed_tools or tool_name not in REVIEWED_TOOLS:
@@ -96,14 +110,18 @@ class SellbirdMCPAdapter:
             raise PluginSecurityError("sellbird_invalid_arguments", "Expected only a nonempty search query")
         schema = tool["input_schema"]
         try:
-            Draft202012Validator(schema).validate(arguments)
+            Draft202012Validator(schema, registry=Registry()).validate(arguments)
         except ValidationError as exc:
             raise PluginSecurityError("sellbird_invalid_arguments", "Sellbird tool arguments do not match the discovered schema") from exc
-        if not approval_confirmed:
+        except Unresolvable as exc:
+            raise PluginSecurityError("sellbird_invalid_schema", "Sellbird input schema reference cannot be resolved locally") from exc
+        if approval_confirmed is not True:
             raise PluginSecurityError(
                 "confirmation_required",
                 "Explicit administrator confirmation is required for remote MCP tool calls",
             )
+        if any(value is None for value in (approval_db, approval_org_id, approval_request_id, approval_registry_id)):
+            raise PluginSecurityError("confirmation_required", "Sellbird calls require approval context")
         result = self.client.invoke_remote_http_tool(
             url=self.endpoint,
             tool_name=tool_name,
@@ -116,6 +134,10 @@ class SellbirdMCPAdapter:
             is_read_only=False,
             requires_confirmation=True,
             approval_confirmed=approval_confirmed,
+            approval_db=approval_db,
+            approval_org_id=approval_org_id,
+            approval_request_id=approval_request_id,
+            approval_registry_id=approval_registry_id,
             network_allowlist=self.network_allowlist,
             bearer_token=self.bearer_token,
         )
@@ -123,7 +145,9 @@ class SellbirdMCPAdapter:
         if output_schema is not None:
             value = result.get("result")
             try:
-                Draft202012Validator(output_schema).validate(value)
+                Draft202012Validator(output_schema, registry=Registry()).validate(value)
             except ValidationError as exc:
                 raise PluginSecurityError("sellbird_invalid_output", "Sellbird tool output does not match the discovered schema") from exc
+            except Unresolvable as exc:
+                raise PluginSecurityError("sellbird_invalid_schema", "Sellbird output schema reference cannot be resolved locally") from exc
         return result

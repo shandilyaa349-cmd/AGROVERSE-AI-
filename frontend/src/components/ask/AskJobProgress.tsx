@@ -15,6 +15,7 @@ export const AskJobProgress = memo(function AskJobProgress({ job, events }: { jo
   const phaseText: Record<string, string> = {
     searching: "Searching", checking_websites: "Checking company websites",
     verifying_contacts: "Verifying business contacts", preparing_results: "Preparing results",
+    waiting_for_rate_limit: "Waiting for the public search limit to reset",
   };
   const earlyLeads = currentEvents.filter(event => event.event_type === "evidence" && event.payload_json?.phase === "evidence_supported_lead");
   const plan = currentEvents.find((event) => event.event_type === "plan")?.payload_json?.plan;

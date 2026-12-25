@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import Thread
+from uuid import uuid4
 
 import pytest
 from cryptography import x509
@@ -16,6 +17,11 @@ from cryptography.x509.oid import NameOID
 from app.security.ask_guards import PluginSecurityError, ValidatedTarget
 from app.services.sellbird_mcp import SellbirdMCPAdapter
 from app.trade_ai.ask.mcp_client import _pinned_post, _PinnedSyncBackend
+
+
+def _synthetic_approval_context():
+    return {"approval_db": object(), "approval_org_id": uuid4(),
+            "approval_request_id": uuid4(), "approval_registry_id": uuid4()}
 
 
 class FakeMCPClient:
@@ -59,6 +65,7 @@ def test_sellbird_contract_discovery_and_explicitly_approved_call():
         tool_name="prospect_search",
         arguments={"query": "rice importer"},
         approval_confirmed=True,
+        **_synthetic_approval_context(),
     )
 
     assert [tool["tool_name"] for tool in tools] == ["prospect_search"]
@@ -283,6 +290,7 @@ def test_sellbird_adapter_rejects_missing_required_output():
             tool_name="prospect_search",
             arguments={"query": "rice"},
             approval_confirmed=True,
+            **_synthetic_approval_context(),
         )
     except PluginSecurityError as exc:
         assert exc.code == "sellbird_invalid_output"
@@ -306,6 +314,7 @@ def test_sellbird_adapter_rejects_output_values_that_violate_schema():
             tool_name="prospect_search",
             arguments={"query": "rice"},
             approval_confirmed=True,
+            **_synthetic_approval_context(),
         )
 
     assert exc_info.value.code == "sellbird_invalid_output"

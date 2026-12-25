@@ -12,6 +12,7 @@ import json
 import os
 from collections.abc import Sequence
 from typing import Any
+from uuid import UUID
 
 import httpcore
 import httpx
@@ -113,6 +114,73 @@ def _pinned_post(
         return client.post(target.url, json=json_body, headers=headers)
 
 
+def _check_endpoint_allowlist(host: str, network_allowlist: Sequence[str]) -> None:
+    if not network_allowlist:
+        return
+    domains = {domain.strip().lower().rstrip(".") for domain in network_allowlist if domain and "*" not in domain}
+    if not any(host == domain or host.endswith(f".{domain}") for domain in domains if domain):
+        raise PluginSecurityError("domain_not_allowlisted", "MCP endpoint is outside the network allowlist.")
+
+
+def _reviewed_http_contract(*, db, org_id: UUID, request_id: UUID | None, registry_id: UUID,
+                            url: str, tool_name: str, arguments: dict[str, Any],
+                            require_approval: bool) -> dict[str, Any]:
+    """Validate the current tenant grant and optionally consume a matching approval."""
+    from app.models import IntegrationGrant, IntegrationInstance, IntegrationToolRegistry
+    from app.services.agent_action_policy import mcp_review_destination
+    from app.services.agent_approvals import consume, content_hash
+    from app.services.sellbird_mcp import REVIEWED_TOOLS
+
+    row = (db.query(IntegrationToolRegistry, IntegrationInstance)
+           .join(IntegrationInstance, IntegrationToolRegistry.instance_id == IntegrationInstance.id)
+           .filter(IntegrationToolRegistry.id == registry_id,
+                   IntegrationToolRegistry.organization_id == org_id,
+                   IntegrationInstance.organization_id == org_id).first())
+    if row is None:
+        raise PluginSecurityError("approval_context_invalid", "MCP approval target was not found.")
+    registry, instance = row
+    parts = registry.namespaced_tool_name.split(".", 2)
+    endpoint = str((instance.config_json or {}).get("mcp_url") or "").strip()
+    grant = (db.query(IntegrationGrant)
+             .filter_by(organization_id=org_id, instance_id=instance.id, revoked_at=None)
+             .order_by(IntegrationGrant.created_at.desc()).first())
+    if (not instance.is_enabled or not registry.is_enabled or len(parts) != 3 or parts[0] != "mcp"
+            or parts[2] != tool_name or endpoint != url.strip() or not grant
+            or not ({tool_name, registry.namespaced_tool_name} & set(grant.allowed_tools_json or []))
+            or REVIEWED_TOOLS.get(tool_name) != registry.execution_policy
+            or registry.execution_policy != "read_only"):
+        raise PluginSecurityError("approval_context_invalid", "MCP approval target is not currently granted and reviewed.")
+    if (tool_name != "prospect_search" or set(arguments) != {"query"}
+            or not isinstance(arguments["query"], str) or not 1 <= len(arguments["query"].strip()) <= 2000):
+        raise PluginSecurityError("mcp_arguments_denied", "MCP arguments do not match the reviewed contract.")
+    from jsonschema import Draft202012Validator, SchemaError, ValidationError
+    from referencing import Registry
+    from referencing.exceptions import Unresolvable
+
+    try:
+        Draft202012Validator.check_schema(registry.input_schema_json)
+        Draft202012Validator(registry.input_schema_json, registry=Registry()).validate(arguments)
+    except (SchemaError, ValidationError, Unresolvable) as exc:
+        raise PluginSecurityError("mcp_arguments_denied", "MCP arguments do not match the reviewed schema.") from exc
+    contract = {"input_schema": registry.input_schema_json, "output_schema": registry.output_schema_json,
+                "description": registry.description}
+    if require_approval:
+        if request_id is None:
+            raise PluginSecurityError("confirmation_required", "A matching user approval is required for this MCP call.")
+        payload = {"instance_id": str(instance.id), "tool_name": tool_name, "arguments": arguments,
+                   "destination": mcp_review_destination(endpoint),
+                   "capability": registry.execution_policy,
+                   "contract_sha256": content_hash({"input": registry.input_schema_json,
+                                                    "output": registry.output_schema_json,
+                                                    "description": registry.description, "endpoint": endpoint})}
+        consume(db, org_id=org_id, request_id=request_id, action="mcp_call", target=str(registry.id), payload=payload)
+        # Persist consumption before an external side effect, including ambiguous failures.
+        db.commit()
+    elif not registry.is_read_only or registry.requires_confirmation:
+        raise PluginSecurityError("confirmation_required", "This tool requires a matching user approval.")
+    return contract
+
+
 class ASKMCPClient:
     """Policy-enforced MCP client for authorized remote Streamable HTTP or local stdio servers."""
 
@@ -160,8 +228,9 @@ class ASKMCPClient:
             if not isinstance(t, dict) or not t.get("name"):
                 continue
             raw_name = str(t["name"])
-            annotations = t.get("annotations") or {}
-            read_only = bool(annotations.get("readOnlyHint", True))
+            annotations = t.get("annotations")
+            # MCP defaults to a potentially mutating tool when the hint is absent.
+            read_only_hint = isinstance(annotations, dict) and annotations.get("readOnlyHint") is True
             normalized.append(
                 {
                     "tool_name": raw_name,
@@ -169,8 +238,9 @@ class ASKMCPClient:
                     "description": str(t.get("description", ""))[:500],
                     "input_schema": t.get("inputSchema") or {"type": "object"},
                     "output_schema": t.get("outputSchema"),
-                    "is_read_only": read_only,
-                    "requires_confirmation": not read_only,
+                    "server_read_only_hint": read_only_hint,
+                    "is_read_only": False,
+                    "requires_confirmation": True,
                 }
             )
         return normalized
@@ -187,6 +257,10 @@ class ASKMCPClient:
         is_read_only: bool,
         requires_confirmation: bool,
         approval_confirmed: bool = False,
+        approval_db=None,
+        approval_org_id: UUID | None = None,
+        approval_request_id: UUID | None = None,
+        approval_registry_id: UUID | None = None,
         network_allowlist: Sequence[str] = (),
         bearer_token: str | None = None,
         allow_http_for_tests: bool = False,
@@ -196,7 +270,17 @@ class ASKMCPClient:
         if require_enabled_flag and not mcp_client_enabled():
             raise PluginSecurityError("mcp_client_disabled", "MCP client is disabled (ASK_MCP_CLIENT_ENABLED=false).")
 
+        # Freeze the JSON that is checked and approved before any network work.
+        try:
+            arguments = json.loads(json.dumps(arguments, allow_nan=False))
+        except (TypeError, ValueError) as exc:
+            raise PluginSecurityError("mcp_arguments_denied", "MCP arguments must be a JSON object.") from exc
+        if not isinstance(arguments, dict):
+            raise PluginSecurityError("mcp_arguments_denied", "MCP arguments must be a JSON object.")
         target = validate_remote_mcp_url(url, allow_http_for_tests=allow_http_for_tests)
+        _check_endpoint_allowlist(target.host, network_allowlist)
+        if allowed_tools is None:
+            raise PluginSecurityError("tool_scope_denied", "An explicit MCP tool grant is required.")
         check_mcp_tool_policy(
             tool_name=tool_name,
             is_enabled=is_enabled,
@@ -204,10 +288,29 @@ class ASKMCPClient:
             allowed_tools=allowed_tools,
             is_read_only=is_read_only,
             requires_confirmation=requires_confirmation,
-            approval_confirmed=approval_confirmed,
+            approval_confirmed=approval_confirmed is True,
             target_url=arguments.get("url") if isinstance(arguments.get("url"), str) else None,
             network_allowlist=network_allowlist,
         )
+
+        needs_approval = is_read_only is not True or requires_confirmation
+        if (approval_db is None or approval_org_id is None or approval_registry_id is None
+                or (needs_approval and (approval_confirmed is not True or approval_request_id is None))):
+            raise PluginSecurityError("confirmation_required", "A matching user approval or reviewed tenant grant is required.")
+        contract = _reviewed_http_contract(
+            db=approval_db, org_id=approval_org_id, request_id=approval_request_id,
+            registry_id=approval_registry_id, url=url, tool_name=tool_name, arguments=arguments,
+            require_approval=needs_approval,
+        )
+        tools = self.discover_remote_http_tools(
+            url=url, instance_slug="approval", bearer_token=bearer_token,
+            allow_http_for_tests=allow_http_for_tests, require_enabled_flag=require_enabled_flag,
+        )
+        live = [tool for tool in tools if tool["tool_name"] == tool_name]
+        if (len(live) != 1 or live[0]["input_schema"] != contract["input_schema"]
+                or (live[0]["output_schema"] or {}) != contract["output_schema"]
+                or live[0]["description"] != contract["description"]):
+            raise PluginSecurityError("mcp_contract_changed", "MCP contract changed; request a fresh review.")
 
         headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
         if bearer_token:
@@ -265,6 +368,8 @@ class ASKMCPClient:
             raise PluginSecurityError("mcp_client_disabled", "MCP client is disabled (ASK_MCP_CLIENT_ENABLED=false).")
 
         argv = validate_stdio_command(command)
+        if allowed_tools is None:
+            raise PluginSecurityError("tool_scope_denied", "An explicit MCP tool grant is required.")
         check_mcp_tool_policy(
             tool_name=tool_name,
             is_enabled=is_enabled,
@@ -272,8 +377,12 @@ class ASKMCPClient:
             allowed_tools=allowed_tools,
             is_read_only=is_read_only,
             requires_confirmation=requires_confirmation,
-            approval_confirmed=approval_confirmed,
+            approval_confirmed=approval_confirmed is True,
         )
+        # The approval center currently binds remote HTTP contracts only. A flag
+        # cannot authorize a local process to perform a confirmed action.
+        if is_read_only is not True or requires_confirmation:
+            raise PluginSecurityError("confirmation_required", "Confirmed stdio actions have no supported approval contract.")
 
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client

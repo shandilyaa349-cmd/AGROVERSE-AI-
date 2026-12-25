@@ -281,6 +281,19 @@ def _report(run, steps):
             "RFQ drafts and review decisions do not publish or send anything."]}
 
 
+def _stop_remaining_steps(steps, index):
+    """Leave completed evidence intact and mark work that will not run."""
+    for step in steps[index + 1:]:
+        if step.get("status") == "queued":
+            step["status"] = "cancelled"
+
+
+def _cancel_unfinished_steps(run):
+    """Reconcile the durable step list after the cancellation endpoint stops a run."""
+    run.steps = [dict(step, status="cancelled") if step.get("status") in {"queued", "running", "waiting"}
+                 else dict(step) for step in run.steps]
+
+
 def compare_available(db, inputs):
     """Compare public approved listings using recorded fields only."""
     commodity = str(inputs.get("commodity") or "").strip()
@@ -314,18 +327,24 @@ def advance(db, run, member):
             continue
         kind = step["kind"]
         if kind == "review":
+            from app.services.agent_action_policy import approval_is_current
+
             payload = {"run_id": str(run.id), "step": index, "action": "review_rfq_draft",
                        "draft": next((s.get("output") for s in steps if s["kind"] == "rfq_draft"), {})}
             approval = propose(db, org_id=run.organization_id, user_id=run.user_id, action="workspace_action",
                                target=f"{run.id}:{index}", payload=payload)
+            if approval.status == "approved" and not approval_is_current(approval):
+                approval = propose(db, org_id=run.organization_id, user_id=run.user_id, action="workspace_action",
+                                   target=f"{run.id}:{index}", payload=payload)
             step["approval_id"] = str(approval.id)
-            if approval.status == "approved":
+            if approval.status == "approved" and approval_is_current(approval):
                 step.update(status="completed", output={"review": "approved", "publishes": False})
                 run.steps = steps
                 return
             if approval.status == "rejected":
                 step["status"] = "failed"
                 run.status = "failed"
+                _stop_remaining_steps(steps, index)
             else:
                 step["status"] = "waiting"
                 run.status = "waiting"
@@ -375,6 +394,7 @@ def advance(db, run, member):
                     job.cancel_requested = True
                     step.update(status="failed", error="The step exceeded its configured time limit.")
                     run.status = "failed"
+                    _stop_remaining_steps(steps, index)
                     run.steps = steps
                     return
             if not job or job.status in {"failed", "cancelled", "partial"}:
@@ -383,6 +403,7 @@ def advance(db, run, member):
                     step["output"] = {"answer": str(job.result_summary.get("answer_markdown") or "")[:24000],
                                       "limitations": ["Research ended with incomplete results."], "provider": job.provider_used}
                 run.status = "failed"
+                _stop_remaining_steps(steps, index)
             elif job.status == "completed":
                 result = job.result_summary or {}
                 sources = [{k: s.get(k) for k in ("title", "url", "retrieved_at", "published_at")}
@@ -478,6 +499,15 @@ def run_workspace_tick(limit=20):
             count += 1
         db.commit()
     with get_admin_session() as db:
+        # Cancellation is recorded by the API. Reconcile its step states on the next tick.
+        cancelled = (db.query(WorkspaceRun).filter(WorkspaceRun.status == "cancelled",
+                     or_(*(WorkspaceRun.steps.contains([{"status": status}])
+                           for status in ("queued", "running", "waiting"))))
+                     .order_by(WorkspaceRun.created_at).with_for_update(skip_locked=True).limit(limit).all())
+        for run in cancelled:
+            _cancel_unfinished_steps(run)
+        db.commit()
+    with get_admin_session() as db:
         runs = (db.query(WorkspaceRun).filter(WorkspaceRun.status.in_(["queued", "running", "waiting"]),
                 or_(WorkspaceRun.next_poll_at.is_(None), WorkspaceRun.next_poll_at <= utcnow()))
                 .order_by(WorkspaceRun.next_poll_at.asc().nullsfirst(), WorkspaceRun.created_at)
@@ -495,9 +525,10 @@ def run_workspace_tick(limit=20):
                     logger.error("Workspace task failed", extra={"run_id": str(run.id), "error_type": type(exc).__name__})
                 run.status = "failed"
                 steps = [dict(s) for s in run.steps]
-                for step in steps:
+                for index, step in enumerate(steps):
                     if step["status"] != "completed":
                         step.update(status="failed", error=str(getattr(exc, "detail", "Invalid workflow configuration."))[:240])
+                        _stop_remaining_steps(steps, index)
                         break
                 run.steps = steps
             run.next_poll_at = utcnow() + timedelta(seconds=5)

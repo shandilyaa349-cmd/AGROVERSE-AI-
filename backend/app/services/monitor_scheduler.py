@@ -16,11 +16,18 @@ from app.core.database import SessionLocal, set_rls_context
 from app.core.state_machine import apply_state_transition
 from app.models import DatasetDefinition, DatasetRow, MonitorRule, MonitorRun, ResearchJob
 from app.security.ask_guards import SSRFBlockedError, validate_public_url
+from app.services.audit import record_audit_log
 from app.services.billing import reserve_research
 from app.services.notifications import notify_organization
 from app.trade_ai.ask import DeterministicASKPlanner, MonitorEvaluator
 
 logger = logging.getLogger("agroverse.monitor_scheduler")
+_MAX_EVALUATION_ATTEMPTS = 3
+
+
+def _audit_monitor(db: Session, rule: MonitorRule, action: str, **metadata: object) -> None:
+    record_audit_log(db, action=action, resource_type="monitor_rule", resource_id=str(rule.id),
+                     actor_user_id=rule.user_id, actor_org_id=rule.organization_id, metadata=metadata)
 
 _MONITOR_DATASET_SCHEMA = [
     {"name": "legal_name", "type": "string"},
@@ -92,8 +99,12 @@ def _dataset_snapshot(rows: list[DatasetRow]) -> tuple[str, int]:
 def enqueue_research_monitor(db: Session, rule: MonitorRule) -> ResearchJob | None:
     """Called with the rule locked. Reserve quota and enqueue one recoverable job per interval."""
     now = datetime.now(timezone.utc)
-    if rule.status != "active" or (rule.expires_at and rule.expires_at <= now):
-        rule.status = "expired"
+    if rule.status != "active":
+        return None
+    if rule.expires_at and rule.expires_at <= now:
+        apply_state_transition(db, rule, "status", "expired", workflow="monitor_rule", actor_role="worker",
+                               resource_type="monitor_rule", resource_id=rule.id, actor_user_id=rule.user_id,
+                               actor_org_id=rule.organization_id, metadata={"trigger": "monitor_expired"})
         return None
     active = db.query(ResearchJob.id).filter(
         ResearchJob.organization_id == rule.organization_id,
@@ -105,12 +116,14 @@ def enqueue_research_monitor(db: Session, rule: MonitorRule) -> ResearchJob | No
     job_id = uuid.uuid4()
     try:
         reserve_research(db, rule.organization_id, "research:" + str(job_id))
-    except HTTPException:
+    except HTTPException as exc:
+        if exc.status_code != 429:
+            raise
         _record_failed_run(db, rule, "Scheduled research stopped because the organization research allowance is exhausted.")
         return None
     dataset = _monitor_dataset(db, rule)
     if dataset.status != "running":
-        apply_state_transition(db, dataset, "status", "running", workflow="dataset", actor_role="monitor_scheduler",
+        apply_state_transition(db, dataset, "status", "running", workflow="dataset", actor_role="worker",
                                resource_type="dataset", resource_id=dataset.id, actor_user_id=rule.user_id,
                                actor_org_id=rule.organization_id, metadata={"trigger": "monitor_queued"})
     goal = rule.target_value + (f". Prioritize: {rule.condition_prompt}" if rule.condition_prompt else "")
@@ -125,6 +138,7 @@ def enqueue_research_monitor(db: Session, rule: MonitorRule) -> ResearchJob | No
     db.flush()
     rule.last_run_at = now
     rule.next_run_at = now + timedelta(minutes=rule.cadence_minutes)
+    _audit_monitor(db, rule, "monitor.research_queued", job_id=str(job.id))
     return job
 
 
@@ -152,22 +166,32 @@ def finish_research_monitor(db: Session, job: ResearchJob) -> None:
                                    actor_org_id=job.organization_id, metadata={"trigger": "monitor_job_failed"})
         db.add(MonitorRun(rule_id=rule.id, organization_id=job.organization_id, job_id=job.id, status="failed",
                           diff_summary="Research did not complete; the previous baseline was retained."))
+        _audit_monitor(db, rule, "monitor.research_failed", job_id=str(job.id), status=job.status)
         return
     if not rows:
         # A missing provider or empty result must not erase a previously evidenced baseline.
+        if run and run.status == "failed":
+            return
         if not run:
             run = MonitorRun(rule_id=rule.id, organization_id=job.organization_id, job_id=job.id)
             db.add(run)
         run.status = "failed"
         run.diff_summary = "No evidence-backed leads were returned; the previous baseline was retained."
         run.snapshot_excerpt = json.dumps({"dataset_id": str(dataset_id), "job_id": str(job.id), "sources": []})
+        _audit_monitor(db, rule, "monitor.research_failed", job_id=str(job.id), reason="empty_result")
         return
     digest, count = _dataset_snapshot(rows)
     changed = bool(rule.last_snapshot_hash and rule.last_snapshot_hash != digest)
     sources = sorted({str(v.get("source_url")) for row in rows for v in (row.cell_provenance_json or {}).values()
                       if isinstance(v, dict) and v.get("source_url")})[:20]
     summary = f"Research found {count} saved leads. " + ("Evidence changed." if changed else "Baseline recorded or unchanged.")
+    dedupe_key = f"monitor:{rule.id}:{digest}"
+    existing_alert = None
     if changed and rule.notify_in_app:
+        existing_alert = db.query(MonitorRun).filter_by(
+            rule_id=rule.id, organization_id=rule.organization_id, alert_dedupe_key=dedupe_key
+        ).first()
+    if changed and rule.notify_in_app and existing_alert is None:
         notify_organization(db, organization_id=rule.organization_id, kind="ask_monitor_change",
                             title=f"ASK Research Monitor: {rule.name}", body=summary, link_url=f"/ask?job={job.id}")
     if not run:
@@ -176,8 +200,10 @@ def finish_research_monitor(db: Session, job: ResearchJob) -> None:
     run.status = "changed" if changed else "unchanged"
     run.diff_summary = summary
     run.snapshot_excerpt = json.dumps({"dataset_id": str(dataset_id), "job_id": str(job.id), "sources": sources})
-    run.notification_created = changed and rule.notify_in_app
+    run.notification_created = changed and rule.notify_in_app and existing_alert is None
+    run.alert_dedupe_key = dedupe_key if run.notification_created else None
     rule.last_snapshot_hash = digest
+    _audit_monitor(db, rule, "monitor.research_finished", job_id=str(job.id), status=run.status)
 
 
 def _record_failed_run(db: Session, rule: MonitorRule, message: str) -> MonitorRun:
@@ -194,6 +220,29 @@ def _record_failed_run(db: Session, rule: MonitorRule, message: str) -> MonitorR
         ran_at=now,
     )
     db.add(run)
+    _audit_monitor(db, rule, "monitor.run_failed", reason="research_allowance")
+    return run
+
+
+def _evaluation_failed(db: Session, rule: MonitorRule, message: str, now: datetime, *, retry: bool) -> MonitorRun:
+    delay = timedelta(minutes=rule.cadence_minutes)
+    if retry:
+        recent = (db.query(MonitorRun.status)
+                  .filter(MonitorRun.rule_id == rule.id, MonitorRun.ran_at > now - delay)
+                  .order_by(MonitorRun.ran_at.desc()).limit(_MAX_EVALUATION_ATTEMPTS - 1).all())
+        failures = 0
+        for (previous_status,) in recent:
+            if previous_status != "failed":
+                break
+            failures += 1
+        if failures < _MAX_EVALUATION_ATTEMPTS - 1:
+            delay = min(delay, timedelta(minutes=2 ** failures))
+    rule.last_run_at = now
+    rule.next_run_at = now + delay
+    run = MonitorRun(rule_id=rule.id, organization_id=rule.organization_id, status="failed",
+                     diff_summary=message, notification_created=False, ran_at=now)
+    db.add(run)
+    _audit_monitor(db, rule, "monitor.run_failed", reason="evaluation")
     db.commit()
     return run
 
@@ -209,7 +258,7 @@ def execute_monitor_rule(db: Session, rule: MonitorRule, *, role: str = "buyer")
     is_first_baseline = rule.last_snapshot_hash is None
     previous_run = (
         db.query(MonitorRun)
-        .filter(MonitorRun.rule_id == rule.id)
+        .filter(MonitorRun.rule_id == rule.id, MonitorRun.status.in_(["changed", "unchanged"]))
         .order_by(MonitorRun.ran_at.desc())
         .first()
     )
@@ -219,79 +268,32 @@ def execute_monitor_rule(db: Session, rule: MonitorRule, *, role: str = "buyer")
         try:
             validate_public_url(rule.target_value)
         except SSRFBlockedError as exc:
-            run = MonitorRun(
-                rule_id=rule.id,
-                organization_id=rule.organization_id,
-                status="failed",
-                diff_summary=str(exc),
-                snapshot_excerpt=None,
-                notification_created=False,
-                ran_at=now,
-            )
-            rule.last_run_at = now
-            rule.next_run_at = now + timedelta(minutes=rule.cadence_minutes)
-            db.add(run)
-            db.commit()
-            return run
+            return _evaluation_failed(db, rule, str(exc), now, retry=False)
 
-        eval_res = MonitorEvaluator().evaluate_url_monitor(
-            rule_id=str(rule.id),
-            target_url=rule.target_value,
-            previous_hash=rule.last_snapshot_hash,
-            previous_excerpt=previous_excerpt,
-            condition_prompt=rule.condition_prompt,
-        )
-        if eval_res.status == "failed":
-            run = MonitorRun(
-                rule_id=rule.id,
-                organization_id=rule.organization_id,
-                status="failed",
-                diff_summary=eval_res.error or eval_res.diff_summary,
-                snapshot_excerpt=None,
-                notification_created=False,
-                ran_at=now,
-            )
-            rule.last_run_at = now
-            rule.next_run_at = now + timedelta(minutes=rule.cadence_minutes)
-            db.add(run)
-            db.commit()
-            return run
-        new_hash = eval_res.snapshot_hash or ""
-        changed = eval_res.status == "changed"
-        diff_summary = eval_res.diff_summary
-        excerpt = eval_res.snapshot_excerpt
-        dedupe_key = eval_res.alert_dedupe_key or f"mon-{rule.id}-{new_hash[:16]}"
-    else:
-        eval_res = MonitorEvaluator().evaluate_topic_monitor(
-            rule_id=str(rule.id),
-            target_value=rule.target_value,
-            previous_hash=rule.last_snapshot_hash,
-            previous_excerpt=previous_excerpt,
-            condition_prompt=rule.condition_prompt,
-        )
-        if eval_res.status == "failed":
-            run = MonitorRun(
-                rule_id=rule.id,
-                organization_id=rule.organization_id,
-                status="failed",
-                diff_summary=eval_res.error or "Topic search failed.",
-                snapshot_excerpt=None,
-                notification_created=False,
-                ran_at=now,
-            )
-            rule.last_run_at = now
-            rule.next_run_at = now + timedelta(minutes=rule.cadence_minutes)
-            db.add(run)
-            db.commit()
-            return run
-        new_hash = eval_res.snapshot_hash or ""
-        changed = eval_res.status == "changed"
-        diff_summary = eval_res.diff_summary
-        excerpt = eval_res.snapshot_excerpt
-        dedupe_key = eval_res.alert_dedupe_key or f"mon-{rule.id}-{new_hash[:16]}"
+    try:
+        evaluator = MonitorEvaluator()
+        common = dict(rule_id=str(rule.id), previous_hash=rule.last_snapshot_hash,
+                      previous_excerpt=previous_excerpt, condition_prompt=rule.condition_prompt)
+        if rule.target_type == "url":
+            eval_res = evaluator.evaluate_url_monitor(target_url=rule.target_value, **common)
+        else:
+            eval_res = evaluator.evaluate_topic_monitor(target_value=rule.target_value, **common)
+    except Exception as exc:
+        logger.warning("Monitor evaluation failed (%s)", type(exc).__name__, extra={"monitor_rule_id": str(rule.id)})
+        return _evaluation_failed(db, rule, "Monitor evaluation failed.", now, retry=role == "monitor_scheduler")
+
+    if eval_res.status == "failed" or not eval_res.snapshot_hash:
+        return _evaluation_failed(db, rule, eval_res.error or "Monitor evaluation returned no snapshot.",
+                                  now, retry=role == "monitor_scheduler")
+
+    new_hash = eval_res.snapshot_hash
+    changed = eval_res.status == "changed" and new_hash != rule.last_snapshot_hash
+    diff_summary = eval_res.diff_summary
+    excerpt = eval_res.snapshot_excerpt
+    dedupe_key = eval_res.alert_dedupe_key or f"mon-{rule.id}-{new_hash[:16]}"
 
     notif_created = False
-    if changed and not is_first_baseline and rule.notify_in_app:
+    if changed and not is_first_baseline and rule.notify_in_app and eval_res.should_notify:
         existing_alert = (
             db.query(MonitorRun)
             .filter(MonitorRun.rule_id == rule.id, MonitorRun.alert_dedupe_key == dedupe_key)
@@ -323,6 +325,7 @@ def execute_monitor_rule(db: Session, rule: MonitorRule, *, role: str = "buyer")
         ran_at=now,
     )
     db.add(run)
+    _audit_monitor(db, rule, "monitor.run_finished", status=run.status, notification_created=notif_created)
     db.commit()
     return run
 
@@ -341,9 +344,16 @@ def run_due_monitor_rules(*, max_rules: int = 5) -> int:
                     .order_by(MonitorRule.next_run_at.asc()).with_for_update(skip_locked=True).first())
             if rule is None:
                 break
-            seen.add(rule.id)
+            rule_id = rule.id
+            seen.add(rule_id)
             try:
-                if rule.target_type == "rfq_watch":
+                if rule.expires_at and rule.expires_at <= now:
+                    apply_state_transition(db, rule, "status", "expired", workflow="monitor_rule",
+                                           actor_role="worker", resource_type="monitor_rule", resource_id=rule.id,
+                                           actor_user_id=rule.user_id, actor_org_id=rule.organization_id,
+                                           metadata={"trigger": "monitor_expired"})
+                    db.commit()
+                elif rule.target_type == "rfq_watch":
                     executed += int(enqueue_research_monitor(db, rule) is not None)
                     db.commit()
                 else:
@@ -351,7 +361,7 @@ def run_due_monitor_rules(*, max_rules: int = 5) -> int:
                     executed += 1
             except Exception:
                 db.rollback()
-                logger.exception("Scheduled monitor failed", extra={"monitor_rule_id": str(rule.id)})
+                logger.exception("Scheduled monitor failed", extra={"monitor_rule_id": str(rule_id)})
         return executed
     finally:
         db.close()
@@ -362,6 +372,10 @@ def start_monitor_scheduler(*, stop_event: threading.Event, interval_seconds: in
     def _loop() -> None:
         while not stop_event.wait(interval_seconds):
             try:
+                run_due_monitor_rules()
+            except Exception:
+                logger.exception("Monitor rule tick failed")
+            try:
                 from app.security.rate_limit import prune_rate_limit_windows
                 from app.services.agri_data import run_data_tick
                 from app.services.ask_dispatch import run_next_job
@@ -369,7 +383,6 @@ def start_monitor_scheduler(*, stop_event: threading.Event, interval_seconds: in
                 run_next_job()
                 run_data_tick()
                 prune_rate_limit_windows()
-                run_due_monitor_rules()
                 from app.services.sourcing_recommendations import run_sourcing_tick
 
                 run_sourcing_tick()

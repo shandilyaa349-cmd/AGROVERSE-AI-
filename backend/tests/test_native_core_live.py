@@ -51,8 +51,14 @@ def test_native_authenticated_ask_and_isolation():
             conversation = client.post("/api/ask/conversations", headers=owner, json={"title": "Synthetic RFQ"})
             assert conversation.status_code == 201
             conv = conversation.json()["id"]
+            uploaded = client.post("/api/ask/documents", headers=owner, files={
+                "file": ("synthetic-rice.txt", b"Synthetic record. The rice origin is India. "
+                         b"The rice color is ivory.", "text/plain")})
+            assert uploaded.status_code == 201, uploaded.text
+            document_id = uploaded.json()["id"]
             response = client.post(f"/api/ask/conversations/{conv}/messages", headers=owner, json={
-                "content": "Draft an RFQ. Reply only with the words Rice RFQ draft.",
+                "content": "What is the stated origin of the rice?",
+                "attachments": [{"document_id": document_id, "name": "synthetic-rice.txt", "kind": "document"}],
                 "depth": "quick", "extra_params": {"selected_provider": "agroverse_native",
                     "selected_model": MODEL, "policy_mode": "local_only"}})
             assert response.status_code == 201
@@ -76,10 +82,6 @@ def test_native_authenticated_ask_and_isolation():
             assert calculated["answer_markdown"] == "10 tonnes"
             messages = client.get(f"/api/ask/conversations/{conv}/messages", headers=owner).json()
             assert any(m["content"] == "10 tonnes" and m["provider_used"] == "deterministic:trade_math" for m in messages)
-            uploaded = client.post("/api/ask/documents", headers=owner, files={
-                "file": ("synthetic-rice.txt", b"Synthetic test record. The rice color is ivory.", "text/plain")})
-            assert uploaded.status_code == 201, uploaded.text
-            document_id = uploaded.json()["id"]
             assert client.get(f"/api/ask/documents/{document_id}/chunks", headers=other).status_code == 404
             document_question = client.post(f"/api/ask/conversations/{conv}/messages", headers=owner, json={
                 "content": "What is the stated color of the rice?", "depth": "quick",

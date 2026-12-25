@@ -6,14 +6,14 @@ import { Copy, Download, FileText, Link2 } from "lucide-react";
 import type { AskCitation, AskMessage } from "@/lib/ask-types";
 import { AskAnswerFeedback } from "./AskAnswerFeedback";
 import { parseAskAnswer } from "./ask-answer-blocks";
+import { publicSourceUrl } from "@/lib/ask-source-url";
 
 function safeUrl(value?: string): string | null {
-  if (!value) return null;
+  if (!value || /[\s\\\u0000-\u001f\u007f]/.test(value)) return null;
   if (value === "/business-intelligence") return value;
   if (/^\/products\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) return value;
-  if (/^\/trade-operations\?shipment=[0-9a-f-]{36}#timeline$/i.test(value)) return value;
-  try { const url = new URL(value); return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password ? url.href : null; }
-  catch { return null; }
+  if (/^\/trade-operations\?shipment=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}#timeline$/i.test(value)) return value;
+  return publicSourceUrl(value);
 }
 
 function inline(text: string, citations: AskCitation[], onInspect: (citation: AskCitation) => void): React.ReactNode[] {
@@ -29,6 +29,7 @@ function inline(text: string, citations: AskCitation[], onInspect: (citation: As
       const url = safeUrl(citation?.url);
       if (url) return <a key={index} className="ask-inline-citation" href={url} target="_blank" rel="noopener noreferrer"
         aria-label={`Open ${citation?.title || "source"} citation ${number[1]}`}>{part}</a>;
+      return <span key={index} title="No usable source is available for this citation">{part}<small> (source unavailable)</small></span>;
     }
     const contactLink = part.match(/^\[([^\]]+)\]\((mailto:|tel:)([^\s)]+)\)$/i);
     if (contactLink) {
@@ -90,27 +91,31 @@ export const AskMessageContent = memo(function AskMessageContent({ message, onIn
       </div>
       {message.role === "user" ? <p className="whitespace-pre-wrap">{message.content}</p> : (
         <div className="ask-rich-text">
-          {richBlocks(message.content, citations, onInspect)}
+          {message.content.trim() ? richBlocks(message.content, citations, onInspect) : <p>No answer text is available.</p>}
         </div>
       )}
+      {message.role === "assistant" && message.job_id && citations.length === 0 &&
+        <p className="ask-message-sources">No sources were provided for this answer. Evidence could not be checked.</p>}
       {message.attachments_json?.length ? <p className="ask-message-attachments">Attached {message.attachments_json.map((a) => a.name || "document").join(", ")}</p> : null}
       {citations.length > 0 && <details className="ask-message-sources" open={citations.length <= 6}>
         <summary>Sources ({citations.length})</summary>
         {citations.map((citation, index) => {
-          const title = citation.title || citation.url || `Source ${index + 1}`;
           const url = safeUrl(citation.url);
+          const title = citation.title || url || `Source ${index + 1}`;
           const date = citation.retrieved_at && !Number.isNaN(Date.parse(citation.retrieved_at))
             ? new Date(citation.retrieved_at).toLocaleDateString() : null;
           const published = citation.published_at && !Number.isNaN(Date.parse(citation.published_at))
             ? new Date(citation.published_at) : null;
           const sourceKind = citation.source_type === "uploaded_document" ? "Private document"
-            : citation.source_type === "fetched_page" || citation.source_type === "public_web" ? "Retrieved page"
+            : citation.source_type === "fetched_page" ? "Retrieved page"
+            : citation.source_type === "public_web" ? "Public web reference"
             : "Search or reference · unverified";
           return <div key={index} className="ask-source-item">
             {citation.source_type === "uploaded_document" ? (
               <button type="button" onClick={() => onInspect(citation)}><FileText size={15} aria-hidden="true" /> {title}</button>
             ) : url ? <a href={url} target="_blank" rel="noopener noreferrer"><Link2 size={15} aria-hidden="true" /> {title}</a> : <span>{title}</span>}
             {url && citation.source_type !== "uploaded_document" && <small>{url}</small>}
+            {citation.citation_numbers?.length ? <small>Citations {citation.citation_numbers.map(n => `[${n}]`).join(", ")}</small> : null}
             <small>{sourceKind}</small>
             {date && <small>Retrieved {date}</small>}
             {published ? <small>Published {published.toLocaleDateString()}

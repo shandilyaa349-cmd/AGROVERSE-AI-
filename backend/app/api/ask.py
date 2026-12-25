@@ -974,6 +974,18 @@ def cancel_ask_job(
     if not job or job.organization_id != auth.org_id or job.requested_by_user_id != auth.user_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ASK job not found.")
     poll_tinyfish_research_job(db, job=job)
+    # Polling can commit. Reacquire the job lock and refresh its state before
+    # changing it or allocating an event sequence.
+    job = (
+        db.query(ResearchJob)
+        .filter(ResearchJob.id == job_id, ResearchJob.organization_id == auth.org_id,
+                ResearchJob.requested_by_user_id == auth.user_id)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
+    if not job:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ASK job not found.")
     job.cancel_requested = True
     if job.status in {"queued", "running"}:
         tinyfish = (job.query_params or {}).get("tinyfish_research") or {}
@@ -1014,7 +1026,8 @@ def cancel_ask_job(
             task.status = "cancelled"
             task.completed_at = job.completed_at
         if tinyfish.get("research_run_id"):
-            seq = db.query(AgentEvent).filter(AgentEvent.job_id == job.id).count() + 1
+            latest_seq = db.query(func.max(AgentEvent.seq)).filter(AgentEvent.job_id == job.id).scalar()
+            seq = (latest_seq or 0) + 1
             db.add(
                 AgentEvent(
                     job_id=job.id,
@@ -1035,8 +1048,15 @@ def retry_ask_job(
     db: Session = Depends(get_rls_db),
 ) -> AskJobOut:
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
-    job = db.get(ResearchJob, job_id)
-    if not job or job.organization_id != auth.org_id or job.requested_by_user_id != auth.user_id:
+    job = (
+        db.query(ResearchJob)
+        .filter(ResearchJob.id == job_id, ResearchJob.organization_id == auth.org_id,
+                ResearchJob.requested_by_user_id == auth.user_id)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
+    if not job:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ASK job not found.")
     if job.status not in {"failed", "cancelled"}:
         raise HTTPException(
@@ -1805,6 +1825,9 @@ def delete_browser_profile(
     prof = db.get(BrowserProfileMetadata, profile_id)
     if not prof or prof.organization_id != auth.org_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Browser profile not found.")
+    from app.services.browser_sessions import revoke_profile_sessions
+
+    revoke_profile_sessions(db, org_id=auth.org_id, profile_id=profile_id)
     db.delete(prof)
     db.commit()
 

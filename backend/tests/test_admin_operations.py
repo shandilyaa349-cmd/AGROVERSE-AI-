@@ -56,7 +56,17 @@ def test_admin_operations_acceptance(client):
     report = client.post("/api/v1/marketplace/quality-reports", headers=user,
                          json={"target_type": "product", "target_id": product_id, "reason": "incorrect_information"})
     assert report.status_code == 201
-    queue = client.get("/api/v1/admin/moderation/queue", headers=admin).json()
+    queue = {"verifications": [], "quality_reviews": []}
+    for page in range(1, 101):
+        response = client.get(f"/api/v1/admin/moderation/queue?page={page}", headers=admin)
+        assert response.status_code == 200
+        batch = response.json()
+        queue["verifications"].extend(batch["verifications"])
+        queue["quality_reviews"].extend(batch["quality_reviews"])
+        has_verification = any(v["id"] == verification.json()["id"] for v in queue["verifications"])
+        has_review = any(r["target_id"] == product_id for r in queue["quality_reviews"])
+        if has_verification and has_review or not batch["has_more"]:
+            break
     assert any(v["id"] == verification.json()["id"] for v in queue["verifications"])
     assert any(r["target_id"] == product_id for r in queue["quality_reviews"])
     assert client.get("/api/v1/admin/moderation/queue?page=2", headers=admin).json()["page"] == 2

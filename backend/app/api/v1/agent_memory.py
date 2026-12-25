@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.database import set_rls_context
@@ -23,6 +23,11 @@ class MemoryWrite(BaseModel):
     namespace: str = Field(default="ask", min_length=1, max_length=80)
     memory_key: str = Field(min_length=1, max_length=160)
     content: str = Field(min_length=1, max_length=4000)
+
+    @field_validator("namespace", "memory_key", "content", mode="before")
+    @classmethod
+    def strip_text(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
 
 
 class MemoryOut(BaseModel):
@@ -85,7 +90,9 @@ def list_agent_memories(
         AgentMemory.organization_id == auth.org_id,
         AgentMemory.user_id == auth.user_id,
     )
-    if isinstance(namespace, str) and namespace.strip():
+    if isinstance(namespace, str):
+        if not namespace.strip():
+            raise HTTPException(status_code=422, detail="Namespace must not be blank")
         query = query.filter(AgentMemory.namespace == namespace.strip())
     return query.order_by(AgentMemory.updated_at.desc()).limit(100).all()
 

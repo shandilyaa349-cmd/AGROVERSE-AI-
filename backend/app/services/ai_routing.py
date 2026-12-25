@@ -56,7 +56,7 @@ class RoutingConfig(BaseModel):
     @classmethod
     def models_valid(cls, value):
         for item in ([value] if isinstance(value, str) else value):
-            if item:
+            if item or not isinstance(value, str):
                 split_model(item)
         return value
 
@@ -225,7 +225,9 @@ def reserve_budget(org_id: uuid.UUID, provider: str, model: str, request_type: s
         if not PROVIDERS[provider].local:
             if cfg.local_only or provider not in cfg.allowed_providers:
                 raise ProviderError("local_only_policy")
-            if not estimated or estimated > min(requested_budget, cfg.per_request_usd):
+            if (estimated is None or not math.isfinite(estimated) or estimated <= 0
+                    or not math.isfinite(requested_budget) or requested_budget <= 0
+                    or estimated > min(requested_budget, cfg.per_request_usd)):
                 raise ProviderError("cost_limit")
             for since, limit, code in ((day, cfg.daily_budget_usd, "daily_budget"),
                                       (month, cfg.monthly_budget_usd, "monthly_budget")):
@@ -272,7 +274,7 @@ def run_with_recovery(primary: str, fallbacks: list[str], cfg: RoutingConfig, ex
                 return execute(key, delta if on_delta else None), key
             except ProviderError as exc:
                 last = exc
-                if emitted or str(exc) not in RECOVERABLE:
+                if emitted or not PROVIDERS[provider].local or str(exc) not in RECOVERABLE:
                     raise
                 if attempt + 1 < attempts:
                     time.sleep(min(2 ** attempt * 0.25, 2))

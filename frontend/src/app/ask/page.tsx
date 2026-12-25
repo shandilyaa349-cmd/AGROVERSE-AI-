@@ -1174,9 +1174,12 @@ function AskWorkspaceInner() {
             ) ? () => {
               const goal = [...messages].reverse().find(message => message.role === "user")?.content;
               if (!goal || submitting) return;
+              const requested = goal.match(/\b(?:top|shortlist|find|get|max|research|discover|identify|provide|list)\s+(?:me\s+)?(\d{1,2})\b/i)
+                || goal.match(/\b(\d{1,2})\s+(?:buyers?|customers?|suppliers?|companies|leads?|records?|results?|contacts?)\b/i);
+              const target = requested ? Math.min(50, Math.max(1, Number(requested[1]))) : 10;
               void handleComposerSubmit({
                 goal, mode: "research", depth: "deep", agentTemplate: "", reasoningEffort: "low",
-                filters: {}, maxRecords: 10, budget: { max_seconds: 900, max_cost_usd: 0, max_urls: 600,
+                filters: {}, maxRecords: target, budget: { max_seconds: 900, max_cost_usd: 0, max_urls: 600,
                   max_time_seconds: 900, max_fetch_urls: 600 },
                 outputSchema: null, vaultSecretRefs: [], browserProfileId: null, attachments: [], extraParams: {},
               }, true);

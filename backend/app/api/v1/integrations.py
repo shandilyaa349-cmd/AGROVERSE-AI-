@@ -37,7 +37,8 @@ from app.security.ask_guards import (
     validate_remote_mcp_url,
     validate_stdio_command,
 )
-from app.services.agent_approvals import consume, content_hash, propose
+from app.services.agent_action_policy import mcp_review_destination
+from app.services.agent_approvals import content_hash, propose
 from app.services.audit import record_audit_log
 from app.services.sellbird_mcp import REVIEWED_TOOLS, SellbirdMCPAdapter
 from app.services.vault import decrypt_vault_secret_value, store_vault_secret
@@ -184,6 +185,7 @@ class MCPToolInvokeBody(BaseModel):
 def _mcp_proposal_payload(inst, registry_row, tool_name: str, arguments: dict[str, Any], endpoint: str) -> dict:
     return {
         "instance_id": str(inst.id), "tool_name": tool_name, "arguments": arguments,
+        "destination": mcp_review_destination(endpoint),
         "capability": registry_row.execution_policy,
         "contract_sha256": content_hash({"input": registry_row.input_schema_json,
                                           "output": registry_row.output_schema_json,
@@ -1034,6 +1036,9 @@ def grant_mcp_tools(
             )
         row.is_enabled = name in tool_names
         row.execution_policy = policies[name] if name in tool_names else "blocked"
+        # Only the locally reviewed capability can grant read-only execution.
+        row.is_read_only = row.execution_policy == "read_only"
+        row.requires_confirmation = not row.is_read_only
     grant.allowed_tools_json = tool_names
     db.add(
         ApprovalEvent(
@@ -1161,18 +1166,16 @@ def invoke_mcp_tool(
             raise HTTPException(
                 status_code=409, detail="MCP tool contract changed; rediscover and review it before use"
             )
-        consume(db, org_id=auth.org_id, request_id=payload.approval_request_id, action="mcp_call",
-                target=str(registry_row.id), payload=proposal)
-        db.add(ApprovalEvent(organization_id=auth.org_id, actor_user_id=auth.user_id,
-                             action_type="mcp_write_tool", target_type="integration_tool",
-                             target_id=str(registry_row.id), decision="approved",
-                             notes=f"Consumed approval {payload.approval_request_id} for {payload.tool_name}"))
-        # Commit consumption before the remote call. An ambiguous failure requires a new review.
-        db.commit()
+        # The guarded client validates and consumes the exact approval before
+        # the remote call. Passing its context avoids consuming it twice.
         result = adapter.invoke(
             tool_name=payload.tool_name,
             arguments=payload.arguments,
             approval_confirmed=payload.approval_confirmed,
+            approval_db=db,
+            approval_org_id=auth.org_id,
+            approval_request_id=payload.approval_request_id,
+            approval_registry_id=registry_row.id,
         )
     except PluginSecurityError as exc:
         usage_status = (
@@ -1195,6 +1198,10 @@ def invoke_mcp_tool(
         status_code = 409 if exc.code == "confirmation_required" else 403 if usage_status == "denied" else 502
         raise HTTPException(status_code=status_code, detail={"code": exc.code, "message": str(exc)}) from exc
 
+    db.add(ApprovalEvent(organization_id=auth.org_id, actor_user_id=auth.user_id,
+                         action_type="mcp_write_tool", target_type="integration_tool",
+                         target_id=str(registry_row.id), decision="approved",
+                         notes=f"Used approval {payload.approval_request_id} for {payload.tool_name}"))
     db.add(
         IntegrationUsage(
             instance_id=inst.id,

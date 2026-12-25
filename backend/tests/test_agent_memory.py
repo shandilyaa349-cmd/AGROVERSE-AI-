@@ -6,7 +6,13 @@ from types import SimpleNamespace
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.api.v1.agent_memory import MemoryWrite, list_agent_memories, put_agent_memory
+from app.api.v1.agent_memory import (
+    MemoryPreference,
+    MemoryWrite,
+    list_agent_memories,
+    put_agent_memory,
+    update_memory_preferences,
+)
 from app.models import AgentMemory, AgentMemoryPreference
 
 
@@ -19,6 +25,7 @@ def test_agent_memory_persists_and_is_scoped_to_org_and_user():
     auth_a = SimpleNamespace(org_id=org_a, user_id=user_a)
     auth_b = SimpleNamespace(org_id=org_b, user_id=user_b)
     with Session(engine) as db:
+        update_memory_preferences(MemoryPreference(enabled=True), db, auth_a)
         created = put_agent_memory(
             MemoryWrite(namespace="ask", memory_key="commodity", content="Prefers basmati rice buyer research"),
             db,

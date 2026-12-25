@@ -29,7 +29,10 @@ try {
     $process = Start-Process "$PostgresBin\pg_ctl.exe" -ArgumentList $arguments -PassThru -WindowStyle Hidden `
         -RedirectStandardOutput "$work\start.out" -RedirectStandardError "$work\start.err"
     $process.WaitForExit()
-    if ($process.ExitCode -ne 0) { throw 'Disposable PostgreSQL startup failed.' }
+    # Windows PowerShell can lose ExitCode for redirected Start-Process calls.
+    & "$PostgresBin\pg_ctl.exe" -D $data status | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Disposable PostgreSQL startup failed." }
+    Invoke-CheckedCommand "$PostgresBin\pg_isready.exe" @("-h", "127.0.0.1", "-p", "$port", "-U", "phase4_admin", "-d", "postgres")
     $started = $true
     Invoke-CheckedCommand "$PostgresBin\createdb.exe" @('-h', '127.0.0.1', '-p', "$port", '-U', 'phase4_admin', 'phase4_embeddings_test')
     Invoke-CheckedCommand "$PostgresBin\psql.exe" @('-h', '127.0.0.1', '-p', "$port", '-U', 'phase4_admin', '-d', 'phase4_embeddings_test', '-v', 'ON_ERROR_STOP=1', '-c', 'CREATE EXTENSION vector')
@@ -43,6 +46,6 @@ try {
     try { Invoke-CheckedCommand $pythonPath @('-m', 'pytest', '-q', '-p', 'phase3_network_guard', 'backend/tests/test_phase4_pgvector_local.py') }
     finally { Pop-Location }
 } finally {
-    if ($started) { Invoke-CheckedCommand "$PostgresBin\pg_ctl.exe" @('-D', $data, '-m', 'fast', '-t', '120', '-w', 'stop') }
+    if ($started -or (Test-Path (Join-Path $data 'postmaster.pid'))) { Invoke-CheckedCommand "$PostgresBin\pg_ctl.exe" @('-D', $data, '-m', 'fast', '-t', '120', '-w', 'stop') }
     Write-Host "Disposable test files retained at $work"
 }
