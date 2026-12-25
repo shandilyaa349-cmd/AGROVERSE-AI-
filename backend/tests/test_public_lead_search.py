@@ -12,6 +12,8 @@ def test_public_search_never_sends_raw_question(monkeypatch) -> None:
 
     class Response:
         text = "<html></html>"
+        status_code = 200
+        headers = {}
 
         def raise_for_status(self):
             pass
@@ -35,6 +37,7 @@ def test_directory_and_descriptive_titles_are_not_companies() -> None:
     assert not _public_company_identity("Rice Industry Statistics", "https://worldmetrics.org/rice")
     assert not _public_company_identity("Rice Importers In Dubai-UAE - Export Mandi", "https://exportmandi.com/rice")
     assert not _public_company_identity("Top 10 Rice Importers in UAE", "https://example.org/rice")
+    assert not _public_company_identity("Arshman Rice - Foodstuff Company in Dubai, UAE", "https://arhamfoodstuff.com/arshman-rice-2/")
     assert _public_company_identity("Siemer Milling Company", "https://www.siemermilling.com/")
     assert _is_non_company_source("https://tradedatabase.net/commodity/wheat")
     assert _company_name_from_page(

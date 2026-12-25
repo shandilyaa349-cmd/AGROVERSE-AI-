@@ -91,17 +91,21 @@ def configure_engines() -> None:
     """Rebind sessions after Worker bindings become available."""
     global engine, admin_engine
     settings = get_settings()
-    engine = _make_engine(
+    next_engine = _make_engine(
         settings.DATABASE_URL,
         hyperdrive=os.environ.get("AGROVERSE_HYPERDRIVE_DATABASE_URL") == "1",
     )
-    admin_engine = _make_engine(
+    next_admin_engine = _make_engine(
         settings.DATABASE_ADMIN_URL,
         admin=True,
         hyperdrive=os.environ.get("AGROVERSE_HYPERDRIVE_ADMIN_DATABASE_URL") == "1",
     )
+    previous_engine, previous_admin_engine = engine, admin_engine
+    engine, admin_engine = next_engine, next_admin_engine
     SessionLocal.configure(bind=engine)
     AdminSessionLocal.configure(bind=admin_engine)
+    previous_engine.dispose()
+    previous_admin_engine.dispose()
 
 
 def _apply_rls_to_connection(conn, ctx: dict[str, str]) -> None:

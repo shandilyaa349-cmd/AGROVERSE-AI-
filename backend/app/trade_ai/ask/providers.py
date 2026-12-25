@@ -350,8 +350,19 @@ SUPPLIER_PAGES = {
 }
 
 
+class PublicSearchRateLimited(OSError):
+    def __init__(self, retry_after_seconds: float) -> None:
+        super().__init__("Public search rate limit reached.")
+        self.retry_after_seconds = retry_after_seconds
+
+
 class SearchProvider:
     """Private SearXNG JSON search with curated Section 5.7 official source fallback."""
+
+    # Share the public endpoint's cooldown across jobs in this worker process.
+    _public_search_lock = threading.Lock()
+    _public_search_next_at = 0.0
+    _public_search_blocked_until = 0.0
 
     def __init__(
         self,
@@ -408,13 +419,31 @@ class SearchProvider:
         if request.allowed_domains:
             sites = " OR ".join(f"site:{d}" for d in request.allowed_domains[:5])
             query = f"({query}) ({sites})"
-        resp = httpx.post(
-            "https://html.duckduckgo.com/html/",
-            data={"q": query},
-            headers={"User-Agent": "Mozilla/5.0 (compatible; AGROVERSE-ASK/1.0)"},
-            timeout=min(self.timeout_seconds, 8.0),
-            follow_redirects=True,
-        )
+        with SearchProvider._public_search_lock:
+            now = time.monotonic()
+            if SearchProvider._public_search_blocked_until > now:
+                raise PublicSearchRateLimited(SearchProvider._public_search_blocked_until - now)
+            delay = SearchProvider._public_search_next_at - now
+            if delay > 0:
+                time.sleep(delay)
+            try:
+                resp = httpx.post(
+                    "https://html.duckduckgo.com/html/",
+                    data={"q": query},
+                    headers={"User-Agent": "Mozilla/5.0 (compatible; AGROVERSE-ASK/1.0)"},
+                    timeout=min(self.timeout_seconds, 8.0),
+                    follow_redirects=True,
+                )
+                if resp.status_code == 429:
+                    # Respect the upstream's delay. If absent, use a conservative cooldown.
+                    try:
+                        retry_after = max(1.0, float(resp.headers.get("Retry-After", "60")))
+                    except ValueError:
+                        retry_after = 60.0
+                    SearchProvider._public_search_blocked_until = time.monotonic() + retry_after
+                    raise PublicSearchRateLimited(retry_after)
+            finally:
+                SearchProvider._public_search_next_at = time.monotonic() + 2.0
         resp.raise_for_status()
         soup = BeautifulSoup(resp.text, "lxml")
         found: list[SearchResultItem] = []
@@ -554,6 +583,10 @@ class SearchProvider:
                         upstream_errors=errors,
                         degraded=False,
                     )
+            except PublicSearchRateLimited as exc:
+                return SearchResponse(query=request.query, provider_used="public_web_search", degraded=True,
+                    upstream_errors=["Public web search rate limited; retry after the indicated delay."],
+                    retry_after_seconds=exc.retry_after_seconds)
             except (httpx.HTTPError, ValueError, OSError) as exc:
                 errors.append(f"Public web search fallback unavailable ({type(exc).__name__}); using curated registry.")
 

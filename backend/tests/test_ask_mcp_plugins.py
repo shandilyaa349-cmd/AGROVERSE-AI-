@@ -234,19 +234,14 @@ def test_inbound_mcp_client_http_policies_and_real_stdio_roundtrip(tmp_path: Pat
         )
     assert conf_exc.value.code == "confirmation_required"
 
-    # Read tool succeeds and wraps untrusted output
-    inv = client.invoke_remote_http_tool(
-        url="https://mcp.example/mcp",
-        tool_name="search_buyers",
-        arguments={},
-        is_enabled=True,
-        grant_revoked=False,
-        allowed_tools=["search_buyers"],
-        is_read_only=True,
-        requires_confirmation=False,
-    )
-    assert inv["ok"] is True
-    assert "<untrusted_external_data" in inv["fenced_text"]
+    # A caller's read-only flag alone cannot establish a reviewed tenant grant.
+    with pytest.raises(PluginSecurityError) as unreviewed:
+        client.invoke_remote_http_tool(
+            url="https://mcp.example/mcp", tool_name="search_buyers", arguments={},
+            is_enabled=True, grant_revoked=False, allowed_tools=["search_buyers"],
+            is_read_only=True, requires_confirmation=False,
+        )
+    assert unreviewed.value.code == "confirmation_required"
 
     # Real local stdio MCP round trip using official `mcp` 2.x SDK MCPServer stdio server
     server_script = tmp_path / "mini_mcp_server.py"

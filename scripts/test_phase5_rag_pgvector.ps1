@@ -69,8 +69,19 @@ try {
         $previousPath = $env:PYTHONPATH
         try {
             $env:PYTHONPATH = "$PSScriptRoot;$backend"
-        $test = if ($RealEmbeddings) { 'tests/test_phase5_rag_pgvector.py::test_pg_http_real_local_embeddings' } else { 'tests/test_phase5_rag_pgvector.py' }
-        Invoke-Phase5Command $python @('-m', 'pytest', '-q', '-p', 'phase3_network_guard', $test)
+            $pytestArgs = @('-m', 'pytest', '-q', '-p', 'phase3_network_guard')
+            if ($RealEmbeddings) {
+                $pytestArgs += 'tests/test_phase5_rag_pgvector.py::test_pg_http_real_local_embeddings'
+            } else {
+                $pytestArgs += @(
+                    'tests/test_phase5_rag_pgvector.py::test_pg_rls_denies_unscoped_and_cross_tenant_access'
+                    'tests/test_phase5_rag_pgvector.py::test_pg_http_reindex_and_vector_retrieval'
+                    'tests/test_phase5_rag_pgvector.py::test_pg_http_denial_and_failure_are_atomic'
+                    'tests/test_phase5_rag_pgvector.py::test_pg_keyword_fallback_preserves_hindi'
+                    'tests/test_phase5_rag_pgvector.py::test_pg_http_private_intelligence_owner_and_provider_guard'
+                )
+            }
+            Invoke-Phase5Command $python $pytestArgs
         } finally { $env:PYTHONPATH = $previousPath }
     } finally { Pop-Location }
 } finally {

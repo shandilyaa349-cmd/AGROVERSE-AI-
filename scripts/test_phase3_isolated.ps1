@@ -29,7 +29,10 @@ try {
     $start = Start-Process -FilePath "$PostgresBin\pg_ctl.exe" -ArgumentList $startArgs -PassThru -WindowStyle Hidden `
         -RedirectStandardOutput "$log.start.out" -RedirectStandardError "$log.start.err"
     $start.WaitForExit()
-    if ($start.ExitCode -ne 0) { throw "Disposable PostgreSQL startup failed." }
+    # Windows PowerShell can lose ExitCode for redirected Start-Process calls.
+    & "$PostgresBin\pg_ctl.exe" -D $data status | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Disposable PostgreSQL startup failed." }
+    Invoke-CheckedCommand "$PostgresBin\pg_isready.exe" @("-h", "127.0.0.1", "-p", "$port", "-U", "phase3_admin", "-d", "postgres")
     $started = $true
     Invoke-CheckedCommand "$PostgresBin\psql.exe" @("-h", "127.0.0.1", "-p", "$port", "-U", "phase3_admin", "-d", "postgres", "-c", "CREATE ROLE phase3_runtime LOGIN NOSUPERUSER NOBYPASSRLS") | Out-Null
     Invoke-CheckedCommand "$PostgresBin\createdb.exe" @("-h", "127.0.0.1", "-p", "$port", "-U", "phase3_admin", "phase3_test") | Out-Null
@@ -75,6 +78,6 @@ try {
         } finally { $env:PYTHONPATH = $previousPythonPath }
     } finally { Pop-Location }
 } finally {
-    if ($started) { & "$PostgresBin\pg_ctl.exe" -D $data -m fast -w stop | Out-Null }
+    if ($started -or (Test-Path (Join-Path $data 'postmaster.pid'))) { & "$PostgresBin\pg_ctl.exe" -D $data -m fast -w stop | Out-Null }
     Write-Host "Disposable test cluster retained at $data"
 }

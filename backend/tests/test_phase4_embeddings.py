@@ -92,8 +92,8 @@ def test_portable_retrieval_never_compares_other_spaces(monkeypatch):
     from app.services import ask_documents
 
     def chunk(fingerprint):
-        return SimpleNamespace(id=fingerprint, document_id=fingerprint,
-                               document=SimpleNamespace(embedding_model=fingerprint),
+        return SimpleNamespace(id=fingerprint, organization_id="org", document_id="doc",
+                               document=SimpleNamespace(organization_id="org", embedding_model=fingerprint),
                                page_number=1, location="page", content="synthetic", chunk_index=0,
                                embedding=[0.25] * 768)
 

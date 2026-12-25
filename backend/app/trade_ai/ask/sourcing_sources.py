@@ -137,6 +137,18 @@ def company_location_excerpt(text: str, requested: str | None, name: str = "") -
     }.get(code, ())
     country = r"\b(?:" + "|".join(re.escape(alias) for alias in aliases) + r")\b"
     city = r"\b(?:" + "|".join(re.escape(alias) for alias in cities) + r")\b" if cities else r"(?!)"
+    # Company pages often publish a postal address without an “Address” label,
+    # or lead a sentence with “Headquartered in ... , our ...”.
+    for line in re.split(r"[\n!?]", text):
+        if _NEGATIVE_ACTIVITY.search(line):
+            continue
+        postal = re.search(r"\b(?:p\.?\s*o\.?\s*box|postal code|zip code)\b", line, re.I)
+        if postal and (re.search(country, line, re.I) or re.search(city, line, re.I)):
+            return line.strip()[:320]
+        leading = re.search(r"^\s*(?:headquartered|based|located)\s+in\s+[^,.\n]{0,70}(?:"
+                            + country + r"|" + city + r")\s*[,;]\s*(?:we|our)\b", line, re.I)
+        if leading:
+            return leading.group().strip()[:320]
     location = re.compile(
         r"\b(?:based|located|established|headquartered|registered)\s+in\s+[^\n.!?]{0,70}" + country
         + r"|\b(?:address|head office|registered office|headquarters|office location)\s*[:\-]?\s*"
@@ -163,6 +175,10 @@ def company_location_excerpt(text: str, requested: str | None, name: str = "") -
 
 def _activity_clauses(text: str) -> list[str]:
     """Keep separate trading activities from lending evidence to each other."""
+    # Preserve a shared object in phrases such as “import and export rice”.
+    text = re.sub(r"\b(import\w*|export\w*|suppl\w*|buy\w*|purchas\w*|sourc\w*)\s+"
+                  r"(?:and|or|&)\s+(import\w*|export\w*|suppl\w*|buy\w*|purchas\w*|sourc\w*)\b",
+                  r"\1 / \2", text, flags=re.I)
     return re.split(r"[\n.!?;]|\s+(?:and|but)\s+(?=(?:we\s+)?(?:import\w*|export\w*|"
                     r"suppl\w*|buy\w*|purchas\w*|procur\w*|sourc\w*|manufactur\w*)\b)", _public_page_text(text), flags=re.I)
 
@@ -177,7 +193,8 @@ def product_evidence(text: str, commodity: str | None, role: str) -> str | None:
     buyer = r"import\w*|buy(?:s|ing)?|buyers?|bought|purchas\w*|procur\w*|sourc\w*"
     supplier = r"export\w*|suppl\w*|manufactur\w*|producer\w*"
     role_pattern = r"\b(?:" + (buyer if role == "buyer" else supplier if role == "supplier" else buyer + "|" + supplier) + r")\b"
-    for line in _activity_clauses(text):
+    clauses = _activity_clauses(text)
+    for line in clauses:
         if _NEGATIVE_ACTIVITY.search(line):
             continue
         candidate = line
@@ -188,6 +205,19 @@ def product_evidence(text: str, commodity: str | None, role: str) -> str | None:
                                "", line, flags=re.I)
         if all(re.search(r"\b" + re.escape(term) + r"(?:s|es)?\b", candidate, re.I) for term in terms) and re.search(role_pattern, candidate, re.I):
             return line.strip()[:320]
+    # A company may describe rice imports and list the basmati variety separately.
+    # Preserve both excerpts so the result makes this relationship reviewable.
+    if terms == ["basmati", "rice"]:
+        variety = next((line.strip() for line in clauses if not _NEGATIVE_ACTIVITY.search(line)
+                        and re.search(r"\bbasmati\s+rice\b", line, re.I)), None)
+        if variety:
+            for line in clauses:
+                if (_NEGATIVE_ACTIVITY.search(line) or not re.search(r"\brice\b", line, re.I)
+                        or not re.search(role_pattern, line, re.I)):
+                    continue
+                if re.search(r"\b(?:we|our company|our business)\s+(?:(?:also|directly|primarily)\s+)?(?:"
+                             + role_pattern + r")", line, re.I):
+                    return (line.strip()[:160] + " | " + variety[:150])[:320]
     return None
 
 

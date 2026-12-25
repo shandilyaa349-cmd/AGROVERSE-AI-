@@ -77,6 +77,8 @@ def test_synthetic_basmati_document_memory_and_deletion(knowledge_client, monkey
                       params={"chunk_index": citation["chunk_index"]}).status_code == 200
     followup = ask("What is its delivery term?")
     assert followup["document_citations"][0]["document_id"] == doc_id
+    assert client.put("/api/v1/agent-memory/preferences", headers=headers,
+                      json={"enabled": True}).status_code == 200
     saved = client.put("/api/v1/agent-memory", headers=headers,
                        json={"memory_key": "commodity", "content": "Prefer Indian basmati rice"})
     assert saved.status_code == 200, saved.text
@@ -170,6 +172,10 @@ def test_memory_and_conversations_are_private_within_an_organization(knowledge_c
     token, _, _ = create_access_token(user_id=uuid.UUID(b["sub"]), org_id=uuid.UUID(a["org_id"]),
                                       role="buyer", session_id=b["sid"])
     ha, hb = _headers(first["access_token"]), _headers(token)
+    assert client.put("/api/v1/agent-memory/preferences", headers=ha,
+                      json={"enabled": True}).status_code == 200
+    assert client.put("/api/v1/agent-memory/preferences", headers=hb,
+                      json={"enabled": True}).status_code == 200
     assert client.put("/api/v1/agent-memory", headers=ha,
                       json={"memory_key": "private", "content": "Synthetic private preference"}).status_code == 200
     assert client.put("/api/v1/agent-memory/preferences", headers=ha, json={"enabled": False}).status_code == 200

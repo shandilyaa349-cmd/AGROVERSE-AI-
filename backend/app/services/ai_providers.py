@@ -215,7 +215,10 @@ def catalog(db: Session, org_id: uuid.UUID, provider: str, setting: AIProviderSe
             ident = item.get("name") if provider == "ollama" else item.get("id")
             if not isinstance(ident, str) or not MODEL_ID.fullmatch(ident):
                 continue
-            if provider == "ollama" and ("-cloud" in ident.lower() or ":cloud" in ident.lower()):
+            # Ollama lists embedding-only models alongside chat models.
+            if provider == "ollama" and any(
+                marker in ident.lower() for marker in ("-cloud", ":cloud", "all-minilm", "embed")
+            ):
                 continue
             architecture = item.get("architecture") or {}
             modalities = architecture.get("input_modalities", []) if isinstance(architecture, dict) else []

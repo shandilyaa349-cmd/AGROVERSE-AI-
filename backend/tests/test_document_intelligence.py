@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 from pypdf import PdfReader
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
@@ -107,12 +107,13 @@ def test_invoice_with_multiple_lines_validates_totals():
 
 @pytest.mark.skipif(not shutil.which("tesseract"), reason="Local Tesseract is not installed")
 def test_local_ocr_image():
-    image = Image.new("RGB", (800, 180), "white")
-    ImageDraw.Draw(image).text((30, 30), "Invoice number: SYN-001", fill="black", stroke_width=1)
+    image = Image.new("RGB", (1000, 200), "white")
+    ImageDraw.Draw(image).text((30, 30), "Invoice number: SYN-001",
+                               font=ImageFont.load_default(size=44), fill="black")
     stream = io.BytesIO()
     image.save(stream, "PNG")
     pages, _ = extract_pages(stream.getvalue(), ".png")
-    assert pages[0]["text"].strip()
+    assert "SYN-001" in pages[0]["text"]
 
 
 def test_private_review_and_ask_workflow():

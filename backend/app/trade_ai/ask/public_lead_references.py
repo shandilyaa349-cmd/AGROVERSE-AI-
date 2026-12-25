@@ -16,6 +16,25 @@ CHECKED = datetime(2026, 12, 21, tzinfo=timezone.utc)
 DISCOVERY_SEEDS = (
     ("basmati rice", "AE", "buyer", "Shivam General Trading LLC",
      "https://www.shivamuniversal.com/index.html"),
+    # Candidate websites found in public search on 2026-12-22. These are never
+    # returned as leads without a fresh identity, location, product and contact check.
+    ("basmati rice", "AE", "buyer", "Pavit General Trading LLC", "https://www.pavitgroup.com/"),
+    ("basmati rice", "AE", "buyer", "GLR International FZCO", "https://www.glrinternationaltrade.com/rice.php"),
+    ("basmati rice", "AE", "buyer", "Ceekey Trading LLC", "https://ceekeytrading.com/"),
+    ("basmati rice", "AE", "buyer", "Green And White Foodstuff Trading LLC", "https://www.grfoodstuff.com/about"),
+    ("basmati rice", "AE", "buyer", "Zain Foodstuff Trading LLC", "https://zaindxb.com/"),
+    ("basmati rice", "AE", "buyer", "Golden Rise Trading LLC", "https://goldenrisetrading.com/"),
+    ("basmati rice", "AE", "buyer", "AKLM Foodstuff Trading Co LLC", "https://alkmfoodstufftrading.com/rice/"),
+    ("basmati rice", "AE", "buyer", "Umai Star General Trading LLC", "https://www.umaistar.com/rice.html"),
+    ("basmati rice", "AE", "buyer", "Arham Foodstuff", "https://arhamfoodstuff.com/arshman-rice-2/"),
+    ("basmati rice", "AE", "buyer", "HSP International Foodstuff Trading L.L.C", "https://hspintl.com/rice/"),
+    ("basmati rice", "AE", "buyer", "Al Arz Al Dhahbi Foodstuff Trading LLC", "https://alarzaldhahbi.com/contact-us/"),
+    ("basmati rice", "AE", "buyer", "Dhirani Foodstuff Co LLC", "https://dhirani.ae/"),
+    ("basmati rice", "AE", "buyer", "FNBS Foodstuff Trading LLC", "https://www.indoglobaltrading.com/"),
+    ("basmati rice", "AE", "buyer", "Eastern Farms LLC", "https://easternfarmsllc.com/"),
+    ("basmati rice", "AE", "buyer", "Tariq Al Harir Trading", "https://tariqalharirtrading.com/"),
+    ("basmati rice", "AE", "buyer", "Prime Intra General Trading LLC", "https://primeintra.com/"),
+    ("basmati rice", "AE", "buyer", "Absolute Trading LLC", "https://absolutetradingworld.com/"),
 )
 
 

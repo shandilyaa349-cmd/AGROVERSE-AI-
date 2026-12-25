@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import http.client
 import inspect
+import re
+import socket
+import ssl
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Any, Optional
+from urllib.parse import urlsplit
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
@@ -16,6 +21,7 @@ from app.core.config import get_settings
 from app.core.security import create_file_download_token
 from app.models import BrowserProfileMetadata, BrowserSession, StoredFile
 from app.security.ask_guards import (
+    DEFAULT_MAX_FETCH_BYTES,
     AskBudgetExceededError,
     AskConcurrencyGuard,
     SSRFBlockedError,
@@ -25,35 +31,163 @@ from app.security.ask_guards import (
 from app.services.storage import get_storage
 from app.trade_ai.ask.schemas import FetchUrlResult
 
+_HOP_HEADERS = frozenset({
+    "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
+    "te", "trailer", "transfer-encoding", "upgrade", "proxy-connection",
+})
+
+
+def _profile_scope(value: str) -> str:
+    try:
+        scope = value.strip().rstrip(".").encode("idna").decode("ascii").lower()
+    except (AttributeError, UnicodeError) as exc:
+        raise ValueError("Invalid browser profile domain scope.") from exc
+    if not scope or len(scope) > 253 or any(
+        not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+        for label in scope.split(".")
+    ):
+        raise ValueError("Invalid browser profile domain scope.")
+    return scope
+
+
+def _check_scope(host: str, scope: str | None) -> None:
+    if scope is None:
+        return
+    host = host.rstrip(".").encode("idna").decode("ascii").lower()
+    if host != scope and not host.endswith("." + scope):
+        raise ValueError("URL is outside the browser profile domain scope.")
+
+
+class _PinnedConnection(http.client.HTTPConnection):
+    """Connect to a validated IP while retaining the original HTTP/TLS hostname."""
+
+    def __init__(self, target, expires_at=None):
+        super().__init__(target.host, target.port, timeout=10)
+        self.target = target
+        self.expires_at = expires_at
+
+    def _remaining_timeout(self):
+        if self.expires_at is None:
+            return 10
+        remaining = (self.expires_at - datetime.now(timezone.utc)).total_seconds()
+        if remaining <= 0:
+            raise _BrowserExpiredError()
+        return min(10, remaining)
+
+    def connect(self):
+        sock = socket.create_connection((self.target.resolved_ips[0], self.target.port), self._remaining_timeout())
+        try:
+            if self.target.scheme == "https":
+                sock.settimeout(self._remaining_timeout())
+                sock = ssl.create_default_context().wrap_socket(sock, server_hostname=self.target.host)
+            self._remaining_timeout()
+            self.sock = sock
+        except Exception:
+            sock.close()
+            raise
+
+
+def _fetch_pinned(request, target, expires_at):
+    """Fetch one response without proxies, redirects or a second DNS lookup."""
+    parsed = urlsplit(target.url)
+    path = parsed.path or "/"
+    if parsed.query:
+        path += "?" + parsed.query
+    headers = {key: value for key, value in request.headers.items()}
+    connection_tokens = {
+        token.strip().lower() for key, value in headers.items() if key.lower() == "connection"
+        for token in value.split(",")
+    }
+    excluded = _HOP_HEADERS | connection_tokens | {"host", "accept-encoding", "authorization", "cookie"}
+    headers = {key: value for key, value in headers.items() if key.lower() not in excluded}
+    host = f"[{target.host}]" if ":" in target.host else target.host
+    default_port = 443 if target.scheme == "https" else 80
+    headers["Host"] = host if target.port == default_port else f"{host}:{target.port}"
+    headers["Accept-Encoding"] = "identity"
+    conn = _PinnedConnection(target, expires_at)
+    try:
+        conn._remaining_timeout()
+        conn.request(request.method, path, headers=headers)
+        response = conn.getresponse()
+        if 300 <= response.status < 400 or response.status == 101:
+            raise ValueError("Browser redirects and protocol upgrades are disabled.")
+        raw_headers = response.getheaders()
+        if any(key.lower() == "content-encoding" and value.lower().strip() != "identity"
+               for key, value in raw_headers):
+            raise ValueError("Encoded browser responses are disabled.")
+        connection_tokens = {
+            token.strip().lower() for key, value in raw_headers if key.lower() == "connection"
+            for token in value.split(",")
+        }
+        excluded = _HOP_HEADERS | connection_tokens | {"content-length", "set-cookie"}
+        result_headers = {key: value for key, value in raw_headers if key.lower() not in excluded}
+        body = bytearray()
+        while True:
+            remaining = conn._remaining_timeout()
+            if conn.sock is not None:
+                conn.sock.settimeout(remaining)
+            chunk = response.read1(min(65536, DEFAULT_MAX_FETCH_BYTES + 1 - len(body)))
+            if not chunk:
+                break
+            body.extend(chunk)
+            if len(body) > DEFAULT_MAX_FETCH_BYTES:
+                raise ValueError("Browser response exceeds size limit.")
+        return response.status, result_headers, bytes(body)
+    finally:
+        conn.close()
+
 
 class _BrowserWorker:
     """Keep Playwright objects on their owning thread for the session lifetime."""
 
-    def __init__(self):
+    def __init__(self, expires_at: datetime, domain_scope: str | None = None):
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ask-browser")
-        self.playwright = self.browser = self.context = self.page = None
+        self.expires_at = expires_at
+        self.domain_scope = domain_scope
+        self.cleanup_timer: Optional[threading.Timer] = None
+        self.playwright: Any = None
+        self.browser: Any = None
+        self.context: Any = None
+        self.page: Any = None
         self.closed = False
         self.lock = threading.Lock()
 
+    def _guard_request(self, route):
+        try:
+            if (datetime.now(timezone.utc) >= self.expires_at
+                    or route.request.method not in {"GET", "HEAD"}):
+                route.abort()
+                return
+            target = validate_public_url(route.request.url)
+            _check_scope(target.host, self.domain_scope)
+            if datetime.now(timezone.utc) >= self.expires_at:
+                route.abort()
+                return
+            # Playwright does not route subsequent requests in a redirect
+            # chain. Never hand a redirect back to Chromium unchecked.
+            status_code, headers, body = _fetch_pinned(route.request, target, self.expires_at)
+            if datetime.now(timezone.utc) >= self.expires_at:
+                route.abort()
+                return
+            route.fulfill(status=status_code, headers=headers, body=body)
+        except Exception:
+            route.abort()
+
     def visit(self, url: str, action: str, selector: str | None):
+        if datetime.now(timezone.utc) >= self.expires_at:
+            raise _BrowserExpiredError()
         if self.page is None:
             from playwright.sync_api import sync_playwright
             self.playwright = sync_playwright().start()
-            self.browser = self.playwright.chromium.launch(headless=True)
+            self.browser = self.playwright.chromium.launch(headless=True, args=[
+                "--disable-background-networking",
+                "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+            ])
             self.context = self.browser.new_context(
                 viewport={"width": 1280, "height": 800}, service_workers="block",
                 accept_downloads=False,
             )
-            def guard(route):
-                try:
-                    if route.request.method not in {"GET", "HEAD"}:
-                        route.abort()
-                        return
-                    validate_public_url(route.request.url)
-                    route.continue_()
-                except (SSRFBlockedError, ValueError):
-                    route.abort()
-            self.context.route("**/*", guard)
+            self.context.route("**/*", self._guard_request)
             self.context.route_web_socket("**/*", lambda socket: socket.close())
             self.page = self.context.new_page()
             self.page.set_default_timeout(5000)
@@ -97,6 +231,8 @@ class _BrowserWorker:
             if self.closed:
                 return
             self.closed = True
+            if self.cleanup_timer is not None:
+                self.cleanup_timer.cancel()
             self.executor.submit(self._dispose)
             self.executor.shutdown(wait=False)
 
@@ -106,31 +242,61 @@ _LIVE_HANDLES: dict[str, _BrowserWorker] = {}
 _HANDLE_LOCK = threading.Lock()
 
 
-def _close_handle(session_id: str) -> None:
+class _BrowserExpiredError(RuntimeError):
+    pass
+
+
+def _close_handle(session_id: str, expected: _BrowserWorker | None = None) -> None:
     with _HANDLE_LOCK:
+        if expected is not None and _LIVE_HANDLES.get(session_id) is not expected:
+            return
         handle = _LIVE_HANDLES.pop(session_id, None)
     if handle:
         handle.close()
 
 
-def _session_visit(sess: BrowserSession, url: str, action: str, selector: str | None = None):
+def revoke_profile_sessions(db: Session, *, org_id: uuid.UUID, profile_id: uuid.UUID) -> None:
+    """Stop sessions before deleting their profile removes the foreign key."""
+    sessions = (db.query(BrowserSession)
+                .filter_by(organization_id=org_id, profile_id=profile_id)
+                .with_for_update().all())
+    now = datetime.now(timezone.utc)
+    for sess in sessions:
+        if sess.status in {"starting", "active", "paused"}:
+            sess.status = "failed"
+            sess.closed_at = now
+            _close_handle(str(sess.id))
+
+
+def _session_visit(sess: BrowserSession, url: str, action: str, selector: str | None = None,
+                   domain_scope: str | None = None):
     key = str(sess.id)
     with _HANDLE_LOCK:
+        if sess.expires_at <= datetime.now(timezone.utc):
+            raise _BrowserExpiredError()
         handle = _LIVE_HANDLES.get(key)
+        if handle is not None and domain_scope is not None and handle.domain_scope != domain_scope:
+            raise ValueError("Browser profile scope changed. Start a new session.")
         if handle is None:
             lifetime = (sess.expires_at - datetime.now(timezone.utc)).total_seconds()
-            handle = _BrowserWorker()
+            handle = _BrowserWorker(sess.expires_at, domain_scope) if domain_scope else _BrowserWorker(sess.expires_at)
             _LIVE_HANDLES[key] = handle
             # Remove the registry entry as well as closing the browser at expiry.
             def expire():
-                _close_handle(key)
-            cleanup = threading.Timer(max(1, lifetime), expire)
+                _close_handle(key, expected=handle)
+            cleanup = threading.Timer(max(0, lifetime), expire)
+            handle.cleanup_timer = cleanup
             cleanup.daemon = True
             cleanup.start()
     try:
-        return handle.run(url, action, selector)
-    except Exception:
-        _close_handle(key)
+        result = handle.run(url, action, selector)
+        if sess.expires_at <= datetime.now(timezone.utc):
+            raise _BrowserExpiredError()
+        return result
+    except Exception as exc:
+        _close_handle(key, expected=handle)
+        if sess.expires_at <= datetime.now(timezone.utc) and not isinstance(exc, _BrowserExpiredError):
+            raise _BrowserExpiredError() from exc
         raise
 
 
@@ -192,12 +358,21 @@ def start_browser_session(
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                             detail="Public browser access is disabled by configuration.")
 
+    prof = None
+    domain_scope = None
     if profile_id is not None:
         prof = db.get(BrowserProfileMetadata, profile_id)
-        if not prof or prof.organization_id != org_id or prof.status != "active":
+        if (not prof or prof.organization_id != org_id or prof.status != "active"
+                or not prof.consent_confirmed
+                or (prof.expires_at is not None and prof.expires_at <= datetime.now(timezone.utc))):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Browser profile not found or inactive."
             )
+        try:
+            domain_scope = _profile_scope(prof.domain_scope)
+            _check_scope(validated_target.host, domain_scope)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
     # Enforce per-tenant active browser session cap
     active_count = (
@@ -216,6 +391,11 @@ def start_browser_session(
         )
 
     now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(minutes=validated_timeout)
+    if prof and prof.expires_at is not None:
+        expires_at = min(expires_at, prof.expires_at)
+    if expires_at <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Browser profile has expired.")
     sess = BrowserSession(
         organization_id=org_id,
         user_id=user_id,
@@ -224,7 +404,7 @@ def start_browser_session(
         start_url=validated_target.url,
         current_url=validated_target.url,
         timeout_minutes=validated_timeout,
-        expires_at=now + timedelta(minutes=validated_timeout),
+        expires_at=expires_at,
     )
     db.add(sess)
     db.flush()
@@ -238,7 +418,8 @@ def start_browser_session(
 
     try:
         with _CONCURRENCY.acquire(str(org_id), kind="browser"):
-            cur_url, png_bytes, _ = _session_visit(sess, validated_target.url, action="navigate")
+            cur_url, png_bytes, _ = _session_visit(sess, validated_target.url, action="navigate",
+                                                   domain_scope=domain_scope)
             sess.current_url = cur_url
             sess.status = "active"
             if png_bytes:
@@ -246,13 +427,21 @@ def start_browser_session(
                     db, org_id=org_id, user_id=user_id, session_id=sess.id, png_bytes=png_bytes
                 )
                 sess.last_screenshot_file_id = sf.id
+    except _BrowserExpiredError as exc:
+        _close_handle(str(sess.id))
+        sess.status = "expired"
+        sess.closed_at = datetime.now(timezone.utc)
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Browser session expired.") from exc
     except AskBudgetExceededError as exc:
         sess.status = "failed"
+        sess.closed_at = datetime.now(timezone.utc)
         db.commit()
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)) from exc
     except Exception as exc:
         _close_handle(str(sess.id))
         sess.status = "failed"
+        sess.closed_at = datetime.now(timezone.utc)
         db.commit()
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                             detail="Browser could not open the public page. Check Chromium installation and network access.") from exc
@@ -271,6 +460,8 @@ def run_browser_action(
     url: Optional[str] = None,
     selector: Optional[str] = None,
 ) -> tuple[BrowserSession, Optional[str]]:
+    if sess.organization_id != org_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Browser session not found.")
     if sess.status in {"stopped", "expired", "failed"}:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=f"Browser session is '{sess.status}'."
@@ -288,6 +479,23 @@ def run_browser_action(
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                             detail="Public browser access is disabled by configuration.")
 
+    domain_scope = None
+    if sess.profile_id is not None:
+        prof = db.get(BrowserProfileMetadata, sess.profile_id)
+        if (not prof or prof.organization_id != org_id or prof.status != "active"
+                or not prof.consent_confirmed
+                or (prof.expires_at is not None and prof.expires_at <= datetime.now(timezone.utc))):
+            _close_handle(str(sess.id))
+            sess.status = "failed"
+            sess.closed_at = datetime.now(timezone.utc)
+            db.commit()
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Browser profile is inactive.")
+        try:
+            domain_scope = _profile_scope(prof.domain_scope)
+        except ValueError as exc:
+            _close_handle(str(sess.id))
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
     target_url = sess.current_url or sess.start_url
     if action == "navigate":
         if not url:
@@ -295,15 +503,17 @@ def run_browser_action(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="url is required for navigate."
             )
         try:
-            target_url = validate_public_url(url).url
-        except SSRFBlockedError as exc:
+            target = validate_public_url(url)
+            _check_scope(target.host, domain_scope)
+            target_url = target.url
+        except (SSRFBlockedError, ValueError) as exc:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
     extracted_text: Optional[str] = None
     try:
         with _CONCURRENCY.acquire(str(org_id), kind="browser"):
             cur_url, png_bytes, extracted_text = _session_visit(
-                sess, target_url, action=action, selector=selector
+                sess, target_url, action=action, selector=selector, domain_scope=domain_scope
             )
             sess.current_url = cur_url
             if png_bytes:
@@ -311,11 +521,18 @@ def run_browser_action(
                     db, org_id=org_id, user_id=user_id, session_id=sess.id, png_bytes=png_bytes
                 )
                 sess.last_screenshot_file_id = sf.id
+    except _BrowserExpiredError as exc:
+        _close_handle(str(sess.id))
+        sess.status = "expired"
+        sess.closed_at = datetime.now(timezone.utc)
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Browser session expired.") from exc
     except AskBudgetExceededError as exc:
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)) from exc
     except Exception as exc:
         _close_handle(str(sess.id))
         sess.status = "failed"
+        sess.closed_at = datetime.now(timezone.utc)
         db.commit()
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                             detail="Browser action failed. Start a new session or check the public URL and Chromium installation.") from exc
@@ -400,7 +617,12 @@ def browser_research_fetch(
 
 def stop_browser_session(db: Session, sess: BrowserSession) -> BrowserSession:
     _close_handle(str(sess.id))
-    sess.status = "stopped"
+    if sess.status in {"stopped", "expired", "failed"}:
+        return sess
+    if sess.expires_at <= datetime.now(timezone.utc):
+        sess.status = "expired"
+    else:
+        sess.status = "stopped"
     sess.closed_at = datetime.now(timezone.utc)
     db.commit()
     return sess

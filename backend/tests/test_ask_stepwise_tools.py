@@ -46,12 +46,13 @@ def test_browser_action_failure_is_not_a_success(monkeypatch):
     monkeypatch.setattr(get_settings(), "ASK_PUBLIC_WEB_ENABLED", True)
     monkeypatch.setattr(get_settings(), "STAGING_OFFLINE_PROVIDERS", False)
     db = Mock()
-    session = SimpleNamespace(id=uuid4(), status="active", current_url="https://example.org/",
+    org_id = uuid4()
+    session = SimpleNamespace(id=uuid4(), organization_id=org_id, profile_id=None, status="active", current_url="https://example.org/",
                               start_url="https://example.org/",
                               expires_at=datetime.now(timezone.utc) + timedelta(minutes=5))
     monkeypatch.setattr(browser_sessions, "_session_visit", Mock(side_effect=RuntimeError("offline")))
     with pytest.raises(HTTPException) as error:
-        browser_sessions.run_browser_action(db, sess=session, org_id=uuid4(), user_id=uuid4(), action="extract")
+        browser_sessions.run_browser_action(db, sess=session, org_id=org_id, user_id=uuid4(), action="extract")
     assert error.value.status_code == 503
     assert session.status == "failed"
 

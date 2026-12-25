@@ -23,17 +23,17 @@ def _now() -> datetime:
 
 
 def _event(db: Session, job: ResearchJob, event_type: str, payload: dict[str, Any]) -> None:
-    seq = (
+    latest = (
         db.query(AgentEvent)
         .filter(AgentEvent.job_id == job.id)
-        .count()
-        + 1
+        .order_by(AgentEvent.seq.desc())
+        .first()
     )
     db.add(
         AgentEvent(
             job_id=job.id,
             organization_id=job.organization_id,
-            seq=seq,
+            seq=latest.seq + 1 if latest else 1,
             event_type=event_type,
             payload_json=payload,
         )
@@ -176,7 +176,10 @@ def start_tinyfish_research_job(
         }
         job.query_params = params
         task.input_json = {**task.input_json, "research_run_id": run_id.strip()}
-        _event(db, job, "plan", {"provider": "tinyfish_research", "status": "QUEUED"})
+        _event(db, job, "plan", {
+            "provider": "tinyfish_research", "status": "QUEUED",
+            "plan": ["Submit the research request", "Retrieve the research report and source links"],
+        })
         db.commit()
     return True
 
@@ -247,13 +250,22 @@ def poll_tinyfish_research_job(db: Session, *, job: ResearchJob) -> bool:
     report = deep_result.get("result") or quick_result.get("answer") or ""
     raw_citations = deep_result.get("citations") or quick_result.get("citations") or []
     citations = []
+    seen_urls: set[str] = set()
     for raw_url in raw_citations[:100] if isinstance(raw_citations, list) else []:
-        url = str(raw_url).strip()
-        parsed = urlparse(url)
-        if parsed.scheme in {"http", "https"} and parsed.netloc:
+        if not isinstance(raw_url, str):
+            continue
+        url = raw_url.strip()
+        try:
+            parsed = urlparse(url)
+            valid = (parsed.scheme in {"http", "https"} and parsed.hostname
+                     and parsed.username is None and parsed.password is None)
+        except ValueError:
+            continue
+        if valid and len(url) <= 2000 and url not in seen_urls:
+            seen_urls.add(url)
             citations.append({
                 "title": parsed.netloc[:250],
-                "url": url[:2000],
+                "url": url,
                 "source_type": "tinyfish_research",
                 "retrieved_at": now.isoformat(),
             })
@@ -330,7 +342,12 @@ def poll_tinyfish_research_job(db: Session, *, job: ResearchJob) -> bool:
             "termination_reason": deep_result.get("termination_reason"),
         })
     elif status_value != old_status:
-        _event(db, job, "plan", {"provider": "tinyfish_research", "status": status_value})
+        # A plan starts a new attempt in the ASK UI. Status changes belong to
+        # the existing attempt so its plan and earlier progress remain visible.
+        _event(db, job, "tool_result", {
+            "tool": "tinyfish_research", "status": status_value,
+            "summary": f"Research status: {status_value}",
+        })
 
     db.commit()
     return True

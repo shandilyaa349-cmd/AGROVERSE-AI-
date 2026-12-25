@@ -238,6 +238,8 @@ def test_ask_documents_list_agent_memory_and_tinyfish_status(client: TestClient)
     assert client.get("/api/ask/documents", headers=h_b).json() == []
 
     # Agent memory CRUD with namespace filter & cross-tenant isolation
+    assert client.put("/api/v1/agent-memory/preferences", headers=h_a,
+                      json={"enabled": True}).status_code == 200
     put_a1 = client.put(
         "/api/v1/agent-memory",
         headers=h_a,

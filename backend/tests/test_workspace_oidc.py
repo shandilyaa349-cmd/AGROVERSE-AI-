@@ -24,4 +24,4 @@ def test_oidc_fixture_validation():
         with pytest.raises(ValueError):
             validate_id_token(signed(invalid), **config)
     with pytest.raises(ValueError):
-        validate_id_token(jwt.encode(claims, "synthetic-hmac-key", algorithm="HS256"), **config)
+        validate_id_token(jwt.encode(claims, "synthetic-hmac-key-for-negative-test-2026", algorithm="HS256"), **config)

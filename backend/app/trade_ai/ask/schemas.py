@@ -200,6 +200,7 @@ class SearchResponse(BaseModel):
     results: list[SearchResultItem] = Field(default_factory=list)
     upstream_errors: list[str] = Field(default_factory=list)
     degraded: bool = False
+    retry_after_seconds: float | None = Field(default=None, ge=0)
 
 
 class FetchRequest(BaseModel):

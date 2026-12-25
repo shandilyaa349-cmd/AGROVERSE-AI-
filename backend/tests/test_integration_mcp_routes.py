@@ -220,6 +220,8 @@ def test_invocation_is_tenant_grant_scoped_and_records_usage(monkeypatch):
     )
     monkeypatch.setattr(api, "_active_mcp_grant", lambda *_args: grant)
 
+    invoke_calls = []
+
     class FakeAdapter:
         def __init__(self, **kwargs):
             assert kwargs["allowed_tools"] == ["prospect_search"]
@@ -235,6 +237,7 @@ def test_invocation_is_tenant_grant_scoped_and_records_usage(monkeypatch):
             ]
 
         def invoke(self, **kwargs):
+            invoke_calls.append(kwargs)
             assert kwargs["approval_confirmed"] is True
             return {"result": {"items": []}, "fenced_text": "safe result", "injection_signals": []}
 
@@ -242,12 +245,10 @@ def test_invocation_is_tenant_grant_scoped_and_records_usage(monkeypatch):
 
     approval_id = uuid.uuid4()
     monkeypatch.setattr(api, "propose", lambda *_args, **_kwargs: SimpleNamespace(id=approval_id))
-    consumed = []
-    monkeypatch.setattr(api, "consume", lambda *_args, **kwargs: consumed.append(kwargs))
     pending = api.invoke_mcp_tool(instance.id, api.MCPToolInvokeBody(
         tool_name="prospect_search", arguments={"query": "rice importer"}, approval_confirmed=True), auth, db)
     assert pending["status"] == "pending_approval" and pending["executed"] is False
-    assert not consumed
+    assert not invoke_calls
 
     result = api.invoke_mcp_tool(
         instance.id,
@@ -268,7 +269,11 @@ def test_invocation_is_tenant_grant_scoped_and_records_usage(monkeypatch):
     approval = next(row for row in db.added if isinstance(row, api.ApprovalEvent))
     assert approval.actor_user_id == auth.user_id
     assert str(approval_id) in approval.notes
-    assert consumed[0]["payload"]["arguments"] == {"query": "rice importer"}
+    assert invoke_calls[0]["arguments"] == {"query": "rice importer"}
+    assert invoke_calls[0]["approval_db"] is db
+    assert invoke_calls[0]["approval_org_id"] == auth.org_id
+    assert invoke_calls[0]["approval_request_id"] == approval_id
+    assert invoke_calls[0]["approval_registry_id"] == registry.id
 
 
 def test_invocation_rejects_missing_tenant_grant_before_remote_call(monkeypatch):
@@ -342,7 +347,6 @@ def test_invocation_revokes_grant_when_live_schema_drifts(monkeypatch):
             pytest.fail("Changed MCP tool contract must never be invoked")
 
     monkeypatch.setattr(api, "SellbirdMCPAdapter", ChangedContractAdapter)
-    monkeypatch.setattr(api, "consume", lambda *_args, **_kwargs: pytest.fail("Drift must not consume approval"))
 
     with pytest.raises(HTTPException) as exc_info:
         api.invoke_mcp_tool(

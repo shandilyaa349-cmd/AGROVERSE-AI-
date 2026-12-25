@@ -1,4 +1,6 @@
 """Workspace permissions supplement existing trade and platform authorization."""
+from uuid import UUID
+
 from fastapi import HTTPException
 
 ROLES = {
@@ -38,13 +40,75 @@ def grantable(member, target):
     return "*" in current or (target != "owner" and ROLES[target] <= current)
 
 
-def endpoint_permission(path, method):
-    # Unknown authenticated routes fail closed for scoped workspace members.
+def _route_matches(path, pattern):
+    parts, expected = path.split("/"), pattern.split("/")
+    if len(parts) != len(expected):
+        return False
+    for part, token in zip(parts, expected):
+        if token == "{id}":
+            try:
+                UUID(part)
+            except ValueError:
+                return False
+        elif token == "{hash}":
+            if len(part) != 64 or any(char not in "0123456789abcdef" for char in part):
+                return False
+        elif part != token:
+            return False
+    return True
+
+
+# Explicit ASK routes keep new integration or mutation endpoints from inheriting
+# the general research permission. Parameter segments are matched individually.
+ASK_ROUTES = {
+    "research.read": {
+        "GET": ("messages/{id}/feedback", "quality/overview", "conversations",
+                "conversations/{id}/messages", "jobs", "jobs/{id}", "jobs/{id}/events",
+                "jobs/{id}/results", "jobs/{id}/report.pdf", "browser/sessions/{id}",
+                "browser/profiles", "monitors", "monitors/{id}/runs", "datasets",
+                "datasets/{id}", "datasets/{id}/export", "providers/status"),
+    },
+    "research.run": {
+        "PUT": ("messages/{id}/feedback",),
+        "POST": ("conversations", "conversations/{id}/messages", "jobs", "jobs/{id}/cancel",
+                 "jobs/{id}/retry", "browser/sessions", "browser/sessions/{id}/action",
+                 "browser/sessions/{id}/stop", "browser/profiles", "companies/{id}/shortlist",
+                 "jobs/{id}/requirements/{hash}/shortlist", "monitors", "monitors/{id}/run",
+                 "datasets", "datasets/{id}/rows/{id}/approve"),
+        "PATCH": ("conversations/{id}", "monitors/{id}"),
+        "DELETE": ("conversations/{id}", "browser/profiles/{id}", "monitors/{id}", "datasets/{id}"),
+    },
+    "documents.read": {"GET": ("documents", "documents/{id}/chunks", "documents/{id}/download")},
+    "documents.write": {"POST": ("documents", "documents/{id}/reindex"),
+                        "PATCH": ("documents/{id}/locale",), "DELETE": ("documents/{id}",)},
+    "integrations.manage": {
+        "GET": ("drive/files", "contracts", "support-escalations", "vault"),
+        "POST": ("drive/import", "contracts/{id}/confirm-asana",
+                 "support-escalations/{id}/confirm-slack", "vault", "providers/tinyfish/test-connection"),
+        "PATCH": ("support-escalations/{id}",), "DELETE": ("vault/{id}",),
+    },
+    "approvals.decide": {"POST": ("datasets/{id}/rows/{id}/review",)},
+}
+
+
+def _ask_permission(path, method):
+    method = "GET" if method in {"HEAD", "OPTIONS"} else method
+    for permission, methods in ASK_ROUTES.items():
+        if any(_route_matches(path, pattern) for pattern in methods.get(method, ())):
+            return permission
+    return None
+
+
+def _policy_path(path):
     for prefix in ("/api/v1/", "/api/ask/", "/api/"):
         if path.startswith(prefix):
             path = ("ask/" if prefix == "/api/ask/" else "") + path[len(prefix):]
             break
-    path = path.strip("/")
+    return path.strip("/")
+
+
+def endpoint_permission(path, method):
+    path = _policy_path(path)
     read = method in {"GET", "HEAD", "OPTIONS"}
     if path.startswith("business-intelligence"):
         return "workspace.read"  # BI endpoints enforce trade, financial and write permissions.
@@ -58,6 +122,14 @@ def endpoint_permission(path, method):
         return "workspace.manage"  # Management endpoints additionally require owner/admin.
     if path.startswith("auth/") or path in {"account-workspace/profile"}:
         return "workspace.read"
+    if path == "workspace/approvals":
+        if method in {"GET", "HEAD", "OPTIONS"}:
+            return "approvals.decide"
+        return "approvals.request" if method == "POST" else None
+    if _route_matches(path, "workspace/approvals/{id}/decision"):
+        return "approvals.decide" if method == "POST" else None
+    if path.startswith("workspace/approvals/"):
+        return None
     if path.startswith("workspace/") or path == "workspace":
         return "workspace.read"  # Endpoint dependencies enforce the narrower permissions.
     if path.startswith("regional/"):
@@ -76,8 +148,12 @@ def endpoint_permission(path, method):
         return "billing.read" if read else "billing.manage"
     if path.startswith("integrations"):
         return "integrations.manage"
-    if path.startswith("agent-approvals"):
-        return "approvals.decide"
+    if path == "agent-approvals" or path.startswith("agent-approvals/"):
+        if (path == "agent-approvals" and read or
+            path == "agent-approvals/refresh-outreach" and method == "POST" or
+            _route_matches(path, "agent-approvals/{id}/decision") and method == "POST"):
+            return "approvals.decide"
+        return None
     if path.startswith("agent-memory"):
         return "workspace.read"  # Personal memory endpoints enforce user ownership.
     if path.startswith("market-workspace"):
@@ -100,11 +176,7 @@ def endpoint_permission(path, method):
             return "marketplace.read"
         return None
     if path.startswith("ask/"):
-        if path.startswith(("ask/vault", "ask/contracts", "ask/support-escalations")):
-            return "integrations.manage"
-        if path.startswith("ask/documents"):
-            return "documents.read" if read else "documents.write"
-        return "research.read" if read else "research.run"
+        return _ask_permission(path[len("ask/"):], method)
     if path.startswith("rfq-drafts"):
         return "rfq.read" if read else "rfq.write"
     if path.startswith("rfq-assistance"):
@@ -143,6 +215,11 @@ def enforce_endpoint(member, path, method):
         return  # Platform staff remain subject to their existing platform controls.
     permission = endpoint_permission(path, method)
     if permission is None:
+        normalized = _policy_path(path)
+        if normalized.startswith(("ask/", "workspace/approvals/", "agent-approvals/")) or normalized in {
+            "workspace/approvals", "agent-approvals"
+        }:
+            raise HTTPException(403, "This endpoint is unavailable to your workspace role.")
         if role_for(member) in {"owner", "admin"}:
             return
         raise HTTPException(403, "This endpoint is unavailable to your workspace role.")

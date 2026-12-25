@@ -1,4 +1,4 @@
-# agroverse-staging-input-sha256=b2adc6ea318259ba54b07a9b0729c186a9dda6d557c6eb60e00138a1be43e76b
+# agroverse-staging-input-sha256=04846434df220a3339647724747afb02a567fc7aaad8877ace522f6f6bd33983
 lock-version = "1.0"
 created-by = "uv"
 requires-python = ">=3.14.2"
@@ -95,8 +95,8 @@ wheels = [{ url = "https://files.pythonhosted.org/packages/c1/8b/5fe2cc11fee4898
 
 [[packages]]
 name = "fastapi"
-version = "0.168.1"
-wheels = [{ url = "https://files.pythonhosted.org/packages/f9/3a/6a75da06cb28e7e59588d6b856e5456b08a7cebf0e6009a7283b52e8e04d/fastapi-0.168.1-py3-none-any.whl", upload-time = 2026-12-14T18:08:46Z, size = 164335, hashes = { sha256 = "8d1c9698383b146ec270dbe27d117371d899e0976f703e2b4c404eadc0308e3e" } }]
+version = "0.168.5"
+wheels = [{ url = "https://files.pythonhosted.org/packages/53/a8/a3e5c64bf73a47ed5dcaebffa8f870e141cb764cc77315a99f88cf3e2962/fastapi-0.168.5-py3-none-any.whl", upload-time = 2026-12-25T15:27:13Z, size = 167103, hashes = { sha256 = "2abdef5085a70245d5e87ba742ef791abf14417879a9cd4471192712b967df64" } }]
 
 [[packages]]
 name = "h11"
@@ -157,8 +157,8 @@ wheels = [{ url = "https://files.pythonhosted.org/packages/c0/da/977ded879c29cbd
 
 [[packages]]
 name = "opentelemetry-api"
-version = "1.46.1"
-wheels = [{ url = "https://files.pythonhosted.org/packages/f1/f0/20152aa78eaed1f3546b5ab5694084370244c562f930f74c4ad8a31170dd/opentelemetry_api-1.46.1-py3-none-any.whl", upload-time = 2026-12-04T21:25:41Z, size = 65371, hashes = { sha256 = "d1250d198381c8e55dc42239e073a9c413cd4149281419971ab766f9e8e2e4b5" } }]
+version = "1.46.2"
+wheels = [{ url = "https://files.pythonhosted.org/packages/df/7a/5fb1f2575720f2eede57a24fa0b30a44b12e38d3ca1ca1268a4df2b6475b/opentelemetry_api-1.46.2-py3-none-any.whl", upload-time = 2026-12-17T10:10:55Z, size = 66146, hashes = { sha256 = "fabde235081afc2c5a5203d5df75e15297720295c423a6258ac729b60d6ac15e" } }]
 
 [[packages]]
 name = "pg8000"
@@ -198,8 +198,8 @@ wheels = [{ url = "https://files.pythonhosted.org/packages/50/ca/44de4e75f8aadc4
 
 [[packages]]
 name = "pypdf"
-version = "7.4.0"
-wheels = [{ url = "https://files.pythonhosted.org/packages/71/66/ee656e10e45e7b452921a1dacf4a76878c89885fea815f96b1b55e07ec1a/pypdf-7.4.0-py3-none-any.whl", upload-time = 2026-12-14T15:14:08Z, size = 439721, hashes = { sha256 = "3a424a03c8eb7fee05a7224b74db97f117b2fadb1627bfdee0cf5b27561492e9" } }]
+version = "7.4.2"
+wheels = [{ url = "https://files.pythonhosted.org/packages/22/9e/d1dfa9f3fe72390050fff365c34137aab93f9d46771046fdd33ba0281ada/pypdf-7.4.2-py3-none-any.whl", upload-time = 2026-12-19T09:25:08Z, size = 441183, hashes = { sha256 = "50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7" } }]
 
 [[packages]]
 name = "python-dateutil"
@@ -213,8 +213,8 @@ wheels = [{ url = "https://files.pythonhosted.org/packages/60/d1/38f3a3405989a89
 
 [[packages]]
 name = "python-multipart"
-version = "0.0.34"
-wheels = [{ url = "https://files.pythonhosted.org/packages/f5/0e/090c52b122d8ec5fa37942c1410fea9cf04ce98bca0c84dde7f0aa11594d/python_multipart-0.0.34-py3-none-any.whl", upload-time = 2026-11-16T10:40:37Z, size = 32585, hashes = { sha256 = "ebacd224bd686eee2f9aa1066a657affe07435a185834e05e5235e2e59173e91" } }]
+version = "0.0.37"
+wheels = [{ url = "https://files.pythonhosted.org/packages/ba/0c/7cac656d268ae5b1c7626759d5481e1235656c6dfd21db32d0c8cdd9f066/python_multipart-0.0.37-py3-none-any.whl", upload-time = 2026-12-18T14:58:25Z, size = 33830, hashes = { sha256 = "d5b93904aa435d764f9fe8136daf870671aeaba51655be8c1112131bfe8369cd" } }]
 
 [[packages]]
 name = "referencing"
@@ -231,8 +231,8 @@ wheels = [{ url = "https://files.pythonhosted.org/packages/a7/45/ea7fad10122440d
 
 [[packages]]
 name = "rpds-py"
-version = "0.30.0"
-wheels = [{ url = "https://cdn.jsdelivr.net/pyodide/v314.0.7/full/rpds_py-0.30.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl", hashes = { sha256 = "9997dcfaee4465d4e877397c0f95fb9ec1dddb0e9da6dac94e96ff9621cdcd05" } }]
+version = "2026.12.2"
+wheels = [{ url = "https://files.pythonhosted.org/packages/fd/db/775b3a34823ac6c931168c72b514dc238291a8a168c3f46baf74f205daad/rpds_py-2026.12.2-cp314-cp314-pyemscripten_2026_0_wasm32.whl", upload-time = 2026-12-24T20:37:23Z, size = 118046, hashes = { sha256 = "6fc6708368acfc35278c267228c1276ad9de9e00dcc4900771984c2a4bf6f7fd" } }]
 
 [[packages]]
 name = "scramp"
@@ -246,8 +246,8 @@ wheels = [{ url = "https://files.pythonhosted.org/packages/1d/b2/f7d6a749946b0e0
 
 [[packages]]
 name = "starlette"
-version = "1.10.0"
-wheels = [{ url = "https://files.pythonhosted.org/packages/88/2e/947cfe02def9371c07cd5bf5b6b61c829e9aecb9904db02a66cfafbc1eec/starlette-1.10.0-py3-none-any.whl", upload-time = 2026-10-24T15:04:10Z, size = 80571, hashes = { sha256 = "478c0ab3b4ced6e82719849c118fa406f0278a3499c1a898cd15cd31bdc38ce4" } }]
+version = "1.11.2"
+wheels = [{ url = "https://files.pythonhosted.org/packages/4f/c5/fe416a5a1e7666ad242bfe3fc875a3e0bc41636d0dbe55392ea6cabdda36/starlette-1.11.2-py3-none-any.whl", upload-time = 2026-12-19T14:19:31Z, size = 81601, hashes = { sha256 = "90b90d0111f9dee1411d613b4a57efb31e6cd8c3f506efddd5f7b15dd32e1aa1" } }]
 
 [[packages]]
 name = "typing-extensions"

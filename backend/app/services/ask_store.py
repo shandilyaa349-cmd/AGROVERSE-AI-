@@ -382,8 +382,9 @@ def execute_ask_job(
     route_fallbacks: list[str] = []
     route_budgets: dict[str, float] = {}
     primary: str | None = None
-    data_class = "private" if (document_ids or conversation_context or memory_context or shipment_context or listing_context) else (
-        routing.data_class if routing else "private")
+    # ASK accepts free-form user text, so a client-supplied synthetic label
+    # cannot establish that the prompt is safe for a cloud destination.
+    data_class = "private"
     if routing:
         if routing.profile == "auto" and document_ids:
             routing = routing.model_copy(update={"profile": "document"})
