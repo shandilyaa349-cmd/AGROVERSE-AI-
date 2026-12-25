@@ -415,6 +415,16 @@ main[data-surface="marketplace"] .home-discovery h1 { margin-top: 12px; max-widt
 .ask-composer-toolbar { margin: 4px 0 10px; }
 .ai-model-control { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 14px; margin: 8px 0 12px; font-size: .875rem; color: var(--ink); }
 .ai-model-control label, .ai-provider-card form label { display: grid; gap: 4px; }
+.ai-model-control > label {
+  min-width: 0;
+  max-width: 100%;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ai-model-control > label > :is(select, input:not([type="checkbox"])) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
 .ai-model-control select, .ai-model-control input:not([type="checkbox"]), .ai-provider-card input:not([type="checkbox"]) {
   min-height: 40px; max-width: 100%; border: 1px solid var(--line); border-radius: 8px;
   background: var(--paper-soft); color: var(--ink); padding: 6px 10px;
