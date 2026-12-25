@@ -1,6 +1,66 @@
-# AGROVERSE AI
+<div align="center">
 
-International **agriculture-only B2B bulk trade marketplace** (India-first suppliers, global buyers), built with **Next.js + TypeScript (PWA)**, **FastAPI + Python 3.12**, and **PostgreSQL 16**.
+# 🌾 AGROVERSE AI
+
+### Agricultural trade intelligence & B2B sourcing workspace
+
+Discover agricultural products, research trade evidence, and coordinate sourcing requests.
+
+**Next.js · TypeScript · FastAPI · PostgreSQL**
+
+[Explore the app](#explore-the-app) · [Walkthrough](docs/readme-media/walkthrough.mp4) · [Local setup](#local-development-setup-windows-powershell) · [Limitations](#current-limitations-and-known-issues)
+
+</div>
+
+## Explore the app
+
+![AGROVERSE AI marketplace homepage](docs/readme-media/home.png)
+
+AGROVERSE AI helps agricultural buyers discover suppliers, examine trade evidence, and coordinate requests for quotation. Suppliers can present listings and respond to sourcing requests.
+
+[Watch the 20-second captioned app walkthrough](docs/readme-media/walkthrough.mp4). The video uses local demonstration screenshots.
+
+| Marketplace search | ASK research |
+| --- | --- |
+| ![Product search](docs/readme-media/search.png) | ![ASK workspace](docs/readme-media/ask.png) |
+| Filter agricultural products and review listing details. | Ask trade questions and inspect available evidence. |
+
+### How a sourcing journey works
+
+1. Browse products and filter by commodity or origin.
+2. Use ASK to research a question and review its sources.
+3. Open RFQ to specify quantity, destination and requirements.
+4. Review supplier quotations and record agreed trade milestones.
+
+![RFQ workspace](docs/readme-media/rfq.png)
+
+The screenshots illustrate local demo workflows. Live payments and customs processing are outside the current scope.
+
+### Workflow at a glance
+
+```mermaid
+flowchart LR
+    A[Discover products] --> B[Review ASK evidence]
+    B --> C[Prepare RFQ]
+    C --> D[Review quotations]
+    D --> E[Record agreed milestones]
+```
+
+### Further reading
+
+- [Trade workflow](docs/TRADE_WORKFLOW.md)
+- [Security and privacy](docs/SECURITY_PRIVACY.md)
+- [Agricultural source registry](docs/AGRICULTURAL_SOURCE_REGISTRY.md)
+- [Local demo script](docs/investor/DEMO_SCRIPT.md)
+
+## Current limitations and known issues
+
+- Live payments, escrow, customs and carrier integrations are disabled. Order and shipment milestones require manual updates.
+- ASK can return incomplete or conflicting evidence. Review citations and verify important claims before acting.
+- Local AI quality and response times depend on the configured model and hardware. Provider availability can affect results.
+- Research allowances and request rate limits can return HTTP 429 during rapid use.
+- External staging integrations, production performance and release approvals still require verification. See the [release gates](docs/RELEASE_GATES.md) and [production readiness](docs/PRODUCTION_READINESS.md).
+- Screenshots and the walkthrough use local demonstration data. They do not establish production readiness.
 
 ## Core Scope & Guardrails
 
@@ -61,7 +121,7 @@ It starts PostgreSQL if it is stopped, waits for port `5439` to accept connectio
 cd "d:\AGO AI\Aggro-AI\frontend"
 npm ci
 Copy-Item .env.local.example .env.local
-npm run dev -- -p 3001
+npm.cmd run dev -- -p 3001
 ```
 
 Open `http://localhost:3001`. The local frontend calls `http://127.0.0.1:8001/api/v1`.
