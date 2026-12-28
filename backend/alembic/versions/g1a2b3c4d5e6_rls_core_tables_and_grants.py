@@ -139,7 +139,7 @@ def upgrade() -> None:
     )
 
     # 8. Least-privilege runtime grants
-    _exec_for_runtime_roles("REVOKE ALL ON TABLE alembic_version FROM {role}")
+    _exec_for_runtime_roles("REVOKE ALL ON TABLE alembic_version, billing_webhooks, email_suppressions, webhook_receipts FROM {role}")
     _exec_for_runtime_roles("REVOKE UPDATE, DELETE ON TABLE audit_logs FROM {role}")
     _exec_for_runtime_roles("REVOKE DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE users, organizations FROM {role}")
     _exec_for_runtime_roles(

@@ -64,7 +64,7 @@ jobs:
 
     env:
       DATABASE_URL: postgresql+psycopg2://agroverse_test:agroverse_test_password@127.0.0.1:5432/agroverse_test
-      DATABASE_ADMIN_URL: postgresql+psycopg2://agroverse_test:agroverse_test_password@127.0.0.1:5432/agroverse_test
+      DATABASE_ADMIN_URL: postgresql+psycopg2://postgres:postgres@127.0.0.1:5432/agroverse_test
       JWT_SECRET_KEY: ci-ephemeral-jwt-secret-key-not-for-production
       APP_ENV: test
       AI_PROVIDER: fallback

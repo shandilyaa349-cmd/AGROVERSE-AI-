@@ -103,6 +103,7 @@ def test_resend_webhook_body_cap_signature_and_replay(client: TestClient) -> Non
     with patch("app.api.v1.email.get_settings") as mock_settings:
         s = mock_settings.return_value
         s.EMAIL_WEBHOOK_SECRET = whsec
+        s.MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
         # Oversized body (> 256 KiB) rejected with 413
         oversized = b"x" * (256 * 1024 + 1)
