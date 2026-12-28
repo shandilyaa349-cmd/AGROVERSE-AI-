@@ -60,8 +60,15 @@
       "**/urllib3-*.dist-info/**"
     ]
   },
+  "placement": {
+    "mode": "smart"
+  },
   "observability": {
     "enabled": true,
+    "redact_query_string": true,
+    "logs": {
+      "enabled": true
+    },
     "traces": {
       "enabled": true
     }
