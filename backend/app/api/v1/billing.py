@@ -8,7 +8,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, text
 
 from app.core.config import get_settings
@@ -550,3 +550,57 @@ async def simulated_webhook(request: Request, x_billing_timestamp: str = Header(
         db.add(BillingWebhook(event_id=event.event_id, digest=digest, status=status))
         db.commit()
         return {"status": status}
+
+
+class StripeCheckoutRequest(BaseModel):
+    """Strict schema: rejects client-supplied isPaid, user_id, organization_id, price, or amount."""
+    model_config = ConfigDict(extra="forbid")
+
+    plan: Literal["pro_buyer", "pro_supplier"]
+    interval: Interval = "monthly"
+
+
+@router.post("/checkout")
+def stripe_checkout(
+    payload: StripeCheckoutRequest,
+    idempotency_key: str = Header(default="", alias="Idempotency-Key"),
+    auth: AuthContext = Depends(get_current_auth),
+    db=Depends(get_rls_db),
+):
+    from app.services.stripe_billing import create_checkout_session
+
+    billing_manager(auth)
+    scope(db, auth)
+    key = operation_key(idempotency_key)
+    result = create_checkout_session(
+        db,
+        org_id=auth.org_id,
+        user_email=auth.user.email,
+        plan=payload.plan,
+        interval=payload.interval,
+        idempotency_key=key,
+    )
+    db.commit()
+    return result
+
+
+@router.post("/webhooks/stripe")
+async def stripe_webhook(
+    request: Request,
+    stripe_signature: str = Header(default="", alias="Stripe-Signature"),
+):
+    from app.services.stripe_billing import process_stripe_event, verify_stripe_webhook
+
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > 262_144:
+            raise HTTPException(413, "Stripe webhook payload too large.")
+    raw = bytes(body)
+    event = verify_stripe_webhook(raw, stripe_signature)
+    req_id = getattr(getattr(request, "state", None), "request_id", None)
+    with get_admin_session() as db:
+        set_rls_context(db, bypass=True)
+        outcome = process_stripe_event(db, event=event, raw_body=raw, request_id=req_id)
+        db.commit()
+        return {"status": outcome}

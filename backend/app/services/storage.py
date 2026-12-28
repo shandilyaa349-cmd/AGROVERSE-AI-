@@ -246,7 +246,11 @@ class S3PrivateStorage:
             return str(
                 self.client.generate_presigned_url(
                     "get_object",
-                    Params={"Bucket": self.bucket, "Key": key},
+                    Params={
+                        "Bucket": self.bucket,
+                        "Key": key,
+                        "ResponseContentDisposition": "attachment",
+                    },
                     ExpiresIn=ttl,
                 )
             )

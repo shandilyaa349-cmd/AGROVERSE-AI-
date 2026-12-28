@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 from fastapi import HTTPException
 
 APPROVAL_LIFETIME = timedelta(hours=24)
-APPROVAL_ACTIONS = frozenset({"outreach_draft", "mcp_call", "workspace_action"})
+APPROVAL_ACTIONS = frozenset({"outreach_draft", "mcp_call", "workspace_action", "dataset_export"})
 
 
 def require_approval_action(action: str) -> None:

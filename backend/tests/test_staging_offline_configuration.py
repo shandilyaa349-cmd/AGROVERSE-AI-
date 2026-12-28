@@ -17,6 +17,7 @@ def staging_settings():
         DATABASE_URL="postgresql+pg8000://runtime@db.test/staging",
         DATABASE_ADMIN_URL="postgresql+pg8000://admin@db.test/staging",
         JWT_SECRET_KEY="j" * 40, VAULT_MASTER_KEY="v" * 40, STORAGE_BACKEND="r2",
+        S3_BUCKET_NAME="agroverse-private-staging",
         EMAIL_BACKEND="disabled", AI_PROVIDER="deterministic", AI_ALLOW_DETERMINISTIC_FALLBACK=False,
         TURNSTILE_SITE_KEY="test-site", TURNSTILE_SECRET_KEY="test-secret", TURNSTILE_ENFORCE=True,
         DEMO_SEED_PASSWORD="", ASK_ALLOW_PAID_PROVIDERS=False, OUTREACH_DELIVERY_ENABLED=False,

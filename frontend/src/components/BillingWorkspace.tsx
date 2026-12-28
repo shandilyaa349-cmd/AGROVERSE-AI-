@@ -72,6 +72,38 @@ export function BillingWorkspace() {
       </section>
       <section className="account-card"><h2>Plan options</h2>
         <p>Changes are simulated immediately. Downgrades require usage and seats to fit the new plan.</p>
+        {sub.can_manage && sub.stripe_enabled && (
+          <div className="billing-grid">
+            {plans.filter(p => p.id === "pro_buyer" || p.id === "pro_supplier").map(p => (
+              <div className="account-card" key={`stripe-${p.id}`}>
+                <h3>{p.name}</h3>
+                <p>{p.seats} seats · {p.research} runs · {storage(p.storage)}</p>
+                <button
+                  className="btn-primary"
+                  disabled={busy}
+                  onClick={async () => {
+                    if (busy) return;
+                    setBusy(true); setError("");
+                    try {
+                      const res = await apiFetch<{ checkout_url: string }>("/billing/checkout", {
+                        method: "POST",
+                        headers: { "Idempotency-Key": crypto.randomUUID() },
+                        body: JSON.stringify({ plan: p.id, interval }),
+                      });
+                      window.location.assign(res.checkout_url);
+                    } catch (e) {
+                      setError(e instanceof Error ? e.message : "Could not start checkout.");
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  Subscribe with Stripe
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         {sub.can_manage && sub.simulation ? <>
           <div className="billing-controls"><label>Period <select className="input-dark" value={interval} onChange={e => setInterval(e.target.value as Interval)}>
             <option value="monthly">Monthly</option><option value="annual">Annual</option></select></label>

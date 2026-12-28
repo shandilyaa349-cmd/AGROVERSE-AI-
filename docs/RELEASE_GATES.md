@@ -1,5 +1,16 @@
 # Release Gates
 
+## 2026-12-28 Phase 1 container hardening (local branch `fix/container-hardening-phase1`)
+
+Local Phase 1 hardening edits completed and verified (no cloud deployment or production mutation performed):
+- Added platform-agnostic `docker-compose.production.yml` (`migrate`, `backend`, `ask-worker`) and `.env.production.example` for Neon pooled PostgreSQL + Upstash Redis TLS + Groq + Resend + Turnstile.
+- Updated `backend/Dockerfile` to respect `$PORT` and avoid racing migrations inside scaled web containers.
+- Added fail-open Redis cache wrapper (`backend/app/services/cache.py`), upgraded `public_catalog_cache.py` to support Redis generation invalidation, exposed `cache` status in `/diagnostics`, and added `Cache-Control: public, s-maxage=60, stale-while-revalidate=300` on anonymous `/products` and `/companies` responses.
+- Replaced hardcoded `_SCALAR_BINDINGS` in `backend/worker.py` with dynamic `Settings.model_fields.keys()` forwarding so declared API keys are never silently dropped.
+- Moved web refresh tokens out of `localStorage` into `HttpOnly; Secure; SameSite=Lax; Path=/api/v1/auth` cookies with `Origin` CSRF checks and CORS-safe unhandled `500` JSON responses.
+- Expanded `scripts/check_secret_hygiene.py` to scan untracked non-ignored files and added Groq/OpenRouter/NVIDIA/Redis/PostgreSQL leak patterns.
+- **External cutover still required:** provision live Neon pooled/admin URLs, Upstash `rediss://` URL, Turnstile keys, Groq/Resend secrets, deploy Docker containers, verify live `/health` reports `production` with `/docs` disabled, and retire the legacy `development`-mode `agroverse-api.shandilyaa349.workers.dev` Worker.
+
 ## AI quality gate
 
 See [ASK quality and recovery](ASK_QUALITY.md) for deterministic baseline checks,

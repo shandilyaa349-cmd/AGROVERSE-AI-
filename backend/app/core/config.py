@@ -25,8 +25,16 @@ class Settings(BaseSettings):
     BILLING_SIMULATION_ENABLED: bool = True
     # Local preview only. Zero keeps normal plan limits, including in development.
     LOCAL_RESEARCH_TEST_ALLOWANCE: int = Field(default=0, ge=0, le=10000)
-    BILLING_SIMULATION_WEBHOOK_SECRET: str = ""
+    BILLING_SIMULATION_WEBHOOK_SECRET: str = Field(default="", repr=False)
     BILLING_MONTHLY_DIRECT_COST_USD: float | None = Field(default=None, ge=0)
+    # Server-only Stripe SaaS subscription billing (never used for marketplace trade escrow).
+    STRIPE_BILLING_ENABLED: bool = False
+    STRIPE_SECRET_KEY: str = Field(default="", repr=False)
+    STRIPE_WEBHOOK_SECRET: str = Field(default="", repr=False)
+    STRIPE_PRICE_PRO_BUYER_MONTHLY: str = ""
+    STRIPE_PRICE_PRO_BUYER_ANNUAL: str = ""
+    STRIPE_PRICE_PRO_SUPPLIER_MONTHLY: str = ""
+    STRIPE_PRICE_PRO_SUPPLIER_ANNUAL: str = ""
     # Explicit opt-in for isolated staging without paid AI or outbound email.
     STAGING_OFFLINE_PROVIDERS: bool = False
     DEBUG: bool = False
@@ -38,9 +46,13 @@ class Settings(BaseSettings):
         "http://localhost:3001,http://127.0.0.1:3001,https://frontend.shandilyaa349.workers.dev"
     )
 
-    DATABASE_URL: str = "postgresql+pg8000://agroverse:agroverse_dev_pass@127.0.0.1:5439/agroverse_db"
-    DATABASE_ADMIN_URL: str = (
-        "postgresql+pg8000://agro_admin:agroverse_admin_pass@127.0.0.1:5439/agroverse_db"
+    DATABASE_URL: str = Field(
+        default="postgresql+pg8000://agroverse:agroverse_dev_pass@127.0.0.1:5439/agroverse_db",
+        repr=False,
+    )
+    DATABASE_ADMIN_URL: str = Field(
+        default="postgresql+pg8000://agro_admin:agroverse_admin_pass@127.0.0.1:5439/agroverse_db",
+        repr=False,
     )
     DB_POOL_SIZE: int = Field(default=10, ge=1, le=100)
     DB_MAX_OVERFLOW: int = Field(default=20, ge=0, le=100)
@@ -49,20 +61,41 @@ class Settings(BaseSettings):
     DB_POOL_TIMEOUT_SECONDS: int = Field(default=10, ge=1, le=120)
     DB_POOL_RECYCLE_SECONDS: int = Field(default=1800, ge=60, le=86400)
 
-    JWT_SECRET_KEY: str = "change-me-local-dev-only-jwt-secret-key-minimum-32-bytes"
+    # Shared Redis / Upstash cache & rate limiting (optional locally, TLS required in prod)
+    REDIS_URL: str = Field(default="", repr=False)
+    CACHE_ENABLED: bool = True
+    PUBLIC_CATALOG_CACHE_TTL_SECONDS: int = Field(default=60, ge=0, le=3600)
+
+    # Preview/staging anti-production-leak blocklists (comma-separated, case-insensitive)
+    FORBIDDEN_PROD_DB_HOSTS: str = ""
+    FORBIDDEN_PROD_STORAGE_BUCKETS: str = ""
+    FORBIDDEN_PROD_REDIS_HOSTS: str = ""
+
+    # Optional observability (Sentry is no-op when DSN is empty)
+    SENTRY_DSN: str = Field(default="", repr=False)
+    SENTRY_TRACES_SAMPLE_RATE: float = Field(default=0.1, ge=0.0, le=1.0)
+    SLOW_QUERY_THRESHOLD_MS: float = Field(default=250.0, ge=0.0, le=60000.0)
+
+    JWT_SECRET_KEY: str = Field(
+        default="change-me-local-dev-only-jwt-secret-key-minimum-32-bytes",
+        repr=False,
+    )
     JWT_ALGORITHM: str = "HS256"
     JWT_ISSUER: str = "agroverse-auth"
     JWT_AUDIENCE: str = "agroverse-api"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     DOWNLOAD_TOKEN_EXPIRE_SECONDS: int = 120
+    AUTH_COOKIE_SAMESITE: str = "lax"
+    AUTH_COOKIE_DOMAIN: str = ""
+    AUTH_RETURN_REFRESH_TOKEN_IN_BODY: bool = True
 
     STORAGE_BACKEND: str = "local"
     LOCAL_STORAGE_PATH: str = "./storage_data"
     S3_ENDPOINT_URL: str = ""
     S3_BUCKET_NAME: str = "agroverse-private"
     S3_ACCESS_KEY_ID: str = ""
-    S3_SECRET_ACCESS_KEY: str = ""
+    S3_SECRET_ACCESS_KEY: str = Field(default="", repr=False)
     S3_REGION: str = "auto"
     S3_PRESIGNED_URL_TTL_SECONDS: int = 120
     MAX_UPLOAD_BYTES: int = 10 * 1024 * 1024  # 10 MB
@@ -70,17 +103,17 @@ class Settings(BaseSettings):
     EMAIL_BACKEND: str = "local_inbox"
     OUTREACH_DELIVERY_ENABLED: bool = False
     LOCAL_EMAIL_INBOX_PATH: str = "./storage_data/email_inbox"
-    RESEND_API_KEY: str = ""
+    RESEND_API_KEY: str = Field(default="", repr=False)
     EMAIL_FROM: str = "no-reply@agroverse.example"
     EMAIL_REPLY_TO: str = ""
     EMAIL_DOMAIN_VERIFIED: bool = False
-    EMAIL_WEBHOOK_SECRET: str = ""
+    EMAIL_WEBHOOK_SECRET: str = Field(default="", repr=False)
     EMAIL_UNSUBSCRIBE_URL: str = ""
 
     TURNSTILE_SITE_KEY: str = ""
-    TURNSTILE_SECRET_KEY: str = ""
+    TURNSTILE_SECRET_KEY: str = Field(default="", repr=False)
     TURNSTILE_ENFORCE: bool = False
-    DEMO_SEED_PASSWORD: str = ""
+    DEMO_SEED_PASSWORD: str = Field(default="", repr=False)
 
     AI_PROVIDER: str = "fallback"
     OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
@@ -94,7 +127,7 @@ class Settings(BaseSettings):
     ASK_EMBEDDING_PROVIDER: str = "disabled"
     ASK_EMBEDDING_MODEL: str = "nomic-embed-text"
     ASK_EMBEDDING_BASE_URL: str = "http://127.0.0.1:11434"
-    ASK_EMBEDDING_API_KEY: str = ""
+    ASK_EMBEDDING_API_KEY: str = Field(default="", repr=False)
     ASK_ALLOW_PAID_PROVIDERS: bool = False
     # Disable public web search and retrieval for isolated/offline environments.
     ASK_PUBLIC_WEB_ENABLED: bool = True
@@ -108,12 +141,12 @@ class Settings(BaseSettings):
     ASK_EMBEDDING_TIMEOUT_SECONDS: float = Field(default=20, ge=1, le=120)
     SEARXNG_BASE_URL: str = ""
     OPENAI_COMPAT_BASE_URL: str = ""
-    OPENAI_COMPAT_API_KEY: str = ""
+    OPENAI_COMPAT_API_KEY: str = Field(default="", repr=False)
     OPENAI_COMPAT_MODEL: str = ""
-    ANTHROPIC_API_KEY: str = ""
+    ANTHROPIC_API_KEY: str = Field(default="", repr=False)
     ANTHROPIC_BASE_URL: str = "https://api.anthropic.com"
     ANTHROPIC_MODEL: str = "claude-opus-4-6"
-    NVIDIA_NIM_API_KEY: str = ""
+    NVIDIA_NIM_API_KEY: str = Field(default="", repr=False)
     NVIDIA_NIM_BASE_URL: str = "https://integrate.api.nvidia.com/v1"
     NVIDIA_NIM_MODEL: str = "meta/llama-3.3-70b-instruct"
     # Development/test may use the deterministic taxonomy helper. Secure
@@ -124,7 +157,7 @@ class Settings(BaseSettings):
     ASK_OPTIONAL_INTEGRATIONS_ENABLED: bool = False
     ASK_MCP_CLIENT_ENABLED: bool = False
     ASK_MCP_SERVER_ENABLED: bool = False
-    VAULT_MASTER_KEY: str = ""
+    VAULT_MASTER_KEY: str = Field(default="", repr=False)
     ASK_BROWSER_MAX_TIMEOUT_MINUTES: int = 60
     ASK_FETCH_MAX_URLS: int = 10
     MONITOR_SCHEDULER_ENABLED: bool = True
@@ -136,7 +169,7 @@ class Settings(BaseSettings):
     TINYFISH_ENABLED: bool = False
     TINYFISH_MODE: str = "off"  # off | fallback | primary
     TINYFISH_MAX_PARALLEL_SEARCHES: int = Field(default=1, ge=1, le=3)
-    TINYFISH_API_KEY: str = ""
+    TINYFISH_API_KEY: str = Field(default="", repr=False)
     TINYFISH_TIMEOUT_SECONDS: float = 30.0
     TINYFISH_SEARCH_URL: str = "https://api.search.tinyfish.ai"
     TINYFISH_FETCH_URL: str = "https://api.fetch.tinyfish.ai"
@@ -145,8 +178,8 @@ class Settings(BaseSettings):
 
     # Official aggregate-data connectors.  Preview access is opt-in so local
     # startup never makes an external request unexpectedly.
-    UN_COMTRADE_API_KEY: str = ""
-    UN_COMTRADE_SUBSCRIPTION_KEY: str = ""
+    UN_COMTRADE_API_KEY: str = Field(default="", repr=False)
+    UN_COMTRADE_SUBSCRIPTION_KEY: str = Field(default="", repr=False)
     UN_COMTRADE_PUBLIC_PREVIEW_ENABLED: bool = False
     UN_COMTRADE_API_URL: str = "https://comtradeapi.un.org/data/v1/get/C/A/HS"
     UN_COMTRADE_PREVIEW_URL: str = "https://comtradeapi.un.org/public/v1/preview/C/A/HS"
@@ -154,27 +187,27 @@ class Settings(BaseSettings):
     FAOSTAT_API_BASE_URL: str = "https://faostatservices.fao.org/api/v1/en"
     FAOSTAT_TRADE_DOMAIN: str = "TM"
     APEDA_API_BASE_URL: str = ""
-    APEDA_API_KEY: str = ""
+    APEDA_API_KEY: str = Field(default="", repr=False)
     APEDA_API_PATH: str = ""
     DGFT_API_BASE_URL: str = ""
-    DGFT_API_KEY: str = ""
+    DGFT_API_KEY: str = Field(default="", repr=False)
     DGFT_API_PATH: str = ""
     # Registry verification endpoints are separate from aggregate trade-flow
     # adapters. These are partner/onboarding credentials and stay empty by
     # default so local startup remains deterministic and manual-review based.
     APEDA_REGISTRY_API_BASE_URL: str = ""
-    APEDA_REGISTRY_API_KEY: str = ""
+    APEDA_REGISTRY_API_KEY: str = Field(default="", repr=False)
     APEDA_REGISTRY_API_PATH: str = ""
     DGFT_REGISTRY_API_BASE_URL: str = ""
-    DGFT_REGISTRY_API_KEY: str = ""
+    DGFT_REGISTRY_API_KEY: str = Field(default="", repr=False)
     DGFT_REGISTRY_API_PATH: str = ""
     GSTIN_REGISTRY_API_BASE_URL: str = ""
-    GSTIN_REGISTRY_API_KEY: str = ""
+    GSTIN_REGISTRY_API_KEY: str = Field(default="", repr=False)
     GSTIN_REGISTRY_API_PATH: str = ""
     # Optional generic authority/partner adapter for registry types that do
     # not have a dedicated country-specific integration yet.
     REGISTRY_API_BASE_URL: str = ""
-    REGISTRY_API_KEY: str = ""
+    REGISTRY_API_KEY: str = Field(default="", repr=False)
     REGISTRY_API_PATH: str = ""
 
     DEFAULT_ORG_AI_DAILY_BUDGET: int = 50
@@ -203,20 +236,21 @@ def _secure_origin(value: str) -> bool:
 
 
 def validate_production_configuration(settings: Settings) -> None:
-    """Refuse startup when a secure deployment still contains local-only defaults.
+    """Refuse startup when a secure deployment still contains local-only or production-leaked defaults.
 
-    ``staging`` intentionally uses the same fail-closed checks as production so
-    a staging deployment can exercise the real security boundary before release.
-    Local development and tests keep their explicit offline defaults.
+    ``preview`` and ``staging`` intentionally use the same fail-closed checks as production
+    plus explicit blocklists preventing accidental connections to production databases,
+    storage buckets, Redis hosts, or live Stripe credentials.
     """
     environment = settings.APP_ENV.strip().lower()
-    if environment not in {"staging", "production"}:
+    if environment not in {"preview", "staging", "production"}:
         return
 
     errors: list[str] = []
-    offline_staging = environment == "staging" and settings.STAGING_OFFLINE_PROVIDERS
-    if settings.STAGING_OFFLINE_PROVIDERS and environment != "staging":
-        errors.append("STAGING_OFFLINE_PROVIDERS is restricted to staging")
+    non_prod_secure = environment in {"preview", "staging"}
+    offline_staging = non_prod_secure and settings.STAGING_OFFLINE_PROVIDERS
+    if settings.STAGING_OFFLINE_PROVIDERS and not non_prod_secure:
+        errors.append("STAGING_OFFLINE_PROVIDERS is restricted to preview/staging")
     if offline_staging and (
         settings.EMAIL_BACKEND.strip().lower() != "disabled"
         or settings.AI_PROVIDER.strip().lower() != "deterministic"
@@ -235,35 +269,85 @@ def validate_production_configuration(settings: Settings) -> None:
     vault_key = settings.VAULT_MASTER_KEY.strip()
     if not vault_key:
         errors.append("VAULT_MASTER_KEY must be configured as a dedicated secure-environment secret")
-    elif environment == "staging" and len(vault_key) < 32:
+    elif non_prod_secure and len(vault_key) < 32:
         errors.append("VAULT_MASTER_KEY must contain at least 32 characters")
     elif vault_key == settings.JWT_SECRET_KEY:
         errors.append("VAULT_MASTER_KEY must be different from JWT_SECRET_KEY")
 
     frontend = urlparse(settings.FRONTEND_URL)
     if (frontend.scheme != "https" or not frontend.netloc
-            or (environment == "staging" and not _secure_origin(settings.FRONTEND_URL))):
+            or (non_prod_secure and not _secure_origin(settings.FRONTEND_URL))):
         errors.append("FRONTEND_URL must be an HTTPS public origin in secure environments")
     origins = settings.cors_origin_list
     if not origins or "*" in origins:
         errors.append("CORS_ORIGINS must list explicit HTTPS frontend origins")
     elif any(urlparse(origin).scheme != "https" or not urlparse(origin).netloc
-             or (environment == "staging" and not _secure_origin(origin)) for origin in origins):
+             or (non_prod_secure and not _secure_origin(origin)) for origin in origins):
         errors.append("CORS_ORIGINS may not contain localhost, HTTP, or malformed origins in production")
-    elif environment == "staging" and settings.FRONTEND_URL not in origins:
+    elif non_prod_secure and settings.FRONTEND_URL not in origins:
         errors.append("CORS_ORIGINS must include FRONTEND_URL")
 
+    forbidden_db_hosts = {
+        h.strip().lower() for h in settings.FORBIDDEN_PROD_DB_HOSTS.split(",") if h.strip()
+    }
     for name, database_url in (
         ("DATABASE_URL", settings.DATABASE_URL),
         ("DATABASE_ADMIN_URL", settings.DATABASE_ADMIN_URL),
     ):
-        hostname = (urlparse(database_url).hostname or "").lower()
+        parsed_db = urlparse(database_url)
+        hostname = (parsed_db.hostname or "").lower()
         if hostname in {"", "localhost", "127.0.0.1", "::1"}:
             errors.append(f"{name} must point to managed/private secure-environment PostgreSQL")
+        if non_prod_secure and (parsed_db.password or "") in {"agroverse_dev_pass", "agroverse_admin_pass"}:
+            errors.append(f"{name} must not use default local development passwords in {environment}")
+        if non_prod_secure and hostname and hostname in forbidden_db_hosts:
+            errors.append(f"{name} cannot target a production database host in {environment}")
+
+    redis_url = settings.REDIS_URL.strip()
+    forbidden_redis_hosts = {
+        h.strip().lower() for h in settings.FORBIDDEN_PROD_REDIS_HOSTS.split(",") if h.strip()
+    }
+    if redis_url:
+        parsed_redis = urlparse(redis_url)
+        redis_host = (parsed_redis.hostname or "").lower()
+        if redis_host not in {"localhost", "127.0.0.1", "::1"} and parsed_redis.scheme != "rediss":
+            errors.append("REDIS_URL must use TLS (rediss://) in secure environments")
+        if non_prod_secure and redis_host and redis_host in forbidden_redis_hosts:
+            errors.append(f"REDIS_URL cannot target a production Redis host in {environment}")
+
+    cookie_samesite = settings.AUTH_COOKIE_SAMESITE.strip().lower()
+    if cookie_samesite not in {"lax", "strict", "none"}:
+        errors.append("AUTH_COOKIE_SAMESITE must be lax, strict, or none")
+
+    if settings.STRIPE_SECRET_KEY.strip().startswith("sk_live_") and environment != "production":
+        errors.append("STRIPE_SECRET_KEY live keys are restricted to production")
+    if settings.STRIPE_BILLING_ENABLED:
+        if not settings.STRIPE_SECRET_KEY.strip():
+            errors.append("STRIPE_SECRET_KEY is required when STRIPE_BILLING_ENABLED=true")
+        if not settings.STRIPE_WEBHOOK_SECRET.strip().startswith("whsec_"):
+            errors.append("STRIPE_WEBHOOK_SECRET (whsec_...) is required when STRIPE_BILLING_ENABLED=true")
+        if not any((
+            settings.STRIPE_PRICE_PRO_BUYER_MONTHLY.strip(),
+            settings.STRIPE_PRICE_PRO_BUYER_ANNUAL.strip(),
+            settings.STRIPE_PRICE_PRO_SUPPLIER_MONTHLY.strip(),
+            settings.STRIPE_PRICE_PRO_SUPPLIER_ANNUAL.strip(),
+        )):
+            errors.append("At least one STRIPE_PRICE_* allowlist ID is required when STRIPE_BILLING_ENABLED=true")
 
     storage_backend = settings.STORAGE_BACKEND.strip().lower()
     if storage_backend not in {"s3", "r2", "minio"}:
         errors.append("STORAGE_BACKEND must be s3, r2, or minio in secure environments")
+    if not (1 <= int(settings.S3_PRESIGNED_URL_TTL_SECONDS) <= 300):
+        errors.append("S3_PRESIGNED_URL_TTL_SECONDS must be between 1 and 300")
+    if not (1 <= int(settings.DOWNLOAD_TOKEN_EXPIRE_SECONDS) <= 300):
+        errors.append("DOWNLOAD_TOKEN_EXPIRE_SECONDS must be between 1 and 300")
+    if non_prod_secure:
+        bucket = settings.S3_BUCKET_NAME.strip().lower()
+        forbidden_buckets = {
+            b.strip().lower() for b in settings.FORBIDDEN_PROD_STORAGE_BUCKETS.split(",") if b.strip()
+        }
+        if bucket in forbidden_buckets or bucket == "agroverse-private" or bucket.endswith(("-prod", "-production")):
+            errors.append(f"S3_BUCKET_NAME '{settings.S3_BUCKET_NAME}' cannot target a production bucket in {environment}")
     if storage_backend in {"s3", "minio"}:
         if (
             not settings.S3_BUCKET_NAME.strip()

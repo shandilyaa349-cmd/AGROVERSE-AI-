@@ -91,7 +91,7 @@ async def receive_resend_webhook(request: Request) -> dict[str, object]:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Resend webhook signing secret is not configured.",
         )
-    raw_body = await _read_request_body_limited(request, settings.MAX_UPLOAD_BYTES)
+    raw_body = await _read_request_body_limited(request, min(int(settings.MAX_UPLOAD_BYTES), 256 * 1024))
     if not verify_resend_signature(
         raw_body=raw_body,
         message_id=request.headers.get("svix-id"),

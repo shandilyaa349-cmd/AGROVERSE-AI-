@@ -10,6 +10,12 @@ import os
 from collections.abc import Callable, Collection
 from typing import Any
 
+from app.security.agent_boundary import (
+    ROLE_MAX_TOOL_CALLS,
+    AgentRole,
+    ToolCallBudget,
+    authorize_agent_tool_call,
+)
 from app.security.ask_guards import PluginSecurityError
 
 from ..matching import MatchingEngine
@@ -201,6 +207,10 @@ class ASKMCPServer:
         require_enabled_flag: bool = True,
         allowed_native_tools: Collection[str] = (),
         allowed_ask_tools: Collection[str] = (),
+        agent_role: AgentRole = "ask_research",
+        approval_confirmed: bool = False,
+        budget: ToolCallBudget | None = None,
+        untrusted_signal_codes: tuple[str, ...] = (),
     ) -> dict[str, Any]:
         """Dispatch one of the 8 authorized MCP tools within caller tenant scope."""
         # Native dispatch is an internal opt-in entry point. It always observes
@@ -238,6 +248,18 @@ class ASKMCPServer:
             )
         if tool_name not in MCP_EXPOSED_TOOLS:
             raise PluginSecurityError("mcp_tool_not_allowed", f"Tool '{tool_name}' is not exposed by ASK MCP server.")
+
+        effective_budget = budget if budget is not None else ToolCallBudget(ROLE_MAX_TOOL_CALLS.get(agent_role, 8))
+        arguments = authorize_agent_tool_call(
+            tool_name=tool_name,
+            arguments=arguments,
+            agent_role=agent_role,
+            org_id=org_id,
+            user_id=user_id,
+            approval_confirmed=approval_confirmed,
+            budget=effective_budget,
+            signal_codes=untrusted_signal_codes,
+        )
 
         try:
             if tool_name == "ask_search":

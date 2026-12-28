@@ -186,3 +186,12 @@ Backup and restore must cover **three separate planes** (Git history is source-o
 - Model Context Protocol Docs: https://modelcontextprotocol.io/docs/2026-07-28/getting-started/intro
 - Playwright Python Docs: https://playwright.dev/python/docs/intro
 - Python `cryptography` Fernet Docs: https://cryptography.io/en/latest/fernet/
+- Stripe: Manage webhook endpoints: https://docs.stripe.com/events/manage-webhook-endpoints
+- Stripe: Payments for existing customers (server-side post-payment handling): https://docs.stripe.com/payments/existing-customers?platform=web&ui=stripe-hosted
+- OWASP: LLM Prompt Injection Prevention Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html
+- OWASP GenAI: LLM01 Prompt Injection: https://genai.owasp.org/llm2026/llm012026-prompt-injection/
+- Vercel: Accessing Deployments through Generated URLs: https://vercel.com/docs/deployments/generated-urls
+- Vercel: Deployment Protection: https://vercel.com/docs/deployment-protection
+- Vercel: Environments: https://vercel.com/docs/deployments/environments
+
+> **Note:** Reference checklists and remediation prompts are starting points only, not a substitute for an independent security review. External provider dashboard settings must be manually verified.

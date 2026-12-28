@@ -66,7 +66,7 @@ def test_existing_supplier_dispatch_rejects_invalid_input_and_output(server):
     request = dict(tool_name="ask_find_suppliers", org_id="synthetic-org", user_id="synthetic-user")
     with pytest.raises(PluginSecurityError) as exc:
         server.call_tool(**request, arguments={"commodity": 12, "origin_country": "India"})
-    assert exc.value.code == "native_route_denied"
+    assert exc.value.code in {"native_route_denied", "invalid_tool_arguments"}
     server.orchestrator.run.assert_not_called()
     server.orchestrator.run.return_value = SimpleNamespace(discovered_companies=[], limitations=None)
     with pytest.raises(PluginSecurityError) as exc:
@@ -91,7 +91,7 @@ def test_existing_supplier_dispatch_rejects_invalid_input_and_output(server):
 def test_denied_requests_never_execute(server, override):
     with pytest.raises(PluginSecurityError) as exc:
         server.call_tool(**native_request(**override))
-    assert exc.value.code == "native_route_denied"
+    assert exc.value.code in {"native_route_denied", "invalid_tool_arguments"}
     server.orchestrator.run.assert_not_called()
 
 

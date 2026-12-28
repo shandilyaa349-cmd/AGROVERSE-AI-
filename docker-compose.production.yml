@@ -1,0 +1,118 @@
+# Platform-agnostic production container stack for AGROVERSE AI.
+# Uses external managed Neon PostgreSQL (pooled runtime + separate admin role)
+# and external Redis/Upstash TLS URL. Suitable for Coolify, Railway, Render,
+# Fly.io, OCI VPS, or any Docker Compose v2 host.
+#
+# Never commit real secret values. Copy .env.production.example to your host's
+# secret manager or an ignored .env.production file.
+
+x-production-env: &production-env
+  APP_ENV: production
+  DEBUG: "false"
+  AGROVERSE_SKIP_DEMO_SEED: "true"
+  PORT: ${PORT:-8000}
+  FRONTEND_URL: ${FRONTEND_URL:?Set full HTTPS frontend origin}
+  CORS_ORIGINS: ${CORS_ORIGINS:?Set explicit comma-separated HTTPS origins}
+
+  # Managed PostgreSQL (Neon pooled runtime NOBYPASSRLS role + separate admin role)
+  DATABASE_URL: ${DATABASE_URL:?Set pooled runtime postgresql+psycopg2:// URL}
+  DATABASE_ADMIN_URL: ${DATABASE_ADMIN_URL:?Set admin postgresql+psycopg2:// URL}
+  DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
+  DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-20}
+  DB_ADMIN_POOL_SIZE: ${DB_ADMIN_POOL_SIZE:-2}
+  DB_ADMIN_MAX_OVERFLOW: ${DB_ADMIN_MAX_OVERFLOW:-2}
+
+  # Managed Redis / Upstash (require rediss:// in production)
+  REDIS_URL: ${REDIS_URL:?Set TLS rediss:// URL}
+  CACHE_ENABLED: ${CACHE_ENABLED:-true}
+  PUBLIC_CATALOG_CACHE_TTL_SECONDS: ${PUBLIC_CATALOG_CACHE_TTL_SECONDS:-60}
+
+  # Strong, distinct authentication & encryption secrets (32+ random bytes each)
+  JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set strong random JWT_SECRET_KEY}
+  VAULT_MASTER_KEY: ${VAULT_MASTER_KEY:?Set distinct strong random VAULT_MASTER_KEY}
+  AUTH_COOKIE_SAMESITE: ${AUTH_COOKIE_SAMESITE:-lax}
+  AUTH_COOKIE_DOMAIN: ${AUTH_COOKIE_DOMAIN:-}
+  # Kept true until Expo mobile app adds explicit header-based refresh flow
+  AUTH_RETURN_REFRESH_TOKEN_IN_BODY: ${AUTH_RETURN_REFRESH_TOKEN_IN_BODY:-true}
+
+  # Cloudflare Turnstile (live mode required)
+  TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:?Set live Turnstile site key}
+  TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:?Set live Turnstile secret key}
+  TURNSTILE_MODE: live
+  TURNSTILE_ENFORCE: "true"
+  TURNSTILE_FAIL_CLOSED: "true"
+
+  # Private S3-compatible / R2 object storage
+  STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
+  S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:?Set S3/R2 endpoint URL}
+  S3_BUCKET_NAME: ${S3_BUCKET_NAME:?Set private bucket name}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Set scoped access key}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set scoped secret key}
+  S3_REGION: ${S3_REGION:-auto}
+  S3_PRESIGNED_URL_TTL_SECONDS: ${S3_PRESIGNED_URL_TTL_SECONDS:-120}
+  DOWNLOAD_TOKEN_EXPIRE_SECONDS: ${DOWNLOAD_TOKEN_EXPIRE_SECONDS:-120}
+
+  # Transactional email (Resend)
+  EMAIL_BACKEND: resend
+  OUTREACH_DELIVERY_ENABLED: ${OUTREACH_DELIVERY_ENABLED:-false}
+  RESEND_API_KEY: ${RESEND_API_KEY:?Set Resend API key}
+  EMAIL_FROM: ${EMAIL_FROM:?Set verified sender address}
+  EMAIL_REPLY_TO: ${EMAIL_REPLY_TO:-}
+  EMAIL_DOMAIN_VERIFIED: "true"
+  EMAIL_WEBHOOK_SECRET: ${EMAIL_WEBHOOK_SECRET:?Set Resend Svix whsec_ secret}
+  EMAIL_UNSUBSCRIBE_URL: ${EMAIL_UNSUBSCRIBE_URL:?Set unsubscribe URL}
+
+  # Default live server LLM (Groq) + per-org encrypted Vault BYOK
+  AI_PROVIDER: openai_compatible
+  AI_ALLOW_DETERMINISTIC_FALLBACK: "false"
+  OPENAI_COMPAT_BASE_URL: ${OPENAI_COMPAT_BASE_URL:-https://api.groq.com/openai/v1}
+  OPENAI_COMPAT_MODEL: ${OPENAI_COMPAT_MODEL:-openai/gpt-oss-120b}
+  OPENAI_COMPAT_API_KEY: ${OPENAI_COMPAT_API_KEY:?Set Groq API key}
+  GROQ_API_KEY: ${GROQ_API_KEY:-}
+  AI_PROVIDER_ENV_ORGANIZATIONS: ${AI_PROVIDER_ENV_ORGANIZATIONS:-}
+
+  # Paid / optional external tools kept disabled until explicitly authorized
+  ASK_ALLOW_PAID_PROVIDERS: ${ASK_ALLOW_PAID_PROVIDERS:-false}
+  ASK_OPTIONAL_INTEGRATIONS_ENABLED: ${ASK_OPTIONAL_INTEGRATIONS_ENABLED:-false}
+  ASK_MCP_CLIENT_ENABLED: "false"
+  ASK_MCP_SERVER_ENABLED: "false"
+  TINYFISH_ENABLED: "false"
+  TINYFISH_MODE: off
+  MONITOR_SCHEDULER_ENABLED: ${MONITOR_SCHEDULER_ENABLED:-true}
+
+services:
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment: *production-env
+    command: ["sh", "-c", "python -m scripts.ensure_runtime_role && alembic upgrade head"]
+    restart: "no"
+    healthcheck:
+      disable: true
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment: *production-env
+    command: ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*' --no-access-log"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "${PORT:-8000}:${PORT:-8000}"
+
+  ask-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment: *production-env
+    command: ["python", "-m", "app.ask_worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true

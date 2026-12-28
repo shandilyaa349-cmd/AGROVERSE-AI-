@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -12,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
 import httpx
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -250,31 +253,58 @@ def disconnect_gmail_credentials(db: Session, *, organization_id: uuid.UUID) -> 
     return int(deleted or 0)
 
 
-def _sign_oauth_state(payload: dict[str, object]) -> str:
-    secret = get_settings().JWT_SECRET_KEY.encode("utf-8")
-    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
-    import base64
+def _oauth_state_signing_key() -> bytes:
+    """Derive a domain-separated HMAC key so JWT_SECRET_KEY is not reused directly."""
+    master = get_settings().JWT_SECRET_KEY.encode("utf-8")
+    return hmac.new(master, b"agroverse:gmail_oauth_state:v1", hashlib.sha256).digest()
 
+
+def _sign_oauth_state(payload: dict[str, object]) -> str:
+    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
     b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-    sig = hmac.new(secret, b64.encode("ascii"), hashlib.sha256).hexdigest()
+    sig = hmac.new(_oauth_state_signing_key(), b64.encode("ascii"), hashlib.sha256).hexdigest()
     return f"{b64}.{sig}"
 
 
 def verify_oauth_state(token: str) -> dict[str, object]:
-    import base64
-
-    if "." not in token:
+    if not token or "." not in token:
         raise GmailOAuthError("Invalid OAuth state parameter")
     b64, sig = token.rsplit(".", 1)
-    secret = get_settings().JWT_SECRET_KEY.encode("utf-8")
-    expected = hmac.new(secret, b64.encode("ascii"), hashlib.sha256).hexdigest()
+    expected = hmac.new(_oauth_state_signing_key(), b64.encode("ascii"), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(sig, expected):
         raise GmailOAuthError("OAuth state signature verification failed")
-    padded = b64 + "=" * (-len(b64) % 4)
-    data = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
-    if not isinstance(data, dict) or int(data.get("exp", 0)) < int(time.time()):
+    try:
+        padded = b64 + "=" * (-len(b64) % 4)
+        data = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("state payload must be an object")
+        exp = int(data.get("exp", 0))
+    except (ValueError, TypeError, binascii.Error, UnicodeDecodeError) as exc:
+        raise GmailOAuthError("Invalid OAuth state parameter") from exc
+    if exp < int(time.time()):
         raise GmailOAuthError("OAuth state has expired")
+    nonce = data.get("nonce")
+    if not isinstance(nonce, str) or len(nonce) < 16:
+        raise GmailOAuthError("Invalid OAuth state parameter")
     return data
+
+
+def consume_oauth_state_nonce(db: Session, nonce: str) -> None:
+    """Atomically claim an OAuth state nonce once to block replay attacks."""
+    digest = hashlib.sha256(nonce.encode("utf-8")).hexdigest()
+    claimed = db.execute(
+        text(
+            """
+            INSERT INTO webhook_receipts (provider, event_hash)
+            VALUES ('gmail_oauth', :digest)
+            ON CONFLICT (provider, event_hash) DO NOTHING
+            RETURNING event_hash
+            """
+        ),
+        {"digest": digest},
+    ).scalar_one_or_none()
+    if claimed is None:
+        raise GmailOAuthError("OAuth state has already been used.")
 
 
 def build_gmail_oauth_authorize_url(

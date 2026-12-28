@@ -535,6 +535,7 @@ def _build_filtered_products_query(
 @router.get("/products", response_model=PaginatedResponse[ProductOut])
 def search_products(
     request: Request,
+    response: Response,
     company_id: Optional[uuid.UUID] = Query(default=None),
     q: Optional[str] = Query(default=None, max_length=160),
     category: Optional[str] = Query(default=None, max_length=80),
@@ -563,6 +564,10 @@ def search_products(
     db: Session = Depends(get_rls_db),
 ) -> PaginatedResponse[ProductOut]:
     cache_key = anonymous_catalog_key(request, auth, db)
+    if cache_key:
+        response.headers["Cache-Control"] = "public, s-maxage=60, stale-while-revalidate=300"
+    else:
+        response.headers["Cache-Control"] = "private, no-store"
     cached, generation = public_catalog_cache.lookup(cache_key) if cache_key else (None, None)
     if cached is not None:
         return PaginatedResponse[ProductOut].model_validate_json(cached)
@@ -881,6 +886,7 @@ def delete_product(
 @router.get("/companies", response_model=PaginatedResponse[CompanyPublicOut])
 def list_companies(
     request: Request,
+    response: Response,
     q: Optional[str] = Query(default=None, max_length=160),
     company_type: Optional[str] = Query(default=None, pattern="^(buyer|supplier|both)$"),
     country_code: Optional[str] = Query(default=None, max_length=80),
@@ -896,6 +902,10 @@ def list_companies(
     db: Session = Depends(get_rls_db),
 ) -> PaginatedResponse[CompanyPublicOut]:
     cache_key = anonymous_catalog_key(request, auth, db)
+    if cache_key:
+        response.headers["Cache-Control"] = "public, s-maxage=60, stale-while-revalidate=300"
+    else:
+        response.headers["Cache-Control"] = "private, no-store"
     cached, generation = public_catalog_cache.lookup(cache_key) if cache_key else (None, None)
     if cached is not None:
         result = PaginatedResponse[CompanyPublicOut].model_validate_json(cached)

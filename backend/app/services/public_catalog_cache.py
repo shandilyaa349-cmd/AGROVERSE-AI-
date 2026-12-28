@@ -1,11 +1,17 @@
-"""Bounded, process-local cache for anonymous, approved catalog projections only."""
+"""Bounded cache for anonymous, approved catalog projections (Redis-backed with local fallback)."""
 
+import hashlib
 from collections import OrderedDict
 from threading import Lock
 from time import monotonic
 
 from sqlalchemy import event
 from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.services.cache import cache_bump_generation, cache_get, cache_get_generation, cache_set
+
+_REDIS_NAMESPACE = "public_catalog"
 
 
 class PublicCatalogCache:
@@ -16,23 +22,43 @@ class PublicCatalogCache:
         self._generation = 0
         self._lock = Lock()
 
+    @staticmethod
+    def _redis_key(key, redis_gen: int) -> str:
+        raw = repr(key).encode("utf-8", errors="ignore")
+        digest = hashlib.sha256(raw).hexdigest()
+        return f"agroverse:{_REDIS_NAMESPACE}:v{redis_gen}:{digest}"
+
     def lookup(self, key):
+        settings = get_settings()
+        if settings.CACHE_ENABLED and settings.REDIS_URL.strip():
+            redis_gen = cache_get_generation(_REDIS_NAMESPACE)
+            hit = cache_get(self._redis_key(key, redis_gen))
+            if hit is not None:
+                with self._lock:
+                    return hit, (self._generation, redis_gen)
         with self._lock:
             entry = self._entries.get(key)
             if entry and entry[0] > monotonic():
                 self._entries.move_to_end(key)
-                return entry[1], self._generation
+                return entry[1], (self._generation, cache_get_generation(_REDIS_NAMESPACE) if settings.REDIS_URL.strip() else 0)
             self._entries.pop(key, None)
-            return None, self._generation
+            redis_gen = cache_get_generation(_REDIS_NAMESPACE) if settings.REDIS_URL.strip() else 0
+            return None, (self._generation, redis_gen)
 
-    def store(self, key, value: str, generation: int):
+    def store(self, key, value: str, generation):
         # Bound memory and prevent an in-flight pre-commit read repopulating a cleared cache.
         if len(value) > 2_000_000:
             return
+        local_gen, redis_gen = generation if isinstance(generation, tuple) else (generation, 0)
+        settings = get_settings()
+        ttl = settings.PUBLIC_CATALOG_CACHE_TTL_SECONDS if settings.CACHE_ENABLED else 0
+        if settings.CACHE_ENABLED and settings.REDIS_URL.strip() and ttl > 0:
+            cache_set(self._redis_key(key, redis_gen), value, ttl_seconds=ttl)
         with self._lock:
-            if generation != self._generation:
+            if local_gen != self._generation:
                 return
-            self._entries[key] = (monotonic() + self.ttl, value)
+            effective_ttl = min(self.ttl, ttl) if ttl > 0 else self.ttl
+            self._entries[key] = (monotonic() + effective_ttl, value)
             self._entries.move_to_end(key)
             while len(self._entries) > self.max_entries:
                 self._entries.popitem(last=False)
@@ -41,6 +67,9 @@ class PublicCatalogCache:
         with self._lock:
             self._generation += 1
             self._entries.clear()
+        settings = get_settings()
+        if settings.CACHE_ENABLED and settings.REDIS_URL.strip():
+            cache_bump_generation(_REDIS_NAMESPACE)
 
 
 public_catalog_cache = PublicCatalogCache()
@@ -48,7 +77,7 @@ public_catalog_cache = PublicCatalogCache()
 
 @event.listens_for(Session, "after_commit")
 def invalidate_public_catalog_after_commit(_session):
-    # Includes bulk changes and moderation updates. Other processes expire within the TTL.
+    # Clears both process-local cache and shared Redis namespace generation.
     public_catalog_cache.invalidate()
 
 

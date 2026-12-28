@@ -42,19 +42,18 @@ export function getStoredTokens(): {
 
 export function setStoredTokens(
   accessToken: string | null,
-  refreshToken: string | null
+  _refreshToken?: string | null
 ) {
+  void _refreshToken;
   if (typeof window === "undefined") return;
   if (accessToken) {
     window.localStorage.setItem(ACCESS_KEY, accessToken);
   } else {
     window.localStorage.removeItem(ACCESS_KEY);
   }
-  if (refreshToken) {
-    window.localStorage.setItem(REFRESH_KEY, refreshToken);
-  } else {
-    window.localStorage.removeItem(REFRESH_KEY);
-  }
+  // Never persist long-lived refresh tokens in localStorage; the API stores
+  // them in an HttpOnly; Secure; SameSite cookie.
+  window.localStorage.removeItem(REFRESH_KEY);
 }
 
 export function clearStoredTokens() {
@@ -85,19 +84,18 @@ let refreshPromise: Promise<RefreshResult> | null = null;
 
 async function refreshAccessTokenDetailed(): Promise<RefreshResult> {
   if (refreshPromise) return refreshPromise;
-  const { refreshToken } = getStoredTokens();
-  if (!refreshToken) return { token: null, failure: "authentication" };
 
   refreshPromise = (async () => {
     try {
       const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
         method: "POST",
         cache: "no-store",
+        credentials: "include",
         headers: {
           "Content-Type": "application/json",
           "X-Request-ID": makeRequestId(),
         },
-        body: JSON.stringify({ refresh_token: refreshToken }),
+        body: JSON.stringify({}),
       });
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
@@ -108,9 +106,9 @@ async function refreshAccessTokenDetailed(): Promise<RefreshResult> {
       }
       const data = (await res.json()) as {
         access_token: string;
-        refresh_token: string;
+        refresh_token?: string | null;
       };
-      setStoredTokens(data.access_token, data.refresh_token);
+      setStoredTokens(data.access_token, null);
       return { token: data.access_token, failure: "none" };
     } catch {
       return { token: null, failure: "transient" };

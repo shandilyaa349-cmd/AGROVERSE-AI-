@@ -9,7 +9,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -62,6 +62,57 @@ from app.services.marketplace_quality import flag_company_duplicate, normalize_c
 router = APIRouter(prefix="/auth", tags=["auth"])
 logger = logging.getLogger("agroverse.auth")
 
+REFRESH_COOKIE_NAME = "agroverse_refresh_token"
+REFRESH_COOKIE_PATH = "/api/v1/auth"
+
+
+def _set_refresh_cookie(response: Response, refresh_token: str) -> None:
+    settings = get_settings()
+    is_secure = settings.APP_ENV.strip().lower() in {"preview", "staging", "production"}
+    samesite = settings.AUTH_COOKIE_SAMESITE.strip().lower()
+    if samesite not in {"lax", "strict", "none"}:
+        samesite = "lax"
+    # Browsers require Secure when SameSite=None.
+    secure = is_secure or samesite == "none"
+    domain = settings.AUTH_COOKIE_DOMAIN.strip() or None
+    response.set_cookie(
+        key=REFRESH_COOKIE_NAME,
+        value=refresh_token,
+        max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+        httponly=True,
+        secure=secure,
+        samesite=samesite,  # type: ignore[arg-type]
+        path=REFRESH_COOKIE_PATH,
+        domain=domain,
+    )
+
+
+def _clear_refresh_cookie(response: Response) -> None:
+    settings = get_settings()
+    domain = settings.AUTH_COOKIE_DOMAIN.strip() or None
+    response.delete_cookie(
+        key=REFRESH_COOKIE_NAME,
+        path=REFRESH_COOKIE_PATH,
+        domain=domain,
+    )
+
+
+def _verify_cookie_csrf_origin(request: Request) -> None:
+    """Reject cross-site cookie-authenticated auth requests from untrusted Origins."""
+    origin = (request.headers.get("origin") or "").strip()
+    if not origin:
+        return
+    allowed = set(get_settings().cors_origin_list)
+    if origin not in allowed:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Untrusted Origin for cookie-authenticated session request.",
+        )
+
+
+def _body_refresh_token(refresh_token: str) -> str | None:
+    return refresh_token if get_settings().AUTH_RETURN_REFRESH_TOKEN_IN_BODY else None
+
 
 def _send_account_message(*, email: str, subject: str, body: str, dedupe_key: str) -> None:
     """Keep provider failures from revealing whether an account exists."""
@@ -82,7 +133,7 @@ def _slugify(value: str) -> str:
 
 def check_turnstile_if_applicable(request: Request, token: str | None) -> None:
     settings = get_settings()
-    is_production = settings.APP_ENV.strip().lower() in {"staging", "production"}
+    is_production = settings.APP_ENV.strip().lower() in {"preview", "staging", "production"}
     sec = getattr(request.app.state, "security_runtime", None)
     if sec is None:
         if is_production or settings.TURNSTILE_ENFORCE:
@@ -143,6 +194,7 @@ def _issue_session_tokens(
 def register(
     payload: RegisterRequest,
     request: Request,
+    response: Response,
     db: Session = Depends(get_rls_db),
 ) -> AuthTokenResponse:
     check_turnstile_if_applicable(request, payload.turnstile_token)
@@ -242,6 +294,7 @@ def register(
     db.refresh(membership)
     db.refresh(company)
 
+    _set_refresh_cookie(response, refresh_token)
     return AuthTokenResponse(
         user=UserOut.model_validate(user),
         org=OrganizationOut.model_validate(org),
@@ -251,7 +304,7 @@ def register(
         company_type=company.company_type,
         moderation_status=company.moderation_status,
         access_token=access_token,
-        refresh_token=refresh_token,
+        refresh_token=_body_refresh_token(refresh_token),
     )
 
 
@@ -259,6 +312,7 @@ def register(
 def login(
     payload: LoginRequest,
     request: Request,
+    response: Response,
     db: Session = Depends(get_rls_db),
 ) -> AuthTokenResponse:
     check_turnstile_if_applicable(request, payload.turnstile_token)
@@ -303,6 +357,7 @@ def login(
     company = db.query(Company).filter(Company.organization_id == org.id).first()
     db.commit()
 
+    _set_refresh_cookie(response, refresh_token)
     return AuthTokenResponse(
         user=UserOut.model_validate(user),
         org=OrganizationOut.model_validate(org),
@@ -312,17 +367,25 @@ def login(
         company_type=company.company_type if company else org.org_type,
         moderation_status=company.moderation_status if company else None,
         access_token=access_token,
-        refresh_token=refresh_token,
+        refresh_token=_body_refresh_token(refresh_token),
     )
 
 
 @router.post("/refresh", response_model=TokenPairResponse)
 def refresh_session(
-    payload: RefreshRequest,
     request: Request,
+    response: Response,
+    payload: Optional[RefreshRequest] = Body(default=None),
     db: Session = Depends(get_rls_db),
 ) -> TokenPairResponse:
-    claims = decode_jwt_token(payload.refresh_token, expected_type="refresh")
+    body_token = payload.refresh_token if payload and payload.refresh_token else None
+    cookie_token = request.cookies.get(REFRESH_COOKIE_NAME)
+    if not body_token and cookie_token:
+        _verify_cookie_csrf_origin(request)
+    raw_refresh_token = body_token or cookie_token
+    if not raw_refresh_token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token required.")
+    claims = decode_jwt_token(raw_refresh_token, expected_type="refresh")
     jti = claims["jti"]
     user_id = uuid.UUID(claims["sub"])
     org_id = uuid.UUID(claims["org_id"])
@@ -330,7 +393,7 @@ def refresh_session(
     set_rls_context(db, bypass=True)
     stored = db.query(RefreshToken).filter(RefreshToken.token_jti == jti).with_for_update().first()
     if not stored or stored.user_id != user_id or not secrets.compare_digest(
-        stored.token_hash, sha256_hex(payload.refresh_token)
+        stored.token_hash, sha256_hex(raw_refresh_token)
     ):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token unrecognized.")
 
@@ -377,16 +440,23 @@ def refresh_session(
     )
     db.commit()
 
-    return TokenPairResponse(access_token=access_token, refresh_token=new_refresh_token)
+    _set_refresh_cookie(response, new_refresh_token)
+    return TokenPairResponse(
+        access_token=access_token,
+        refresh_token=_body_refresh_token(new_refresh_token),
+    )
 
 
 @router.post("/logout")
 def logout(
     payload: LogoutRequest,
     request: Request,
+    response: Response,
     auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_rls_db),
 ) -> dict[str, str]:
+    if request.cookies.get(REFRESH_COOKIE_NAME):
+        _verify_cookie_csrf_origin(request)
     set_rls_context(db, bypass=True)
     now = datetime.now(timezone.utc)
     db.query(RefreshToken).filter(
@@ -405,6 +475,7 @@ def logout(
         request=request,
     )
     db.commit()
+    _clear_refresh_cookie(response)
     return {"status": "logged_out"}
 
 

@@ -53,7 +53,7 @@ class SecuritySettings:
             "TURNSTILE_MODE",
             "live"
             if os.getenv("APP_ENV", os.getenv("ENVIRONMENT", "development")).strip().lower()
-            in {"staging", "production"}
+            in {"preview", "staging", "production"}
             else "local_test",
         )
     )  # "local_test", "live", "off"
@@ -72,7 +72,7 @@ class SecuritySettings:
     turnstile_fail_closed: bool = field(
         default_factory=lambda: True
         if os.getenv("APP_ENV", os.getenv("ENVIRONMENT", "development")).strip().lower()
-        in {"staging", "production"}
+        in {"preview", "staging", "production"}
         else _env_bool("TURNSTILE_FAIL_CLOSED", True)
     )
     turnstile_enforce: bool = field(default_factory=lambda: _env_bool("TURNSTILE_ENFORCE", False))
