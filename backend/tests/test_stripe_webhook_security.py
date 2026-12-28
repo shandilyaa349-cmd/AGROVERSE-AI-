@@ -17,7 +17,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings, get_settings, validate_production_configuration
-from app.core.database import AdminSessionLocal
+from app.core.database import AdminSessionLocal, set_rls_context
 from app.main import app
 from app.models.billing import BillingSubscription
 from app.services.billing import limits, require_feature
@@ -76,6 +76,7 @@ def _register_and_bind_customer(client: TestClient, *, prefix: str) -> tuple[dic
     org_id = uuid.UUID(data["org"]["id"])
     admin = AdminSessionLocal()
     try:
+        set_rls_context(admin, bypass=True)
         sub = admin.query(BillingSubscription).filter_by(organization_id=org_id).first()
         if not sub:
             now = datetime.now(UTC)
@@ -148,6 +149,7 @@ def _post_webhook(client: TestClient, event: dict | bytes, *, signature: str | N
 def _get_sub(org_id: str) -> BillingSubscription:
     admin = AdminSessionLocal()
     try:
+        set_rls_context(admin, bypass=True)
         return admin.query(BillingSubscription).filter_by(organization_id=uuid.UUID(org_id)).one()
     finally:
         admin.close()
@@ -278,6 +280,7 @@ def test_lifecycle_downgrades_and_out_of_order_protection(client: TestClient) ->
     # 3. Server-side require_feature denies access with 402
     admin = AdminSessionLocal()
     try:
+        set_rls_context(admin, bypass=True)
         with pytest.raises(HTTPException) as exc:
             require_feature(admin, uuid.UUID(org_id), "xlsx_export")
         assert exc.value.status_code == 402

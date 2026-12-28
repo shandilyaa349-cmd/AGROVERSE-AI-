@@ -23,7 +23,7 @@ if str(BACKEND_ROOT) not in sys.path:
 os.environ.setdefault("APP_ENV", "test")
 
 from app.core.config import get_settings  # noqa: E402
-from app.core.database import AdminSessionLocal  # noqa: E402
+from app.core.database import AdminSessionLocal, set_rls_context  # noqa: E402
 from app.core.security import decode_jwt_token, hash_password  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import BillingSubscription, Membership, RefreshToken, User  # noqa: E402
@@ -75,6 +75,7 @@ def test_s02_role_revocation_and_membership_removal_enforced_live(client: TestCl
     member_password = "MemberPass#2026!"
     admin_db = AdminSessionLocal()
     try:
+        set_rls_context(admin_db, bypass=True)
         sub = admin_db.get(BillingSubscription, org_id)
         if sub is None:
             now = datetime.now(timezone.utc)
@@ -228,6 +229,7 @@ def test_s02_expired_and_inactive_sessions_denied_server_side(client: TestClient
     # 3. Unexpired JWT whose DB RefreshToken row has expired
     admin_db = AdminSessionLocal()
     try:
+        set_rls_context(admin_db, bypass=True)
         rt = admin_db.query(RefreshToken).filter_by(session_id=claims["sid"]).first()
         assert rt is not None
         rt.expires_at = now - timedelta(minutes=1)
@@ -242,6 +244,7 @@ def test_s02_expired_and_inactive_sessions_denied_server_side(client: TestClient
     other = _register(client, org_type="buyer", prefix="s02inact")
     admin_db = AdminSessionLocal()
     try:
+        set_rls_context(admin_db, bypass=True)
         user = admin_db.get(User, uuid.UUID(other["user"]["id"]))
         assert user is not None
         user.is_active = False

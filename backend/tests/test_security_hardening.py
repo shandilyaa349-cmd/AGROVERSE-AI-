@@ -139,11 +139,13 @@ def test_cors_and_request_ids_do_not_trust_arbitrary_headers() -> None:
             "Access-Control-Request-Headers": "authorization,content-type",
         })
         assert allowed.status_code == 200
-        assert "access-control-allow-credentials" not in allowed.headers
+        assert allowed.headers.get("access-control-allow-origin") == origin
+        assert allowed.headers.get("access-control-allow-credentials") == "true"
         denied = client.options("/api/v1/auth/login", headers={
             "Origin": "https://untrusted.invalid", "Access-Control-Request-Method": "POST",
         })
         assert denied.status_code == 400
+        assert "access-control-allow-origin" not in denied.headers
         response = client.get("/health", headers={"X-Request-ID": "unsafe-log-value"})
         assert response.headers["X-Request-ID"] != "unsafe-log-value"
 

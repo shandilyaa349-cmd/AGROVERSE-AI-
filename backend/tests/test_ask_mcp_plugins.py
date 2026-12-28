@@ -132,9 +132,11 @@ def test_outbound_mcp_server_8_tools_and_tenant_isolation(monkeypatch: pytest.Mo
             )
         ],
     )
+    job_uuid = "11111111-1111-4111-8111-111111111111"
+    dataset_uuid = "22222222-2222-4222-8222-222222222222"
     server = ASKMCPServer(
         job_lookup=lambda jid, oid: {"job_id": jid, "status": "completed"} if oid == "org-a" else None,
-        dataset_lookup=lambda did, oid: ds if (did == "ds-1" and oid == "org-a") else None,
+        dataset_lookup=lambda did, oid: ds if (did == dataset_uuid and oid == "org-a") else None,
     )
 
     # Disabled by default when ASK_MCP_SERVER_ENABLED=false
@@ -159,14 +161,28 @@ def test_outbound_mcp_server_8_tools_and_tenant_isolation(monkeypatch: pytest.Mo
     )
     assert v_res["status"] == "restricted_manual"
 
-    assert server.call_tool(tool_name="ask_get_job", arguments={"job_id": "j-1"}, org_id="org-a", user_id="u-a")["status"] == "completed"
+    assert server.call_tool(tool_name="ask_get_job", arguments={"job_id": job_uuid}, org_id="org-a", user_id="u-a")["status"] == "completed"
     with pytest.raises(PluginSecurityError):
-        server.call_tool(tool_name="ask_get_job", arguments={"job_id": "j-1"}, org_id="org-b", user_id="u-b")
+        server.call_tool(tool_name="ask_get_job", arguments={"job_id": job_uuid}, org_id="org-b", user_id="u-b")
 
-    exp = server.call_tool(tool_name="ask_export_dataset", arguments={"dataset_id": "ds-1", "format": "csv"}, org_id="org-a", user_id="u-a")
+    with pytest.raises(PluginSecurityError):
+        server.call_tool(tool_name="ask_export_dataset", arguments={"dataset_id": dataset_uuid, "format": "csv"}, org_id="org-a", user_id="u-a")
+    exp = server.call_tool(
+        tool_name="ask_export_dataset",
+        arguments={"dataset_id": dataset_uuid, "format": "csv"},
+        org_id="org-a",
+        user_id="u-a",
+        approval_confirmed=True,
+    )
     assert "'=HYPERLINK" in exp["content"]
     with pytest.raises(PluginSecurityError):
-        server.call_tool(tool_name="ask_export_dataset", arguments={"dataset_id": "ds-1", "format": "csv"}, org_id="org-b", user_id="u-b")
+        server.call_tool(
+            tool_name="ask_export_dataset",
+            arguments={"dataset_id": dataset_uuid, "format": "csv"},
+            org_id="org-b",
+            user_id="u-b",
+            approval_confirmed=True,
+        )
 
 
     # Verify build_fastmcp_server constructs MCPServer cleanly with all 8 tools

@@ -137,6 +137,7 @@ def test_anonymous_and_cross_tenant_sql_isolation(client: TestClient) -> None:
     # Seed one password reset token and one org-scoped audit log for User A via admin session
     admin = AdminSessionLocal()
     try:
+        set_rls_context(admin, bypass=True)
         reset_tok = PasswordResetToken(
             user_id=uid_a,
             token_hash=secrets.token_hex(32),

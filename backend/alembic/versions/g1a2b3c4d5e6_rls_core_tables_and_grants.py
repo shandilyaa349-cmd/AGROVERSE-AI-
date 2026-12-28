@@ -13,7 +13,7 @@ down_revision = "f8b9c0d1e2f3"
 branch_labels = None
 depends_on = None
 
-RUNTIME_ROLES = ("agroverse", "agroverse_runtime")
+RUNTIME_ROLES = ("agroverse", "agroverse_runtime", "agroverse_test")
 CORE_TABLES = (
     "users",
     "organizations",
@@ -140,6 +140,7 @@ def upgrade() -> None:
 
     # 8. Least-privilege runtime grants
     _exec_for_runtime_roles("REVOKE ALL ON TABLE alembic_version FROM {role}")
+    _exec_for_runtime_roles("REVOKE UPDATE, DELETE ON TABLE audit_logs FROM {role}")
     _exec_for_runtime_roles("REVOKE DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE users, organizations FROM {role}")
     _exec_for_runtime_roles(
         "REVOKE TRUNCATE, REFERENCES, TRIGGER ON TABLE memberships, refresh_tokens, password_reset_tokens, audit_logs FROM {role}"

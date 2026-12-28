@@ -57,7 +57,7 @@ class PublicCatalogCache:
         with self._lock:
             if local_gen != self._generation:
                 return
-            effective_ttl = max(self.ttl, ttl) if ttl > 0 else self.ttl
+            effective_ttl = min(self.ttl, ttl) if ttl > 0 else self.ttl
             self._entries[key] = (monotonic() + effective_ttl, value)
             self._entries.move_to_end(key)
             while len(self._entries) > self.max_entries:

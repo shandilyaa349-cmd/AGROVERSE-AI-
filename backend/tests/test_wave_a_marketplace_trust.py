@@ -9,7 +9,7 @@ from decimal import Decimal
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.database import AdminSessionLocal
+from app.core.database import AdminSessionLocal, set_rls_context
 from app.core.observability import init_observability
 from app.main import app
 from app.models import Company, OrderRecord, Product
@@ -56,6 +56,7 @@ def _hdr(token: str, extra: dict | None = None) -> dict[str, str]:
 def _seed_approved_product(supplier_org_id: str) -> tuple[str, str]:
     admin = AdminSessionLocal()
     try:
+        set_rls_context(admin, bypass=True)
         org_uuid = uuid.UUID(supplier_org_id)
         company = admin.query(Company).filter(Company.organization_id == org_uuid).one()
         company.moderation_status = "approved"
@@ -206,6 +207,7 @@ def test_wave_a_verified_order_review_lifecycle(client: TestClient) -> None:
 
     admin = AdminSessionLocal()
     try:
+        set_rls_context(admin, bypass=True)
         order = OrderRecord(
             order_number=f"AGV-TST-{uuid.uuid4().hex[:8].upper()}",
             buyer_org_id=uuid.UUID(buyer["org"]["id"]),
@@ -244,6 +246,7 @@ def test_wave_a_verified_order_review_lifecycle(client: TestClient) -> None:
     # Mark delivered, review succeeds once, duplicate blocked
     admin = AdminSessionLocal()
     try:
+        set_rls_context(admin, bypass=True)
         row = admin.get(OrderRecord, uuid.UUID(order_id))
         row.status = "delivered"
         admin.commit()

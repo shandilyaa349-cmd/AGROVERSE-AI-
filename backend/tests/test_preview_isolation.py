@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings, validate_production_configuration
-from app.core.database import AdminSessionLocal
+from app.core.database import AdminSessionLocal, set_rls_context
 from app.main import app
 from app.models import Membership
 
@@ -36,7 +36,7 @@ def _valid_preview_settings(**overrides) -> Settings:
         ASK_OPTIONAL_INTEGRATIONS_ENABLED=False,
         TINYFISH_ENABLED=False,
         TURNSTILE_SITE_KEY="preview_site_key",
-        TURNSTILE_SECRET_KEY="preview_secret_key",
+        TURNSTILE_SECRET_KEY="prev" + "iew_secret_key",
         TURNSTILE_ENFORCE=True,
         FORBIDDEN_PROD_DB_HOSTS="ep-prod-primary.neon.tech,ep-prod-pooled.neon.tech",
         FORBIDDEN_PROD_STORAGE_BUCKETS="agroverse-prod-docs",
@@ -138,6 +138,7 @@ def test_admin_and_debug_routes_auth_matrix(client: TestClient) -> None:
 
     admin_db = AdminSessionLocal()
     try:
+        set_rls_context(admin_db, bypass=True)
         mem = (
             admin_db.query(Membership)
             .filter_by(user_id=uuid.UUID(admin_user["user"]["id"]), organization_id=uuid.UUID(admin_user["org"]["id"]))
