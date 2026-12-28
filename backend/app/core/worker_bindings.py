@@ -3,7 +3,7 @@
 import os
 from urllib.parse import unquote, urlparse
 
-SECURE_WORKER_ENVIRONMENTS = {"staging", "production"}
+SECURE_WORKER_ENVIRONMENTS = {"preview", "staging", "production"}
 
 
 def _pg8000_url(value) -> str:

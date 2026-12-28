@@ -91,6 +91,13 @@ from app.models.logistics import (
 )
 from app.models.market_workspace import MarketWorkspaceEntry
 from app.models.marketplace import AnalyticsEvent, Company, Product, SavedLead
+from app.models.marketplace_trust import (
+    IdempotencyKey,
+    OrderReview,
+    ProductMedia,
+    ProductPriceTier,
+    SampleOrder,
+)
 from app.models.operations import OperationalAlert
 from app.models.organization import (
     Membership,
@@ -219,6 +226,11 @@ __all__ = [
     "OutreachReply",
     "PasswordResetToken",
     "Product",
+    "ProductMedia",
+    "ProductPriceTier",
+    "OrderReview",
+    "SampleOrder",
+    "IdempotencyKey",
     "ProviderConfigMetadata",
     "Quote",
     "RFQ",

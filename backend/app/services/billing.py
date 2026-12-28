@@ -63,10 +63,30 @@ def local_research_test_allowance():
 
 
 def limits(sub):
-    if sub.plan != "free" and not simulation_enabled():
+    now = datetime.now(UTC)
+    period_end = getattr(sub, "period_end", None)
+    period_valid = period_end is not None and period_end > now
+    revoked = getattr(sub, "revoked_reason", None) is not None
+    payment_provider = getattr(sub, "payment_provider", "simulated")
+    stripe_sub_id = getattr(sub, "stripe_subscription_id", None)
+    is_stripe_entitled = (
+        payment_provider == "stripe"
+        and bool(stripe_sub_id)
+        and sub.status in {"active", "trial", "trialing"}
+        and period_valid
+        and not revoked
+    )
+    is_sim_entitled = (
+        payment_provider == "simulated"
+        and simulation_enabled()
+        and sub.status in {"active", "trial", "trialing"}
+        and period_valid
+        and not revoked
+    )
+    if sub.plan != "free" and not (is_stripe_entitled or is_sim_entitled):
         sub = BillingSubscription(plan="free", status="active", overrides={})
-    plan = PLANS.get(sub.plan, PLANS["free"]) if sub.status in {"active", "trial"} else PLANS["free"]
-    overrides = sub.overrides if sub.status in {"active", "trial"} else {}
+    plan = PLANS.get(sub.plan, PLANS["free"]) if sub.status in {"active", "trial", "trialing"} else PLANS["free"]
+    overrides = sub.overrides if sub.status in {"active", "trial", "trialing"} else {}
     return {"seats": int(overrides.get("seats", plan.seats)),
             "research": max(int(overrides.get("research", plan.research)), local_research_test_allowance()),
             "storage": int(overrides.get("storage", plan.storage)),
@@ -137,10 +157,15 @@ def billing_viewer(auth):
 
 
 def snapshot(db, org_id):
+    from app.services.stripe_billing import stripe_enabled
+
     sub = lock_subscription(db, org_id)
     quota = db.query(OrgQuota).filter_by(organization_id=org_id).first()
     return {"plan": sub.plan, "status": sub.status, "interval": sub.interval, "currency": sub.currency,
             "period_start": sub.period_start, "period_end": sub.period_end, "cancel_at_end": sub.cancel_at_end,
+            "payment_provider": getattr(sub, "payment_provider", "simulated"),
+            "revoked_reason": getattr(sub, "revoked_reason", None),
+            "stripe_enabled": stripe_enabled(),
             "limits": limits(sub), "local_research_test_allowance": local_research_test_allowance(),
             "legacy": bool(sub.overrides.get("legacy")),
             "usage": {"research": usage_count(db, org_id, "research", month_start(datetime.now(UTC))),

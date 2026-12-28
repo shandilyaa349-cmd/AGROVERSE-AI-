@@ -26,11 +26,14 @@ dependencies = [
     # Required by research report exports in both FastAPI and the Python Worker.
     "openpyxl>=3.1.5,<4.0.0",
     "reportlab>=4.2.0,<5.0.0",
+    "stripe>=11.0.0,<13.0.0",
 ]
 
 [project.optional-dependencies]
 production = [
     "psycopg2-binary>=2.9.10,<3.0.0",
+    "redis>=5.0.0,<6.0.0",
+    "sentry-sdk[fastapi]>=2.18.0,<3.0.0",
     "boto3>=1.35.0,<2.0.0",
     "trafilatura>=2.0.0,<3.0.0",
     "beautifulsoup4>=4.12.0,<5.0.0",

@@ -41,6 +41,10 @@ from app.schemas.trade import (
     TradeDocumentUploadOut,
     TradeExecutionIntegrationOut,
 )
+from app.security.authorization import (
+    assert_stored_file_allowed_for_parties,
+    assert_stored_file_attachable,
+)
 from app.services.audit import record_audit_log
 from app.services.billing import guard_storage
 from app.services.notifications import notify_organization
@@ -138,7 +142,7 @@ def _build_order_outs(
     company_names: dict[uuid.UUID, str] = {}
     histories: dict[str, list[dict]] = {}
     rfq_meta: dict[uuid.UUID, tuple[str, Optional[str], str]] = {}
-    filenames: dict[uuid.UUID, str] = {}
+    file_meta: dict[uuid.UUID, tuple[uuid.UUID, str]] = {}
 
     set_rls_context(db, bypass=True)
     try:
@@ -171,18 +175,19 @@ def _build_order_outs(
             ):
                 rfq_meta[rid] = (title, hs, dest)
         if file_ids:
-            for fid, fname in (
-                db.query(StoredFile.id, StoredFile.original_filename)
+            for fid, f_org_id, fname in (
+                db.query(StoredFile.id, StoredFile.organization_id, StoredFile.original_filename)
                 .filter(StoredFile.id.in_(file_ids))
                 .all()
             ):
-                filenames[fid] = fname
+                file_meta[fid] = (f_org_id, fname)
     finally:
         set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
 
     out: list[OrderOut] = []
     for o in orders:
         rtitle, rhs, rdest = rfq_meta.get(o.rfq_id, (None, None, None)) if o.rfq_id else (None, None, None)
+        order_parties = {o.buyer_org_id, o.supplier_org_id}
         shipments_out = [
             ShipmentStatusOut(
                 id=s.id,
@@ -192,7 +197,11 @@ def _build_order_outs(
                 status=s.status,
                 reference_note=s.reference_note,
                 file_id=s.file_id,
-                attachment_filename=filenames.get(s.file_id) if s.file_id else None,
+                attachment_filename=(
+                    file_meta[s.file_id][1]
+                    if s.file_id and s.file_id in file_meta and file_meta[s.file_id][0] in order_parties
+                    else None
+                ),
                 updated_by_user_id=s.updated_by_user_id,
                 created_at=s.created_at,
             )
@@ -410,12 +419,14 @@ def add_shipment_or_document_status(
 
     if payload.file_id is not None:
         attached = db.get(StoredFile, payload.file_id)
-        if (
-            not attached
-            or attached.purpose != "trade_document"
-            or (attached.organization_id != auth.org_id and auth.role != "admin")
-        ):
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trade document file not found.")
+        assert_stored_file_attachable(
+            attached,
+            actor_org_id=auth.org_id,
+            participant_org_ids=(order.buyer_org_id, order.supplier_org_id),
+            actor_role=auth.role,
+            expected_purpose="trade_document",
+            detail="Trade document file not found.",
+        )
 
     item = ShipmentDocumentStatus(
         order_id=order.id,
@@ -481,12 +492,14 @@ def update_shipment_or_document_status(
 
     if payload.file_id is not None:
         attached = db.get(StoredFile, payload.file_id)
-        if (
-            not attached
-            or attached.purpose != "trade_document"
-            or (attached.organization_id != auth.org_id and auth.role != "admin")
-        ):
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trade document file not found.")
+        assert_stored_file_attachable(
+            attached,
+            actor_org_id=auth.org_id,
+            participant_org_ids=(order.buyer_org_id, order.supplier_org_id),
+            actor_role=auth.role,
+            expected_purpose="trade_document",
+            detail="Trade document file not found.",
+        )
         item.file_id = payload.file_id
 
     if payload.status is not None:
@@ -637,10 +650,14 @@ async def download_order_trade_document(
     finally:
         set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
 
-    if not stored or (stored.purpose != "trade_document" and not linked_doc):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trade document not found.")
-    if stored.quarantine_status != "clean":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="File is quarantined.")
+    stored = assert_stored_file_allowed_for_parties(
+        stored,
+        allowed_org_ids=(order.buyer_org_id, order.supplier_org_id),
+        expected_purpose="trade_document",
+        require_linked=bool(linked_doc),
+        require_clean=True,
+        detail="Trade document not found.",
+    )
 
     storage = get_storage()
     presigned_url = await create_presigned_download_url_async(

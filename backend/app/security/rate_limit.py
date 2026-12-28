@@ -67,6 +67,9 @@ DEFAULT_ROUTE_RULES: dict[str, RateLimitRule] = {
     "ai_job": RateLimitRule(name="ai_job", limit=15, window_seconds=600),
     "outreach_discover": RateLimitRule(name="outreach_discover", limit=15, window_seconds=600),
     "export": RateLimitRule(name="export", limit=20, window_seconds=600),
+    "billing_checkout": RateLimitRule(name="billing_checkout", limit=10, window_seconds=600),
+    "support_assistant": RateLimitRule(name="support_assistant", limit=20, window_seconds=60),
+    "samples": RateLimitRule(name="samples", limit=20, window_seconds=600),
     "default": RateLimitRule(name="default", limit=240, window_seconds=60),
 }
 
@@ -244,6 +247,9 @@ def route_bucket_for_path(path: str, method: str = "GET") -> str:
     """Map an API path and HTTP method to a rate-limit rule bucket."""
     normalized = path.lower()
     m = method.upper()
+    is_write = m not in {"GET", "HEAD", "OPTIONS"}
+
+    # Auth and account security routes
     if "/auth/register" in normalized or "/auth/signup" in normalized:
         return "signup"
     if "/auth/login" in normalized or "/auth/token" in normalized:
@@ -256,20 +262,64 @@ def route_bucket_for_path(path: str, method: str = "GET") -> str:
         return "recovery"
     if "/auth/refresh" in normalized:
         return "login"
+
+    # Keep Stripe webhooks on default so legitimate retry bursts are not throttled
+    # before HMAC signature verification runs.
+    if normalized.endswith("/billing/webhooks/stripe"):
+        return "default"
+    if normalized.endswith("/billing/checkout") and m == "POST":
+        return "billing_checkout"
+
+    # Sensitive credential / privacy operations
     if "/privacy/requests" in normalized and m == "POST":
         return "sensitive"
-    if "/upload" in normalized or "/evidence" in normalized and m == "POST":
+    if normalized.endswith("/api/ask/vault") and m == "POST":
+        return "sensitive"
+
+    # Uploads and document ingestion (must precede broad /products search rule)
+    if (
+        "/upload" in normalized
+        or ("/evidence" in normalized and m == "POST")
+        or ("/products/" in normalized and normalized.endswith("/media") and m == "POST")
+        or ("/support/requests/" in normalized and normalized.endswith("/attachments") and m == "POST")
+        or (normalized.endswith("/api/ask/documents") and m == "POST")
+        or (normalized.endswith("/api/ask/drive/import") and m == "POST")
+        or ("/api/ask/documents/" in normalized and normalized.endswith("/reindex") and m == "POST")
+    ):
         return "upload"
+
+    # Public/unauthenticated support retrieval and sample order creation
+    if normalized.endswith("/support/assistant") and m == "POST":
+        return "support_assistant"
+    if normalized.endswith("/samples") and m == "POST":
+        return "samples"
+
     if "/export" in normalized:
         return "export"
-    if "/rfq" in normalized and m == "POST":
+    if "/rfq" in normalized and m == "POST" and "/ai-providers/" not in normalized:
         return "rfq"
-    if ("/messages" in normalized or "/inquiries" in normalized) and m == "POST":
+    if ("/messages" in normalized or "/inquiries" in normalized) and m == "POST" and "/api/ask/" not in normalized:
         return "messaging"
     if "/outreach/discover" in normalized and m == "POST":
         return "outreach_discover"
-    if ("/trade-ai" in normalized or "/research" in normalized) and m not in {"GET", "HEAD", "OPTIONS"}:
+
+    # Expensive AI, provider test, browser, and monitor execution routes
+    if (
+        (("/trade-ai" in normalized or "/research" in normalized) and is_write)
+        or ("/ai-providers/" in normalized and (normalized.endswith("/test") or normalized.endswith("/rfq-draft")) and m == "POST")
+        or ("/ai-workspace/runs" in normalized and m == "POST" and not normalized.endswith("/cancel") and not normalized.endswith("/save-report"))
+        or (normalized.endswith("/ai-routing/preview") and m == "POST")
+        or (normalized.endswith("/ai-routing/comparisons/preview") and m == "POST")
+        or (normalized.endswith("/api/ask/jobs") and m == "POST")
+        or ("/api/ask/jobs/" in normalized and normalized.endswith("/retry") and m == "POST")
+        or ("/api/ask/conversations/" in normalized and normalized.endswith("/messages") and m == "POST")
+        or (normalized.endswith("/api/ask/browser/sessions") and m == "POST")
+        or ("/api/ask/browser/sessions/" in normalized and normalized.endswith("/action") and m == "POST")
+        or ("/api/ask/monitors/" in normalized and normalized.endswith("/run") and m == "POST")
+        or (normalized.endswith("/api/ask/providers/tinyfish/test-connection") and m == "POST")
+    ):
         return "ai_job"
+
     if "/search" in normalized or "/products" in normalized or "/companies" in normalized:
         return "search"
     return "default"

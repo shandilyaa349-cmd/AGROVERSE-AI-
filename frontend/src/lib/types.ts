@@ -45,7 +45,7 @@ export interface AuthSessionResponse {
   org: OrgOut;
   membership: MembershipOut;
   access_token: string;
-  refresh_token: string;
+  refresh_token?: string | null;
   token_type: string;
 }
 

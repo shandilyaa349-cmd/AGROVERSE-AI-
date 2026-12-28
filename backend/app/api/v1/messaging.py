@@ -37,6 +37,10 @@ from app.schemas.trade import (
     MessageCreate,
     MessageOut,
 )
+from app.security.authorization import (
+    assert_stored_file_allowed_for_parties,
+    assert_stored_file_attachable,
+)
 from app.services.audit import record_audit_log
 from app.services.billing import guard_storage
 from app.services.notifications import notify_organization
@@ -421,12 +425,14 @@ def send_message(
 
     if payload.attachment_file_id is not None:
         attached = db.get(StoredFile, payload.attachment_file_id)
-        if (
-            not attached
-            or attached.purpose != "message_attachment"
-            or (attached.organization_id != auth.org_id and auth.role != "admin")
-        ):
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachment file not found.")
+        assert_stored_file_attachable(
+            attached,
+            actor_org_id=auth.org_id,
+            participant_org_ids=(thread.buyer_org_id, thread.supplier_org_id),
+            actor_role=auth.role,
+            expected_purpose="message_attachment",
+            detail="Attachment file not found.",
+        )
 
     now = datetime.now(timezone.utc)
     msg = Message(
@@ -573,10 +579,14 @@ async def download_inquiry_attachment(
     finally:
         set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
 
-    if not stored or (stored.purpose != "message_attachment" and not linked_msg):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachment not found.")
-    if stored.quarantine_status != "clean":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="File is quarantined.")
+    stored = assert_stored_file_allowed_for_parties(
+        stored,
+        allowed_org_ids=(thread.buyer_org_id, thread.supplier_org_id),
+        expected_purpose="message_attachment",
+        require_linked=bool(linked_msg),
+        require_clean=True,
+        detail="Attachment not found.",
+    )
 
     storage = get_storage()
     presigned_url = await create_presigned_download_url_async(

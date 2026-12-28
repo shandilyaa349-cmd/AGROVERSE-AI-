@@ -47,12 +47,18 @@ from app.api.v1.support import router as support_router
 from app.api.v1.trade_operations import router as trade_operations_router
 from app.api.v1.trade_opportunities import router as trade_opportunities_router
 from app.core.config import get_settings, validate_production_configuration
-from app.core.database import SessionLocal, get_admin_session, set_rls_context
+from app.core.database import SessionLocal, engine, get_admin_session, set_rls_context
+from app.core.observability import init_observability, register_slow_query_logger
 from app.core.security import AuthContext, get_current_auth
 from app.crm_campaigns.router import router as crm_campaigns_router
 from app.models import Company, OrgQuota, Product
 from app.outreach_crm.research_router import router as outreach_research_router
-from app.security import configure_structured_logging, register_security_middleware, security_router
+from app.security import (
+    SecuritySettings,
+    configure_structured_logging,
+    register_security_middleware,
+    security_router,
+)
 from app.security.body_limit import RequestBodyLimitMiddleware
 from app.services.email import get_email_adapter
 from app.services.localization import validation_message
@@ -66,8 +72,14 @@ logger = logging.getLogger("agroverse.main")
 async def lifespan(app: FastAPI):
     settings = get_settings()
     validate_production_configuration(settings)
+    init_observability()
+    register_slow_query_logger(engine)
     if configure_structured_logging is not None:
-        configure_structured_logging()
+        sec_settings = SecuritySettings.from_env()
+        configure_structured_logging(
+            level=sec_settings.log_level,
+            redact_pii=sec_settings.redact_pii_in_logs,
+        )
     if (
         settings.APP_ENV in {"development", "test", "staging"}
         and not getattr(app.state, "demo_seeded", False)
@@ -288,7 +300,7 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
-        allow_credentials=False,
+        allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
         allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-Turnstile-Token", "Last-Event-ID", "Idempotency-Key", "X-API-Key"],
         expose_headers=["X-Request-ID", "Retry-After"],
@@ -361,6 +373,32 @@ def create_app() -> FastAPI:
             headers={"Retry-After": "30"},
         )
 
+    @app.exception_handler(Exception)
+    async def _unhandled_exception_handler(
+        request: Request, exc: Exception
+    ) -> JSONResponse:
+        req_id = getattr(getattr(request, "state", None), "request_id", None)
+        logger.exception("Unhandled exception on %s %s (request_id=%s)", request.method, request.url.path, req_id)
+        headers: dict[str, str] = {}
+        origin = request.headers.get("origin")
+        if origin and origin in settings.cors_origin_list:
+            headers["Access-Control-Allow-Origin"] = origin
+            headers["Access-Control-Allow-Credentials"] = "true"
+            headers["Vary"] = "Origin"
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={
+                "detail": "Internal server error.",
+                "error": {
+                    "code": "INTERNAL_ERROR",
+                    "message": "An unexpected server error occurred. Please retry.",
+                    "details": {},
+                    "request_id": req_id,
+                },
+            },
+            headers=headers,
+        )
+
     # Root health & readiness
     app.include_router(health.router)
 
@@ -404,6 +442,8 @@ def create_app() -> FastAPI:
     app.include_router(research_reports_router, prefix=prefix)
     from app.api.v1.document_intelligence import router as document_intelligence_router
     app.include_router(document_intelligence_router, prefix=prefix)
+    from app.api.v1.marketplace_trust import router as marketplace_trust_router
+    app.include_router(marketplace_trust_router, prefix=prefix)
     app.include_router(business_intelligence_router, prefix=prefix)
     app.include_router(partner_api)
     app.include_router(localization_router, prefix=prefix)

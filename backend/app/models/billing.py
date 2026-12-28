@@ -25,6 +25,13 @@ class BillingSubscription(Base):
     cancel_at_end: Mapped[bool] = mapped_column(default=False)
     overrides: Mapped[dict] = mapped_column(JSONB, default=dict)
     provider_ref: Mapped[str | None] = mapped_column(String(100), unique=True)
+    payment_provider: Mapped[str] = mapped_column(String(20), default="simulated", server_default="simulated")
+    stripe_customer_id: Mapped[str | None] = mapped_column(String(100), unique=True)
+    stripe_subscription_id: Mapped[str | None] = mapped_column(String(100), unique=True)
+    stripe_price_id: Mapped[str | None] = mapped_column(String(100))
+    last_event_id: Mapped[str | None] = mapped_column(String(120))
+    last_event_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_reason: Mapped[str | None] = mapped_column(String(60))
     event_sequence: Mapped[int] = mapped_column(BigInteger, default=0)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 

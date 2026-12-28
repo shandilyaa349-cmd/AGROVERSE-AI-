@@ -49,6 +49,8 @@ def _preview(action: str, payload: dict) -> dict:
         if isinstance(payload.get("arguments"), dict):
             result["arguments"] = strings(payload["arguments"], {"query": 2000})
         return result
+    if action == "dataset_export":
+        return strings(payload, {"dataset_id": 64, "format": 16, "reason": 500})
     if action == "workspace_action":
         result = strings(payload, {"run_id": 36, "action": 100})
         if type(payload.get("step")) is int:
@@ -117,7 +119,7 @@ def list_requests(status: str | None = Query(default=None, pattern="^(pending|ap
     query = db.query(AgentApprovalRequest).filter_by(organization_id=auth.org_id)
     allowed = []
     if permits(auth.membership, "approvals.decide"):
-        allowed.extend(["outreach_draft", "workspace_action"])
+        allowed.extend(["outreach_draft", "workspace_action", "dataset_export"])
     if auth.role in {"admin", "moderator"}:
         allowed.append("mcp_call")
     query = query.filter(AgentApprovalRequest.action_type.in_(allowed))
@@ -133,13 +135,13 @@ def record_decision(request_id: uuid.UUID, payload: DecisionBody,
     if not payload.confirmed:
         raise HTTPException(status_code=409, detail="Explicit review confirmation is required.")
     row = db.query(AgentApprovalRequest).filter_by(id=request_id, organization_id=auth.org_id).first()
-    if row is None or row.action_type not in {"outreach_draft", "mcp_call", "workspace_action"}:
+    if row is None or row.action_type not in {"outreach_draft", "mcp_call", "workspace_action", "dataset_export"}:
         raise HTTPException(status_code=404, detail="Approval request not found.")
     if row.action_type == "mcp_call" and auth.role not in {"admin", "moderator"}:
         raise HTTPException(status_code=404, detail="Approval request not found.")
-    if row.action_type in {"outreach_draft", "workspace_action"}:
+    if row.action_type in {"outreach_draft", "workspace_action", "dataset_export"}:
         require(auth.membership, "approvals.decide")
-    if row.action_type == "workspace_action":
+    if row.action_type in {"workspace_action", "dataset_export"}:
         row = locked_request(db, auth.org_id, request_id)
         if row.requested_by == auth.user_id or row.content_hash != payload.content_hash:
             raise HTTPException(409, "A different authorized reviewer must confirm the unchanged proposal.")

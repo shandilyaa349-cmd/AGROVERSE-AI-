@@ -28,7 +28,7 @@ class LoginRequest(BaseModel):
 
 
 class RefreshRequest(BaseModel):
-    refresh_token: str = Field(min_length=10)
+    refresh_token: Optional[str] = Field(default=None, min_length=10)
 
 
 class LogoutRequest(BaseModel):
@@ -110,13 +110,13 @@ class AuthTokenResponse(BaseModel):
     company_type: Optional[str] = None
     moderation_status: Optional[str] = None
     access_token: str
-    refresh_token: str
+    refresh_token: Optional[str] = None
     token_type: str = "bearer"
 
 
 class TokenPairResponse(BaseModel):
     access_token: str
-    refresh_token: str
+    refresh_token: Optional[str] = None
     token_type: str = "bearer"
 
 

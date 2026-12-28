@@ -16,6 +16,7 @@ import { ConsentBanner } from "@/components/ConsentBanner";
 import { MainShell } from "@/components/MainShell";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { MobileNavigation } from "@/components/MobileNavigation";
+import { CommandPalette } from "@/components/CommandPalette";
 import { WhatsAppContact } from "@/components/WhatsAppContact";
 import { privateRobots, siteOrigin } from "@/lib/seo";
 
@@ -82,6 +83,7 @@ export default function RootLayout({
             <MainShell>{children}</MainShell>
             <Footer />
             <MobileNavigation />
+            <CommandPalette />
             <WhatsAppContact />
           </PwaProvider>
           <ConsentBanner />

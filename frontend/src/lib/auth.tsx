@@ -140,9 +140,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const res = await apiFetch<AuthSessionResponse>("/auth/login", {
         method: "POST",
         auth: false,
+        credentials: "include",
         body: JSON.stringify(payload),
       });
-      setStoredTokens(res.access_token, res.refresh_token);
+      setStoredTokens(res.access_token, null);
       setUser(res.user);
       setOrg(res.org);
       setMembership(res.membership);
@@ -167,9 +168,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const res = await apiFetch<AuthSessionResponse>("/auth/register", {
         method: "POST",
         auth: false,
+        credentials: "include",
         body: JSON.stringify(payload),
       });
-      setStoredTokens(res.access_token, res.refresh_token);
+      setStoredTokens(res.access_token, null);
       setUser(res.user);
       setOrg(res.org);
       setMembership(res.membership);
@@ -180,11 +182,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(async () => {
-    const { refreshToken } = getStoredTokens();
     try {
       await apiFetch("/auth/logout", {
         method: "POST",
-        body: JSON.stringify({ refresh_token: refreshToken }),
+        credentials: "include",
+        body: JSON.stringify({}),
       });
     } catch {
       // Clear local session regardless

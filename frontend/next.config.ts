@@ -18,16 +18,21 @@ const nextConfig: NextConfig = {
   // Keep the local marketplace preview free of the framework indicator.
   devIndicators: false,
   async headers() {
-    return [{
-      source: "/:path*",
-      headers: [
-        { key: "X-Content-Type-Options", value: "nosniff" },
-        { key: "X-Frame-Options", value: "DENY" },
-        { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-        { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
-        { key: "Content-Security-Policy", value: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'" },
-      ],
-    }];
+    const isProductionIndexable =
+      process.env.NEXT_PUBLIC_DEPLOYMENT_ENV === "production" &&
+      process.env.NEXT_PUBLIC_SEARCH_INDEXING === "enabled";
+    const securityHeaders = [
+      { key: "X-Content-Type-Options", value: "nosniff" },
+      { key: "X-Frame-Options", value: "DENY" },
+      { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+      { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+      { key: "Content-Security-Policy", value: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'" },
+    ];
+    if (!isProductionIndexable) {
+      // Independent of NODE_ENV (hosting providers set NODE_ENV=production on preview builds).
+      securityHeaders.push({ key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" });
+    }
+    return [{ source: "/:path*", headers: securityHeaders }];
   },
   async rewrites() {
     // Production-mode local previews explicitly opt in. Deployment builds do not.

@@ -82,6 +82,7 @@ from app.services.email_suppressions import is_email_suppressed, normalize_email
 from app.services.gmail_oauth import (
     GmailOAuthError,
     build_gmail_oauth_authorize_url,
+    consume_oauth_state_nonce,
     disconnect_gmail_credentials,
     exchange_gmail_oauth_code,
     get_gmail_connection_status,
@@ -1234,11 +1235,13 @@ def gmail_oauth_callback(
         parsed_state = verify_oauth_state(state)
         org_id = uuid.UUID(str(parsed_state["org_id"]))
         redirect_uri = str(parsed_state["redirect_uri"])
+        nonce = str(parsed_state["nonce"])
     except (GmailOAuthError, KeyError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     db = get_admin_session()
     try:
+        consume_oauth_state_nonce(db, nonce)
         exchange_gmail_oauth_code(
             db,
             organization_id=org_id,
@@ -1248,6 +1251,8 @@ def gmail_oauth_callback(
         db.commit()
     except GmailOAuthError as exc:
         db.rollback()
+        if "already been used" in str(exc):
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     finally:
         db.close()

@@ -11,6 +11,7 @@ from sqlalchemy import text
 from app.core.config import get_settings
 from app.core.database import SessionLocal, get_admin_session
 from app.core.security import AuthContext, require_roles
+from app.services.cache import cache_status
 from app.services.registry_connectors import list_registry_connector_statuses
 from app.trade_ai.ask.ollama_client import OllamaChatClient
 from app.trade_ai.ask.tinyfish_client import TinyFishClient
@@ -19,7 +20,7 @@ router = APIRouter(tags=["health"])
 logger = logging.getLogger("agroverse.health")
 
 # Keep this in sync with the Alembic head. The release check verifies it.
-EXPECTED_SCHEMA_REVISION = "6d82f9a4c1e7"
+EXPECTED_SCHEMA_REVISION = "g1a2b3c4d5e6"
 
 
 @router.get("/")
@@ -87,6 +88,44 @@ def ready() -> dict[str, str]:
         db.close()
 
 
+@router.get("/status")
+def public_status() -> dict[str, Any]:
+    """Public, non-secret service status summary for the /status page and uptime monitors."""
+    from datetime import datetime, timezone
+
+    settings = get_settings()
+    db_ok = False
+    schema_current = False
+    db = SessionLocal()
+    try:
+        db.execute(text("SELECT 1"))
+        db_ok = True
+        admin_db = get_admin_session()
+        try:
+            rev = admin_db.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+            schema_current = rev == EXPECTED_SCHEMA_REVISION
+        finally:
+            admin_db.close()
+    except Exception:
+        logger.warning("Public status database probe failed")
+    finally:
+        db.close()
+    c_status = cache_status()
+    overall = "operational" if (db_ok and schema_current) else "degraded"
+    return {
+        "status": overall,
+        "service": settings.APP_NAME,
+        "environment": settings.APP_ENV,
+        "components": {
+            "api": "operational",
+            "database": "operational" if db_ok else "unavailable",
+            "schema": "current" if schema_current else "outdated",
+            "cache": c_status,
+        },
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
 @router.get("/diagnostics")
 def diagnostics(auth: AuthContext = Depends(require_roles("admin", "moderator"))) -> dict[str, Any]:
     """Non-secret operational diagnostics for DB, Ollama, TinyFish flags, and registry connectors."""
@@ -152,6 +191,7 @@ def diagnostics(auth: AuthContext = Depends(require_roles("admin", "moderator"))
         "environment": settings.APP_ENV,
         "database": db_status,
         "admin_database": admin_db_status,
+        "cache": cache_status(),
         "ollama": ollama_info,
         "ask_flags": {
             "optional_integrations_enabled": settings.ASK_OPTIONAL_INTEGRATIONS_ENABLED,
