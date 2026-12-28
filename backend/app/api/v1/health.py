@@ -102,7 +102,7 @@ def public_status() -> dict[str, Any]:
         db_ok = True
         admin_db = get_admin_session()
         try:
-            rev = admin_db.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+            rev: str = admin_db.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
             schema_current = rev == EXPECTED_SCHEMA_REVISION
         finally:
             admin_db.close()

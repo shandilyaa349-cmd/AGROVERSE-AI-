@@ -22,7 +22,7 @@ from fastapi import (
     status,
 )
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import asc, desc, func
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.database import set_rls_context
@@ -43,6 +43,7 @@ from app.services.audit import record_audit_log
 from app.services.idempotency import hash_request_payload, lookup_idempotency, record_idempotency
 from app.services.storage import (
     delete_private_object_async,
+    get_storage,
     read_private_bytes_async,
     save_private_upload_async,
 )
@@ -246,7 +247,7 @@ def list_product_media(
     rows = (
         db.query(ProductMedia)
         .filter(ProductMedia.product_id == product_id)
-        .order_by(desc(ProductMedia.is_primary), asc(ProductMedia.sort_order), asc(ProductMedia.created_at))
+        .order_by(ProductMedia.is_primary.desc(), ProductMedia.sort_order.asc(), ProductMedia.created_at.asc())
         .all()
     )
     return [_media_out(r) for r in rows]
@@ -273,7 +274,7 @@ async def get_product_media_content(
         require_clean=True,
         detail="Stored file not found.",
     )
-    data = await read_private_bytes_async(stored.storage_key)
+    data = await read_private_bytes_async(get_storage(), stored.storage_key)
     return Response(
         content=data,
         media_type=stored.content_type,
@@ -307,29 +308,32 @@ async def upload_product_media(
         validated = validate_upload(
             filename=file.filename or "upload",
             content_type=file.content_type or "application/octet-stream",
-            content=content,
+            data=content,
             policy=_MEDIA_POLICY,
         )
     except UploadValidationError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
-    stored_key, sha256_digest, size = await save_private_upload_async(
-        org_id=str(product.organization_id),
-        category="product_media",
+    stored_obj = await save_private_upload_async(
+        get_storage(),
+        org_id=product.organization_id,
+        purpose="product_spec",
         filename=validated.safe_filename,
-        content=content,
         content_type=validated.content_type,
+        data=content,
+        max_bytes=10 * 1024 * 1024,
     )
     stored = StoredFile(
         organization_id=product.organization_id,
         uploaded_by_user_id=auth.user_id,
-        storage_backend="managed",
-        storage_key=stored_key,
-        original_filename=validated.safe_filename,
-        content_type=validated.content_type,
-        size_bytes=size,
-        sha256_hex=sha256_digest,
-        is_private=False,
+        purpose="product_spec",
+        original_filename=stored_obj.safe_filename,
+        content_type=stored_obj.content_type,
+        size_bytes=stored_obj.size_bytes,
+        sha256_hex=stored_obj.sha256_hex,
+        storage_key=stored_obj.storage_key,
+        quarantine_status=stored_obj.quarantine_status,
+        is_private=True,
     )
     db.add(stored)
     db.flush()
@@ -422,7 +426,7 @@ async def delete_product_media(
         db.delete(stored)
     db.commit()
     if storage_key:
-        await delete_private_object_async(storage_key)
+        await delete_private_object_async(get_storage(), storage_key)
 
 
 # ─────────────────────────── Tiered MOQ Pricing ───────────────────────────
@@ -438,7 +442,7 @@ def list_price_tiers(
     rows = (
         db.query(ProductPriceTier)
         .filter(ProductPriceTier.product_id == product_id)
-        .order_by(asc(ProductPriceTier.min_quantity))
+        .order_by(ProductPriceTier.min_quantity.asc())
         .all()
     )
     return [PriceTierOut.model_validate(r) for r in rows]
@@ -575,7 +579,7 @@ def list_company_reviews(
             OrderReview.supplier_org_id == company.organization_id,
             OrderReview.moderation_status == "published",
         )
-        .order_by(desc(OrderReview.created_at))
+        .order_by(OrderReview.created_at.desc())
         .limit(limit)
         .all()
     )
@@ -674,7 +678,7 @@ def list_sample_orders(
     rows = (
         db.query(SampleOrder)
         .filter((SampleOrder.buyer_org_id == auth.org_id) | (SampleOrder.supplier_org_id == auth.org_id))
-        .order_by(desc(SampleOrder.created_at))
+        .order_by(SampleOrder.created_at.desc())
         .limit(100)
         .all()
     )

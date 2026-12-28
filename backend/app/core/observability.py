@@ -20,16 +20,17 @@ _slow_query_registered = False
 _SENSITIVE_HEADERS = {"authorization", "cookie", "set-cookie", "x-api-key", "x-turnstile-token"}
 
 
-def _scrub_sentry_event(event_data: dict[str, Any], _hint: Any) -> dict[str, Any]:
-    req = event_data.get("request")
-    if isinstance(req, dict):
-        headers = req.get("headers")
-        if isinstance(headers, dict):
-            req["headers"] = {
-                k: ("[REDACTED]" if k.lower() in _SENSITIVE_HEADERS else v)
-                for k, v in headers.items()
-            }
-        req.pop("cookies", None)
+def _scrub_sentry_event(event_data: Any, _hint: Any) -> Any:
+    if isinstance(event_data, dict):
+        req = event_data.get("request")
+        if isinstance(req, dict):
+            headers = req.get("headers")
+            if isinstance(headers, dict):
+                req["headers"] = {
+                    k: ("[REDACTED]" if k.lower() in _SENSITIVE_HEADERS else v)
+                    for k, v in headers.items()
+                }
+            req.pop("cookies", None)
     return event_data
 
 
