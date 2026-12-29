@@ -372,3 +372,27 @@ def test_s02_csrf_and_cors_protections(client: TestClient) -> None:
     assert trusted_preflight.status_code == 200
     assert trusted_preflight.headers.get("access-control-allow-origin") == trusted_origin
     assert trusted_preflight.headers.get("access-control-allow-credentials") == "true"
+
+
+def test_s02_cookie_csrf_origin_and_referer_checks() -> None:
+    """Cookie-authenticated auth helper enforces normalized Origin and Referer fallback."""
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from app.api.v1.auth import _verify_cookie_csrf_origin
+
+    trusted = get_settings().cors_origin_list[0].rstrip("/")
+    _verify_cookie_csrf_origin(SimpleNamespace(headers={"origin": trusted}))
+    _verify_cookie_csrf_origin(SimpleNamespace(headers={"origin": f"{trusted}/"}))
+    _verify_cookie_csrf_origin(SimpleNamespace(headers={"referer": f"{trusted}/auth/login"}))
+    _verify_cookie_csrf_origin(SimpleNamespace(headers={}))
+
+    for bad_headers in (
+        {"origin": "https://attacker.synthetic.example"},
+        {"referer": "https://attacker.synthetic.example/phish"},
+        {"referer": "not-a-valid-url"},
+    ):
+        with pytest.raises(HTTPException) as exc:
+            _verify_cookie_csrf_origin(SimpleNamespace(headers=bad_headers))
+        assert exc.value.status_code == 403

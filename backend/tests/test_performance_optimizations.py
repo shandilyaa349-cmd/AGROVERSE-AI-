@@ -118,3 +118,50 @@ def test_metrics_use_route_templates_only():
     metrics = snapshot()
     assert any(r["route"] == "/api/ask/conversations/{conversation_id}" for r in metrics["requests"])
     assert "database_pool" in metrics
+
+
+def test_public_catalog_cache_respects_remote_redis_generation_and_skips_stale_writes(monkeypatch):
+    state = {"gen": 1, "gen_calls": 0, "sets": []}
+    fake_settings = SimpleNamespace(
+        CACHE_ENABLED=True,
+        REDIS_URL="rediss://example.invalid:6379/0",
+        PUBLIC_CATALOG_CACHE_TTL_SECONDS=60,
+    )
+    monkeypatch.setattr("app.services.public_catalog_cache.get_settings", lambda: fake_settings)
+
+    def fake_get_gen(_ns):
+        state["gen_calls"] += 1
+        return state["gen"]
+
+    monkeypatch.setattr("app.services.public_catalog_cache.cache_get_generation", fake_get_gen)
+    monkeypatch.setattr("app.services.public_catalog_cache.cache_get", lambda _k: None)
+    monkeypatch.setattr(
+        "app.services.public_catalog_cache.cache_set",
+        lambda k, v, ttl_seconds: state["sets"].append((k, v, ttl_seconds)) or True,
+    )
+
+    cache = PublicCatalogCache(ttl_seconds=30, max_entries=8)
+    _, gen1 = cache.lookup("k1")
+    cache.store("k1", "v1", gen1)
+    assert cache.lookup("k1")[0] == "v1"
+    assert len(state["sets"]) == 1
+
+    # Simulate another worker bumping Redis generation: local fallback entry must miss.
+    state["gen"] = 2
+    assert cache.lookup("k1")[0] is None
+
+    # Stale in-flight store with old redis_gen must not write to Redis.
+    cache.store("k1", "stale-remote", gen1)
+    assert len(state["sets"]) == 1
+
+    # Local invalidate before store must also skip Redis write.
+    _, gen2 = cache.lookup("k2")
+    cache.invalidate()
+    cache.store("k2", "stale-local", gen2)
+    assert len(state["sets"]) == 1
+
+    # When CACHE_ENABLED is False, Redis generation lookup is never called even if REDIS_URL is set.
+    fake_settings.CACHE_ENABLED = False
+    before = state["gen_calls"]
+    cache.lookup("k3")
+    assert state["gen_calls"] == before
