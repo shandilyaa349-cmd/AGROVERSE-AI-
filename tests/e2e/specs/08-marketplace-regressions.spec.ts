@@ -97,7 +97,7 @@ test('invalid public preview leaves marketplace cards available', async ({ page 
   }));
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Fixture farm' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Featured Agricultural Products' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Featured products' })).toBeVisible();
 });
 
 for (const route of ['products', 'companies']) {
