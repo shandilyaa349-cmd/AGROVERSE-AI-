@@ -14,9 +14,9 @@ export function ProductWalkthrough() {
   return (
     <section className="marketing-walkthrough" aria-labelledby="walkthrough-title">
       <div className="marketing-section-heading">
-        <p className="marketing-kicker">Product walkthrough</p>
-        <h2 id="walkthrough-title">See the sourcing workspace</h2>
-        <p>Local interface previews use synthetic data. Provider availability and live staging behavior require verification.</p>
+        <p className="marketing-kicker">Screens</p>
+        <h2 id="walkthrough-title">Workspace previews</h2>
+        <p>Synthetic sample data. Verify live provider availability in staging.</p>
       </div>
       <div className="marketing-screens">
         {screens.map((screen) => (
@@ -42,7 +42,7 @@ export function MarketingPage({ content }: { content: MarketingContent }) {
           <h1>{content.title}</h1>
           <p className="marketing-lead">{content.intro}</p>
           <div className="marketing-actions">
-            <Link className="btn-primary" href={content.action.href}>{content.action.label} <ArrowRight size={17} aria-hidden="true" /></Link>
+            <Link className="btn-primary" href={content.action.href}>{content.action.label} <ArrowRight size={16} aria-hidden="true" /></Link>
             <Link className="btn-secondary" href="/auth/register">Join free</Link>
           </div>
         </div>
@@ -54,8 +54,7 @@ export function MarketingPage({ content }: { content: MarketingContent }) {
       </header>
       <section className="marketing-details" aria-label="How it works">
         <div className="marketing-section-heading">
-          <p className="marketing-kicker">How it works</p>
-          <h2>Explore the workflow</h2>
+          <h2>How it works</h2>
         </div>
         <div className="marketing-steps">
           {content.sections.map((section, index) => (
@@ -68,7 +67,7 @@ export function MarketingPage({ content }: { content: MarketingContent }) {
       </section>
       {content.showScreens && <ProductWalkthrough />}
       <section className="marketing-next">
-        <div><p className="marketing-kicker">Next steps</p><h2>Explore AGROVERSE</h2></div>
+        <div><p className="marketing-kicker">Next steps</p><h2>More guides</h2></div>
         <div className="marketing-next-links">
           <Link href="/solutions/buyers">For buyers <ArrowUpRight size={16} aria-hidden="true" /></Link>
           <Link href="/solutions/suppliers">For suppliers <ArrowUpRight size={16} aria-hidden="true" /></Link>
@@ -84,14 +83,14 @@ export function HomeMarketingIntro() {
   return (
     <section className="home-marketing-intro" aria-labelledby="home-marketing-title">
       <div>
-        <p className="marketing-kicker">For buyers and suppliers</p>
-        <h2 id="home-marketing-title">A practical path from research to quotation</h2>
-        <p>Explore how agricultural sourcing teams can compare evidence, organize shortlists and coordinate RFQs.</p>
+        <p className="marketing-kicker">Buyers &amp; suppliers</p>
+        <h2 id="home-marketing-title">From research to quote</h2>
+        <p>Compare evidence, build shortlists, and manage RFQs.</p>
       </div>
       <div className="home-marketing-links">
-        <Link href="/solutions/buyers">Buyer solutions <ArrowUpRight size={16} aria-hidden="true" /></Link>
-        <Link href="/solutions/suppliers">Supplier solutions <ArrowUpRight size={16} aria-hidden="true" /></Link>
-        <Link href="/features">Explore features <ArrowRight size={16} aria-hidden="true" /></Link>
+        <Link href="/solutions/buyers">For buyers <ArrowUpRight size={16} aria-hidden="true" /></Link>
+        <Link href="/solutions/suppliers">For suppliers <ArrowUpRight size={16} aria-hidden="true" /></Link>
+        <Link href="/features">Features <ArrowRight size={16} aria-hidden="true" /></Link>
       </div>
     </section>
   );

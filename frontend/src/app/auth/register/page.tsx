@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { safeAuthReturn } from "@/lib/auth-return";
-import { UserPlus } from "lucide-react";
+import { Loader2, UserPlus } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { COMMON_COUNTRIES } from "@/lib/constants";
 import { ErrorBanner } from "@/components/StateFeedback";
@@ -62,7 +62,7 @@ export default function RegisterPage() {
           <h1 className="text-xl font-bold text-ink">Create your account</h1>
         </div>
         <p className="mt-1 text-xs text-muted">
-          Free core discovery, RFQ submission, and quotations. No compulsory paid membership.
+          Free discovery, RFQs, and quotes. No paid membership required.
         </p>
 
         {error ? (
@@ -83,10 +83,10 @@ export default function RegisterPage() {
                 onClick={() => {
                   setOrgType("supplier");
                 }}
-                className={`min-h-[56px] rounded-lg border px-3 py-2.5 text-left text-xs transition-colors ${
+                className={`min-h-[56px] rounded-lg border px-3 py-2.5 text-start text-xs transition-colors ${
                   orgType === "supplier"
-                    ? "border-[#00d084]/60 bg-[#00d084]/15 text-brand"
-                    : "border-line bg-canvas text-ink hover:border-[#00d084]/35"
+                    ? "border-leaf-line bg-leaf text-brand"
+                    : "border-line bg-canvas text-ink hover:border-leaf-line"
                 }`}
               >
                 <p className="font-semibold">Supplier / Exporter</p>
@@ -100,10 +100,10 @@ export default function RegisterPage() {
                 onClick={() => {
                   setOrgType("buyer");
                 }}
-                className={`min-h-[56px] rounded-lg border px-3 py-2.5 text-left text-xs transition-colors ${
+                className={`min-h-[56px] rounded-lg border px-3 py-2.5 text-start text-xs transition-colors ${
                   orgType === "buyer"
-                    ? "border-[#f59e0b]/60 bg-[#f59e0b]/15 text-warning"
-                    : "border-line bg-canvas text-ink hover:border-[#f59e0b]/35"
+                    ? "border-warning-line bg-warning-surface text-warning"
+                    : "border-line bg-canvas text-ink hover:border-warning-line"
                 }`}
               >
                 <p className="font-semibold">Buyer / Importer</p>
@@ -115,10 +115,10 @@ export default function RegisterPage() {
                 type="button"
                 aria-pressed={orgType === "both"}
                 onClick={() => setOrgType("both")}
-                className={`min-h-[56px] rounded-lg border px-3 py-2.5 text-left text-xs transition-colors ${
+                className={`min-h-[56px] rounded-lg border px-3 py-2.5 text-start text-xs transition-colors ${
                   orgType === "both"
-                    ? "border-[#00d084]/60 bg-[#00d084]/15 text-brand"
-                    : "border-line bg-canvas text-ink hover:border-[#00d084]/35"
+                    ? "border-leaf-line bg-leaf text-brand"
+                    : "border-line bg-canvas text-ink hover:border-leaf-line"
                 }`}
               >
                 <p className="font-semibold">Both Buyer &amp; Supplier</p>
@@ -141,7 +141,7 @@ export default function RegisterPage() {
                 minLength={2}
                 value={orgName}
                 onChange={(e) => setOrgName(e.target.value)}
-                placeholder="Deccan Agro Exports Pvt Ltd"
+                placeholder="Deccan Agro Exports"
                 className="input-dark"
               />
             </div>
@@ -234,14 +234,15 @@ export default function RegisterPage() {
 
           <button
             type="submit"
+            aria-busy={submitting}
             disabled={submitting || (TURNSTILE_ENABLED && !turnstileToken)}
-            className="btn-primary min-h-[44px] w-full py-2.5 text-sm"
+            className="btn-primary inline-flex min-h-[44px] w-full items-center justify-center gap-2 py-2.5 text-sm"
           >
-            {submitting ? "Creating organization..." : "Create Account & Continue"}
+            {submitting ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Creating account...</> : "Create account"}
           </button>
         </form>
 
-        <p className="mt-4 text-center text-xs text-muted">
+        <p className="mt-4 border-t border-line pt-4 text-start text-xs text-muted">
           Already registered?{" "}
           <Link href="/auth/login" onClick={(event) => {
             const next = safeAuthReturn(new URLSearchParams(window.location.search).get("next"));

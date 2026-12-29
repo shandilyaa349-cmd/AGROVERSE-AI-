@@ -10,6 +10,7 @@ import { useI18n } from "@/components/LocaleProvider";
 import { getCountryName } from "@/lib/constants";
 import { inferCompanyRoleFromLead, resolveLeadHref } from "@/lib/lead-utils";
 import type { PaginatedResponse, SavedLeadOut, ProductOut } from "@/lib/types";
+import { SignInNotice } from "@/components/AccountGate";
 import { EmptyState, ErrorBanner, LoadingSkeleton } from "@/components/StateFeedback";
 import { StatusPill, VerificationBadge } from "@/components/StatusBadges";
 import { PremiumServicesBanner } from "@/components/PremiumServicesBanner";
@@ -192,23 +193,14 @@ export default function ShortlistPage() {
 
   if (!isAuthenticated) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-12 text-center">
-        <div className="panel p-8">
-          <Bookmark className="mx-auto h-10 w-10 text-brand" />
-          <h1 className="mt-3 text-2xl font-bold text-ink">{t("Favorites & Shortlist")}</h1>
-          <p className="mt-2 text-sm text-muted">
-            Sign in to save products, suppliers, buyers, and RFQs into your persistent organization shortlist.
-          </p>
-          <div className="mt-5 flex justify-center gap-3">
-            <Link href="/auth/login?next=/shortlist" className="btn-primary min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs">
-              Sign In
-            </Link>
-            <Link href="/auth/register" className="btn-secondary min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs">
-              Join Free
-            </Link>
-          </div>
-        </div>
-      </div>
+      <SignInNotice
+        icon={<Bookmark className="h-10 w-10 text-brand" aria-hidden="true" />}
+        title={t("Favorites & Shortlist")}
+        description="Sign in to save products, suppliers, buyers, and RFQs into your persistent organization shortlist."
+        loginHref="/auth/login?next=/shortlist"
+        secondaryHref="/auth/register"
+        secondaryLabel="Join Free"
+      />
     );
   }
 
@@ -246,7 +238,7 @@ export default function ShortlistPage() {
       </div>
 
       {notice && (
-        <div className="mt-4 rounded-lg border border-[#00d084]/40 bg-[#00d084]/12 px-4 py-2 text-xs font-medium text-brand">
+        <div className="mt-4 rounded-lg border border-leaf-line bg-leaf px-4 py-2 text-xs font-medium text-brand">
           {notice}
         </div>
       )}
@@ -276,7 +268,7 @@ export default function ShortlistPage() {
               onClick={() => setTab(key)}
               className={`min-h-[44px] sm:min-h-[34px] rounded-md px-3 py-1.5 font-semibold transition-colors ${
                 tab === key
-                  ? "border border-[#00d084]/40 bg-[#00d084]/15 text-brand"
+                  ? "border border-leaf-line bg-leaf text-brand"
                   : "border border-transparent text-muted hover:bg-elevated hover:text-ink"
               }`}
             >
@@ -401,7 +393,7 @@ export default function ShortlistPage() {
                       type="button"
                       aria-label="Remove from shortlist"
                       onClick={() => void handleDelete(lead.id)}
-                      className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-[34px] sm:min-w-[34px] items-center justify-center rounded-md border border-rose-500/40 bg-rose-950/50 p-2 text-rose-200 hover:bg-rose-900/50"
+                      className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-[34px] sm:min-w-[34px] items-center justify-center rounded-md border border-danger-line bg-danger-surface p-2 text-danger hover:opacity-90"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>

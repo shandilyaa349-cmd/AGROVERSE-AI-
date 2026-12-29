@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { MessageSquare } from "lucide-react";
+import { Loader2, MessageSquare } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { apiFetch, buildQueryString } from "@/lib/api";
 import { ErrorBanner } from "./StateFeedback";
@@ -180,7 +180,8 @@ export function InquiryForm({
           {error ? <ErrorBanner error={error} /> : null}
           <button
             type="submit"
-            className="btn-primary w-full py-2 text-xs"
+            className="btn-primary inline-flex w-full items-center justify-center gap-2 py-2 text-xs"
+            aria-busy={sending}
             disabled={
               sending ||
               subject.trim().length < 2 ||
@@ -190,7 +191,7 @@ export function InquiryForm({
               (TURNSTILE_ENABLED && !token)
             }
           >
-            {sending ? "Sending…" : "Send Inquiry"}
+            {sending ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Sending…</> : "Send Inquiry"}
           </button>
         </form>
       )}

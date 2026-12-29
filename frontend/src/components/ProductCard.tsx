@@ -105,8 +105,8 @@ export function ProductCard({
               title={saved ? "Remove from shortlist" : "Save product to shortlist"}
               className={`inline-flex min-h-[44px] sm:min-h-[34px] items-center gap-1 rounded-lg border px-3 py-1 text-xs font-medium transition-colors ${
                 saved
-                  ? "border-[#00d084]/45 bg-[#00d084]/15 text-brand"
-                  : "border-line bg-elevated text-ink hover:border-[#00d084]/50"
+                  ? "border-leaf-line bg-leaf text-leaf-ink"
+                  : "border-line bg-elevated text-ink hover:border-leaf-line"
               }`}
             >
               <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />

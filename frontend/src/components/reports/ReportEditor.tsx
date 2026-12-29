@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, Download, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpRight, Download, Plus, Trash2 } from "lucide-react";
 import { reportsApi, saveBlob, type Report, type ReportInput, type ReportStatus, type Section, type Source } from "@/lib/research-reports";
 import { saveWorkspaceRfqFields } from "@/lib/trade-draft";
 import { askApi } from "@/lib/ask-api";
@@ -234,7 +234,7 @@ export function ReportEditor({ id }: { id: string }) {
           {activeSource && <div className="report-source-preview"><h3>{activeSource.title}</h3>
             {activeSource.excerpt && <p>{activeSource.excerpt}</p>}
             {activeSource.provider && <p>ASK runtime · {activeSource.provider}</p>}
-            {safeLink(activeSource.url) && <a href={safeLink(activeSource.url)} target="_blank" rel="noopener noreferrer">Open source ↗</a>}
+            {safeLink(activeSource.url) && <a href={safeLink(activeSource.url)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1">Open source <ArrowUpRight size={14} aria-hidden="true" /></a>}
             <p>Published {activeSource.published_at || "date unknown"}</p>
             {activeSource.document_id && (activeSource.chunk_index != null || activeSource.page_number != null) &&
               <button onClick={() => void openPassage(activeSource)}>Open authorized passage</button>}

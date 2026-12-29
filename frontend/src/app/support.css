@@ -19,7 +19,7 @@
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .85rem;
 }
 .support-article-grid a, .support-ticket-list button, .support-metrics > div {
-  display: grid; gap: .35rem; text-align: left; border: 1px solid var(--line);
+  display: grid; gap: .35rem; text-align: start; border: 1px solid var(--line);
   border-radius: 12px; padding: 1rem; background: var(--paper-soft); color: var(--ink);
 }
 .support-article-grid a:hover, .support-ticket-list button:hover, .support-ticket-list button[aria-pressed=true] {
@@ -29,7 +29,7 @@
 .support-ticket-list span, .support-metrics span { font-size: .85rem; color: var(--ink-muted); }
 .support-metrics strong { font-size: 1.45rem; }
 .support-question { justify-self: end; border-radius: 14px; padding: .7rem 1rem; background: var(--leaf); color: var(--leaf-ink); }
-.support-answer { border-left: 3px solid var(--control-line); padding: .6rem 1rem; overflow-wrap: anywhere; }
+.support-answer { border-inline-start: 3px solid var(--control-line); padding: .6rem 1rem; overflow-wrap: anywhere; }
 .support-answer a, .support-link, .context-help a { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .support-answer a { display: inline-flex; align-items: center; gap: .3rem; margin-top: .5rem; }
 .support-link { justify-self: start; min-height: 36px; }

@@ -125,7 +125,7 @@ function CompanyProfile({ id }: { id: string }) {
       </Link>
 
       {notice && (
-        <div className="mt-4 rounded-lg border border-[#00d084]/40 bg-[#00d084]/12 px-4 py-2.5 text-xs font-medium text-brand">
+        <div className="mt-4 rounded-lg border border-leaf-line bg-leaf px-4 py-2.5 text-xs font-medium text-leaf-ink">
           {notice}
         </div>
       )}
@@ -144,7 +144,7 @@ function CompanyProfile({ id }: { id: string }) {
               {verifiedBadges.map((b) => (
                 <span
                   key={b}
-                  className="inline-flex items-center gap-1 rounded border border-[#00d084]/40 bg-[#00d084]/12 px-2 py-0.5 text-xs font-semibold text-brand"
+                  className="inline-flex items-center gap-1 rounded border border-leaf-line bg-leaf px-2 py-0.5 text-xs font-semibold text-leaf-ink"
                 >
                   <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                   {b} Verified
@@ -210,7 +210,7 @@ function CompanyProfile({ id }: { id: string }) {
               onClick={() => setTab(key)}
               className={`min-h-[44px] sm:min-h-[36px] rounded-md px-3.5 py-2 text-xs font-semibold transition-colors ${
                 tab === key
-                  ? "border border-[#00d084]/40 bg-[#00d084]/15 text-brand"
+                  ? "border border-leaf-line bg-leaf text-leaf-ink"
                   : "border border-transparent text-muted hover:bg-elevated hover:text-ink"
               }`}
             >
@@ -238,7 +238,7 @@ function CompanyProfile({ id }: { id: string }) {
                       <Link
                         key={c}
                         href={`/products?category=${encodeURIComponent(c)}`}
-                        className="rounded border border-line bg-canvas px-2 py-0.5 capitalize text-ink hover:border-[#00d084] hover:text-brand"
+                        className="rounded border border-line bg-canvas px-2 py-0.5 capitalize text-ink hover:border-leaf-line hover:text-brand"
                       >
                         {c.replaceAll("_", " ")}
                       </Link>
@@ -410,7 +410,7 @@ function CompanyProfile({ id }: { id: string }) {
                   verifiedBadges.map((badge) => (
                     <span
                       key={badge}
-                      className="inline-flex items-center gap-1 rounded border border-[#00d084]/40 bg-[#00d084]/12 px-2 py-0.5 font-semibold text-brand"
+                      className="inline-flex items-center gap-1 rounded border border-leaf-line bg-leaf px-2 py-0.5 font-semibold text-leaf-ink"
                     >
                       <ShieldCheck className="h-3 w-3" aria-hidden="true" />
                       {badge}

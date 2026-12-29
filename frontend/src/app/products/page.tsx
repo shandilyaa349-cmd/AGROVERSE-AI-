@@ -423,7 +423,7 @@ function ProductsContent() {
       </div>
 
       {feedback && (
-        <div className="mt-4 rounded-lg border border-[#00d084]/40 bg-[#00d084]/12 px-4 py-2.5 text-xs font-medium text-brand">
+        <div className="mt-4 rounded-lg border border-leaf-line bg-leaf px-4 py-2.5 text-xs font-medium text-brand">
           {feedback}
         </div>
       )}
@@ -741,7 +741,7 @@ function ProductsContent() {
                 setIncludeDemo(e.target.checked);
                 setPage(1);
               }}
-              className="h-4 w-4 accent-[#00d084]"
+              className="h-4 w-4 accent-brand"
             />
             Show sample fixtures
           </label>

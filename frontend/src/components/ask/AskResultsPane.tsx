@@ -877,7 +877,7 @@ export function AskResultsPane({
             }}>
               <p className="text-muted">Open a public website in an isolated browser. Private addresses and logins are unavailable.</p>
               <label className="block font-semibold text-ink">Public URL
-                <input type="url" required value={browserActionUrl} onChange={e => setBrowserActionUrl(e.target.value)} placeholder="https://example.org" className="input-dark mt-1 w-full" />
+                <input type="url" required value={browserActionUrl} onChange={e => setBrowserActionUrl(e.target.value)} placeholder="https://supplier-portal.example" className="input-dark mt-1 w-full" />
               </label>
               <button type="submit" disabled={!safeExternalUrl(browserActionUrl)} className="btn-primary px-3 py-2 disabled:opacity-50">Start browser</button>
             </form>
@@ -944,12 +944,13 @@ export function AskResultsPane({
               </div>
 
               {browserScreenshotSrc && (
-                <div className="overflow-hidden rounded-lg border border-line bg-paper p-2">
+                <div className="aspect-video max-h-72 w-full overflow-hidden rounded-[var(--radius-control)] border border-line bg-paper p-2">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={browserScreenshotSrc}
                     alt="Isolated ASK browser preview"
-                    className="max-h-72 w-full object-contain"
+                    loading="lazy"
+                    className="h-full w-full object-contain object-center"
                   />
                 </div>
               )}
@@ -1099,7 +1100,7 @@ export function AskResultsPane({
                 key={ds.id}
                 type="button"
                 onClick={() => onSelectDataset(ds.id)}
-                className={`rounded-lg border px-3 py-1.5 text-left ${
+                className={`rounded-lg border px-3 py-1.5 text-start ${
                   activeDataset?.id === ds.id
                     ? "border-brand bg-leaf text-brand"
                     : "border-line bg-canvas text-ink"
@@ -1146,7 +1147,7 @@ export function AskResultsPane({
 
               {activeDataset.rows && activeDataset.rows.length > 0 && (
                 <div className="overflow-x-auto rounded-lg border border-line">
-                  <table className="w-full text-left text-[11px]">
+                  <table className="w-full text-start text-[11px]">
                     <thead className="border-b border-line bg-canvas text-muted">
                       <tr>
                         {activeDataset.schema_json.map((col) => (
@@ -1155,7 +1156,7 @@ export function AskResultsPane({
                         <th className="px-2.5 py-2">Review</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#dedfd4] bg-paper">
+                    <tbody className="divide-y divide-line bg-paper">
                       {activeDataset.rows.map((row) => (
                         <tr key={row.id}>
                           {activeDataset.schema_json.map((col) => {
@@ -1242,8 +1243,8 @@ export function AskResultsPane({
           </div>}
           {discoveredCompanies.length > 0 && (
             <div className="overflow-x-auto rounded-lg border border-line bg-paper">
-              <table className="w-full text-left text-[11px]">
-                <caption className="px-3 py-2 text-left font-semibold text-ink">
+              <table className="w-full text-start text-[11px]">
+                <caption className="px-3 py-2 text-start font-semibold text-ink">
                   Public business contacts · potential leads
                 </caption>
                 <thead className="border-y border-line bg-canvas text-muted">

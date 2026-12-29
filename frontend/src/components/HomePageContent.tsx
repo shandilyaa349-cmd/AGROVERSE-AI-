@@ -6,6 +6,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
+  ArrowUpRight,
   ChevronRight,
   ClipboardCheck,
   FileSpreadsheet,
@@ -87,11 +88,6 @@ export default function HomePage() {
       <section className="home-sourcing grid gap-4">
         <HomeSourcingSearch />
         <HomeMarketingIntro />
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-paper p-4 text-sm text-muted">
-          <span>New to agricultural sourcing?</span>
-          <Link href="/about" className="font-semibold text-brand underline">How AGROVERSE works</Link>
-          <Link href="/help" className="font-semibold text-brand underline">Explore help guides</Link>
-        </div>
 
         <section className="home-category-gallery" aria-labelledby="category-gallery-title">
           <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
@@ -139,55 +135,55 @@ export default function HomePage() {
       </section>
 
       {/* Value Pillars */}
-      <section className="mt-7 grid gap-0 divide-y divide-[#25334d] border-y border-line sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4">
+      <section className="mt-8 grid gap-0 divide-y divide-line border-y border-line sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4">
         <div className="p-4 lg:px-5">
           <ShieldCheck className="h-5 w-5 text-warning" aria-hidden="true" />
-          <h2 className="mt-2 text-lg font-semibold text-ink">Company Verification</h2>
+          <h2 className="mt-2 text-lg font-semibold text-ink">Verification</h2>
           <p className="mt-1 text-xs text-muted">
-            Review the scope and date of available verification evidence before engaging.
+            Check the scope and date of reviewed evidence.
           </p>
         </div>
         <div className="p-4 lg:px-5">
           <Sprout className="h-5 w-5 text-brand" aria-hidden="true" />
-          <h2 className="mt-2 text-lg font-semibold text-ink">Agricultural Catalogue</h2>
+          <h2 className="mt-2 text-lg font-semibold text-ink">Catalogue</h2>
           <p className="mt-1 text-xs text-muted">
-            10 strict agricultural categories with HS code taxonomy and certification filtering.
+            10 agricultural categories with HS codes and certifications.
           </p>
         </div>
         <div className="p-4 lg:px-5">
           <FileSpreadsheet className="h-5 w-5 text-warning" aria-hidden="true" />
-          <h2 className="mt-2 text-lg font-semibold text-ink">Product Shortlists</h2>
+          <h2 className="mt-2 text-lg font-semibold text-ink">Shortlists</h2>
           <p className="mt-1 text-xs text-muted">
-            Compare origin, MOQ, and indicative pricing. Save leads and export shortlists to CSV.
+            Compare origin, MOQ, and prices, then export CSV.
           </p>
         </div>
         <div className="p-4 lg:px-5">
           <ClipboardCheck className="h-5 w-5 text-brand" aria-hidden="true" />
-          <h2 className="mt-2 text-lg font-semibold text-ink">Bulk RFQ Workflow</h2>
+          <h2 className="mt-2 text-lg font-semibold text-ink">Bulk RFQs</h2>
           <p className="mt-1 text-xs text-muted">
-            Receive competitive supplier quotes, negotiate in private threads, and track order milestones.
+            Compare quotes, message privately, and track milestones.
           </p>
         </div>
       </section>
 
       {/* Live Public Buying Leads */}
-      <section className="mt-10 pb-6">
+      <section className="mt-8">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-xl font-semibold text-ink">Live Public Buying Leads</h2>
+            <h2 className="text-xl font-semibold text-ink">Buying leads</h2>
             <p className="text-xs text-muted">
-              Published buying requirements from AGROVERSE and checked public procurement sources.
+              Open requests from AGROVERSE and public procurement sources.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-md border border-line bg-paper px-2.5 py-1 text-xs text-muted">
+            <label className="inline-flex min-h-[44px] sm:min-h-[38px] cursor-pointer items-center gap-2 rounded-md border border-line bg-paper px-3 py-1 text-xs text-muted">
               <input
                 type="checkbox"
                 checked={includeDemo}
                 onChange={(e) => setIncludeDemo(e.target.checked)}
-                className="h-3.5 w-3.5 accent-[#00d084]"
+                className="h-3.5 w-3.5 accent-brand"
               />
-              Include demo data across homepage
+              Show demo data
             </label>
             <Link href="/rfqs" className="text-xs font-semibold text-brand hover:underline">
               View all buying leads →
@@ -222,7 +218,7 @@ export default function HomePage() {
                   Post a Buying Lead
                 </Link>
                 <a href="https://www.ungm.org/Public/Notice" target="_blank" rel="noopener noreferrer"
-                  className="btn-secondary min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs">Browse UNGM notices ↗</a>
+                  className="btn-secondary min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-4 py-2 text-xs">Browse UNGM notices <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" /></a>
               </div>
             }
           />
@@ -245,7 +241,7 @@ export default function HomePage() {
                       <VerificationBadge status={lead.buyer_verification_status} />
                     )}
                   </div>
-                  <h3 className="mt-2.5 text-sm font-semibold text-ink">
+                  <h3 className="mt-2 text-sm font-semibold text-ink">
                     <Link href={`/rfqs/${lead.id}`} className="hover:text-brand hover:underline">
                       {lead.title}
                     </Link>
@@ -255,13 +251,13 @@ export default function HomePage() {
                       Qty: <strong className="text-ink">{lead.quantity} {lead.unit}</strong>
                     </span>
                     <span className="inline-flex items-center gap-1">
-                      <MapPin className="h-3 w-3 text-brand" aria-hidden="true" />
+                      <MapPin className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
                       Dest: {getCountryName(lead.destination_country)}
                     </span>
                     {lead.incoterm && <span>{lead.incoterm}</span>}
                   </div>
                 </div>
-                <div className="mt-3 flex items-center justify-between border-t border-line pt-2.5 text-xs">
+                <div className="mt-3 flex items-center justify-between border-t border-line pt-3 text-xs">
                   <span className="text-muted">
                     {typeof lead.quote_count === "number"
                       ? `${lead.quote_count} ${lead.quote_count === 1 ? "quote" : "quotes"}`
@@ -271,7 +267,7 @@ export default function HomePage() {
                     href={`/rfqs/${lead.id}`}
                     className="font-semibold text-brand hover:text-brand hover:underline"
                   >
-                    Review &amp; Quote →
+                    View &amp; quote
                   </Link>
                 </div>
               </article>
@@ -281,7 +277,7 @@ export default function HomePage() {
       </section>
 
       {/* Featured suppliers */}
-      <section className="mt-8 pb-6">
+      <section className="mt-8">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Globe2 className="h-5 w-5 text-warning" aria-hidden="true" />
@@ -330,12 +326,12 @@ export default function HomePage() {
       </section>
 
       {/* Featured Products */}
-      <section className="mt-8 pb-6">
+      <section className="mt-8">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-xl font-semibold text-ink">Featured Agricultural Products</h2>
+            <h2 className="text-xl font-semibold text-ink">Featured products</h2>
             <p className="mt-1 text-sm text-muted">
-              Compare listing specifications, minimum order quantities, and indicative pricing.
+              Compare specs, MOQs, and indicative pricing.
             </p>
           </div>
           <Link href="/products" className="text-xs font-semibold text-brand hover:underline">
@@ -382,12 +378,12 @@ export default function HomePage() {
       </section>
 
       {/* Category Spotlights */}
-      <section className="mt-8 pb-6">
+      <section className="mt-8">
         <div className="mb-4 flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-xl font-semibold text-ink">Category Spotlights</h2>
+            <h2 className="text-xl font-semibold text-ink">Top export categories</h2>
             <p className="text-xs text-muted">
-              Deep-dive into core Indian export corridors and sample HS headings.
+              Key Indian export corridors and sample HS codes.
             </p>
           </div>
           <Link href="/categories" className="text-xs font-semibold text-brand hover:underline">
@@ -404,7 +400,7 @@ export default function HomePage() {
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-base font-semibold text-ink">{cat.name}</h3>
-                    <span className="rounded border border-[#f59e0b]/40 bg-[#f59e0b]/12 px-2 py-0.5 font-mono text-[11px] font-medium text-warning">
+                    <span className="rounded border border-warning-line bg-warning-surface px-2 py-0.5 font-mono text-[11px] font-medium text-warning">
                       HS {cat.hsPrefixes[0]}
                     </span>
                   </div>
@@ -414,19 +410,19 @@ export default function HomePage() {
                       <Link
                         key={sub.label}
                         href={`/products?category=${cat.slug}&q=${encodeURIComponent(sub.query)}`}
-                        className="rounded border border-line bg-canvas px-2 py-1 text-[11px] text-ink hover:border-[#00d084] hover:text-brand"
+                        className="rounded border border-line bg-canvas px-2 py-1 text-[11px] text-ink hover:border-leaf-line hover:text-brand"
                       >
                         {sub.label}
                       </Link>
                     ))}
                   </div>
                   {catProds.length > 0 && (
-                    <div className="mt-3 space-y-1.5 border-t border-line pt-3">
+                    <div className="mt-3 divide-y divide-line border-t border-line pt-1">
                       {catProds.map((p) => (
                         <Link
                           key={p.id}
                           href={`/products/${p.id}`}
-                          className="flex items-center justify-between gap-2 rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs hover:border-[#00d084]/50 hover:bg-elevated"
+                          className="flex min-h-[44px] sm:min-h-[36px] items-center justify-between gap-2 py-2 text-xs transition-colors hover:text-brand"
                         >
                           <span className="truncate font-medium text-ink">{p.title}</span>
                           <span className="shrink-0 font-mono text-[11px] text-brand">
@@ -450,20 +446,20 @@ export default function HomePage() {
       </section>
 
       {/* Instant Post Agricultural RFQ CTA */}
-      <section className="panel-elevated mt-8 p-6 sm:p-8">
+      <section className="mt-8 border-t border-line pt-8">
         <div className="grid items-center gap-6 lg:grid-cols-[1.1fr_1fr]">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-brand">
               Request for Quotation
             </p>
             <h2 className="mt-1 text-2xl font-semibold text-ink">
-              Let verified agricultural exporters quote your exact specification.
+              Post a bulk RFQ
             </h2>
             <p className="mt-2 text-xs leading-relaxed text-muted sm:text-sm">
-              Start with a commodity and quantity, then review the full RFQ details before publishing.
+              Enter a commodity and quantity, then review full terms before publishing.
             </p>
           </div>
-          <form onSubmit={handleQuickRfq} className="panel space-y-3 p-4">
+          <form onSubmit={handleQuickRfq} className="panel space-y-3 p-5">
             <div className="grid gap-2.5 sm:grid-cols-3">
               <div className="sm:col-span-2">
                 <label htmlFor="quick-rfq-title" className="mb-1 block text-xs font-medium text-muted">
@@ -474,7 +470,7 @@ export default function HomePage() {
                   type="text"
                   value={quickRfqTitle}
                   onChange={(e) => setQuickRfqTitle(e.target.value)}
-                  placeholder="e.g. 1121 Basmati Sella Rice — 25 MT"
+                  placeholder="e.g. 1121 Basmati Rice"
                   className="input-dark text-xs"
                 />
               </div>
@@ -504,7 +500,7 @@ export default function HomePage() {
                 ))}
               </select>
               <button type="submit" className="btn-primary min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs">
-                Continue to Post RFQ →
+                Post RFQ
               </button>
             </div>
           </form>

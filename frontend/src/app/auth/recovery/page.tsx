@@ -105,7 +105,7 @@ export default function RecoveryPage() {
             {requesting ? "Requesting…" : "Send Recovery Instructions"}
           </button>
           {requestResult && (
-            <p role="status" className="rounded border border-[#00d084]/40 bg-[#00d084]/12 p-2 text-xs font-medium text-brand">
+            <p role="status" className="rounded border border-leaf-line bg-leaf p-2 text-xs font-medium text-leaf-ink">
               {requestResult}
             </p>
           )}
@@ -143,7 +143,7 @@ export default function RecoveryPage() {
             {confirming ? "Resetting…" : "Confirm Password Reset"}
           </button>
           {confirmResult && (
-            <p role="status" className="rounded border border-[#00d084]/40 bg-[#00d084]/12 p-2 text-xs font-medium text-brand">
+            <p role="status" className="rounded border border-leaf-line bg-leaf p-2 text-xs font-medium text-leaf-ink">
               {confirmResult}{" "}
               <Link href="/auth/login" className="underline">
                 Sign In →

@@ -136,15 +136,15 @@ export function HsSuggestInput({
                   });
                   setOpen(false);
                 }}
-                className="flex w-full items-start justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-elevated"
+                className="flex w-full items-start justify-between gap-2 px-3 py-2 text-start text-xs hover:bg-elevated"
               >
                 <span className="min-w-0 flex-1 text-ink">
                   <span className="font-semibold text-brand">{item.description}</span>
                   {item.keyword ? (
-                    <span className="ml-1.5 text-[11px] text-muted">({item.keyword})</span>
+                    <span className="ms-1.5 text-[11px] text-muted">({item.keyword})</span>
                   ) : null}
                 </span>
-                <span className="shrink-0 rounded border border-[#00d084]/35 bg-[#00d084]/12 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-brand">
+                <span className="shrink-0 rounded border border-leaf-line bg-leaf px-1.5 py-0.5 font-mono text-[11px] font-semibold text-leaf-ink">
                   {item.hs_code}
                 </span>
               </button>

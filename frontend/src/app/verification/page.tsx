@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { FileCheck2, Lock, Upload, Download, ExternalLink } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -13,6 +12,7 @@ import type {
   VerificationRecordOut,
 } from "@/lib/types";
 import { StatusPill, VerificationBadge } from "@/components/StatusBadges";
+import { SignInNotice } from "@/components/AccountGate";
 import { EmptyState, ErrorBanner, LoadingSkeleton } from "@/components/StateFeedback";
 
 const REGISTRIES = [
@@ -210,20 +210,11 @@ export default function VerificationPage() {
 
   if (!isAuthenticated) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-12 text-center">
-        <div className="panel p-8">
-          <FileCheck2 className="mx-auto h-10 w-10 text-brand" />
-          <h1 className="mt-3 text-2xl font-bold text-ink">
-            Compliance &amp; Verification Vault
-          </h1>
-          <p className="mt-2 text-sm text-muted">
-            Sign in to submit IEC/DGFT, GSTIN, or APEDA e-RCMC records and upload private supporting evidence.
-          </p>
-          <Link href="/auth/login" className="btn-primary mt-5 inline-block min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs">
-            Sign In
-          </Link>
-        </div>
-      </div>
+      <SignInNotice
+        icon={<FileCheck2 className="h-10 w-10 text-brand" aria-hidden="true" />}
+        title="Compliance & Verification Vault"
+        description="Sign in to submit IEC/DGFT, GSTIN, or APEDA e-RCMC records and upload private supporting evidence."
+      />
     );
   }
 
@@ -254,7 +245,7 @@ export default function VerificationPage() {
       </details>
 
       {notice && (
-        <div className="mt-4 rounded-lg border border-[#00d084]/40 bg-[#00d084]/12 px-4 py-2 text-xs font-medium text-brand">
+        <div className="mt-4 rounded-lg border border-leaf-line bg-leaf px-4 py-2 text-xs font-medium text-brand">
           {notice}
         </div>
       )}

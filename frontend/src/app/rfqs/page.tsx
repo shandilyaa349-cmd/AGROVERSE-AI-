@@ -290,7 +290,7 @@ function RfqsContent() {
                 }}
                 className={`min-h-[40px] sm:min-h-[32px] rounded-md px-3 py-1.5 font-medium transition-colors ${
                   viewMode === "workspace"
-                    ? "bg-[#00d084]/15 font-semibold text-brand"
+                    ? "bg-leaf font-semibold text-brand"
                     : "text-muted hover:text-ink"
                 }`}
               >
@@ -303,7 +303,7 @@ function RfqsContent() {
                 }}
                 className={`min-h-[40px] sm:min-h-[32px] rounded-md px-3 py-1.5 font-medium transition-colors ${
                   viewMode === "public"
-                    ? "bg-[#00d084]/15 font-semibold text-brand"
+                    ? "bg-leaf font-semibold text-brand"
                     : "text-muted hover:text-ink"
                 }`}
               >
@@ -317,7 +317,7 @@ function RfqsContent() {
                   }}
                   className={`inline-flex min-h-[40px] sm:min-h-[32px] items-center gap-1 rounded-md px-3 py-1.5 font-medium transition-colors ${
                     viewMode === "quotes"
-                      ? "bg-[#00d084]/15 font-semibold text-brand"
+                      ? "bg-leaf font-semibold text-brand"
                       : "text-muted hover:text-ink"
                   }`}
                 >
@@ -384,7 +384,7 @@ function RfqsContent() {
       </details>
 
       {createNotice && (
-        <div className="mt-4 rounded-lg border border-[#00d084]/40 bg-[#00d084]/12 px-4 py-2 text-xs font-medium text-brand">
+        <div className="mt-4 rounded-lg border border-leaf-line bg-leaf px-4 py-2 text-xs font-medium text-brand">
           {createNotice}
         </div>
       )}
@@ -510,7 +510,7 @@ function RfqsContent() {
                   setIncludeDemo(e.target.checked);
                   setPage(1);
                 }}
-                className="h-4 w-4 accent-[#00d084]"
+                className="h-4 w-4 accent-brand"
               />
               Show sample fixtures
             </label>
@@ -601,7 +601,7 @@ function RfqsContent() {
                               type="button"
                               disabled={mutating || savingQuoteId === q.id}
                               onClick={() => void run(() => handleWithdrawQuote(q.id))}
-                              className="min-h-[44px] sm:min-h-[34px] rounded-md border border-rose-500/40 bg-rose-950/50 px-3 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-900/50"
+                              className="min-h-[44px] sm:min-h-[34px] rounded-md border border-danger-line bg-danger-surface px-3 py-1.5 text-xs font-medium text-danger hover:opacity-90"
                             >
                               Withdraw
                             </button>
@@ -735,8 +735,8 @@ function RfqsContent() {
                           onClick={() => void handleSaveRfqLead(rfq)}
                           className={`inline-flex min-h-[44px] sm:min-h-[34px] items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium ${
                             isSaved
-                              ? "border-[#00d084]/40 bg-[#00d084]/15 text-brand"
-                              : "border-line bg-elevated text-ink hover:border-[#00d084]/40 hover:text-ink"
+                              ? "border-leaf-line bg-leaf text-brand"
+                              : "border-line bg-elevated text-ink hover:border-leaf-line hover:text-ink"
                           }`}
                         >
                           <Bookmark className="h-3 w-3" aria-hidden="true" />

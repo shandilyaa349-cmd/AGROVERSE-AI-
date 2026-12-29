@@ -266,7 +266,7 @@ function ProspectVerifyModalInner({
                 type="checkbox"
                 checked={optInVerified}
                 onChange={(e) => setOptInVerified(e.target.checked)}
-                className="accent-[#00d084]"
+                className="accent-brand"
               />
               <span>Opt-in / lawful B2B inquiry basis verified</span>
             </label>
@@ -408,9 +408,9 @@ export function LocalInboxModal({
       role="dialog"
       aria-modal="true"
       aria-label="Local Development Email Inbox"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain bg-black/70 p-4 backdrop-blur-sm"
     >
-      <div className="flex max-h-[88vh] w-full max-w-4xl flex-col rounded-xl border border-line bg-paper text-xs text-ink shadow-2xl">
+      <div className="my-auto flex max-h-[88dvh] w-full max-w-4xl flex-col rounded-xl border border-line bg-paper text-xs text-ink shadow-2xl">
         <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-3.5">
           <div>
             <h2 className="flex items-center gap-2 text-base font-bold text-ink">
@@ -442,9 +442,9 @@ export function LocalInboxModal({
                 key={msg.message_id}
                 type="button"
                 onClick={() => setSelected(msg)}
-                className={`w-full rounded-lg border p-2.5 text-left transition-colors ${
+                className={`w-full rounded-lg border p-2.5 text-start transition-colors ${
                   selected?.message_id === msg.message_id
-                    ? "border-[#00d084]/50 bg-[#00d084]/12"
+                    ? "border-leaf-line bg-leaf"
                     : "border-line bg-paper hover:bg-elevated"
                 }`}
               >
@@ -475,14 +475,14 @@ export function LocalInboxModal({
                       <button
                         type="button"
                         onClick={() => setViewMode("text")}
-                        className={`rounded border px-2 py-1 text-[11px] ${viewMode === "text" ? "border-[#00d084]/50 bg-[#00d084]/15 font-semibold text-brand" : "border-line text-muted hover:bg-elevated"}`}
+                        className={`rounded border px-2 py-1 text-[11px] ${viewMode === "text" ? "border-leaf-line bg-leaf font-semibold text-brand" : "border-line text-muted hover:bg-elevated"}`}
                       >
                         Text
                       </button>
                       <button
                         type="button"
                         onClick={() => setViewMode("html")}
-                        className={`rounded border px-2 py-1 text-[11px] ${viewMode === "html" ? "border-[#00d084]/50 bg-[#00d084]/15 font-semibold text-brand" : "border-line text-muted hover:bg-elevated"}`}
+                        className={`rounded border px-2 py-1 text-[11px] ${viewMode === "html" ? "border-leaf-line bg-leaf font-semibold text-brand" : "border-line text-muted hover:bg-elevated"}`}
                       >
                         HTML Preview
                       </button>

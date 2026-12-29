@@ -449,7 +449,7 @@ export default function RfqDetailPage() {
       </Link>
 
       {notice && (
-        <div className="mt-4 rounded-lg border border-[#00d084]/40 bg-[#00d084]/12 px-4 py-2 text-xs font-medium text-brand">
+        <div className="mt-4 rounded-lg border border-leaf-line bg-leaf px-4 py-2 text-xs font-medium text-leaf-ink">
           {notice}
         </div>
       )}
@@ -481,8 +481,8 @@ export default function RfqDetailPage() {
               disabled={mutating || navigating} onClick={() => void run(handleToggleSaveRfq)}
               className={`inline-flex min-h-[44px] sm:min-h-[34px] items-center gap-1 rounded-md border px-3 py-1.5 text-xs font-medium ${
                 savedLeadId
-                  ? "border-[#00d084]/40 bg-[#00d084]/15 text-brand"
-                  : "border-line bg-elevated text-ink hover:border-[#00d084]/40 hover:text-ink"
+                  ? "border-leaf-line bg-leaf text-leaf-ink"
+                  : "border-line bg-elevated text-ink hover:border-leaf-line hover:text-ink"
               }`}
             >
               <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
@@ -664,7 +664,7 @@ export default function RfqDetailPage() {
             <p className="mt-1 text-xs">Based on submitted terms. Check quantity, delivery and specifications before accepting.</p>
           </div>}
           <div className="quote-comparison overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-xs">
+            <table className="w-full min-w-[760px] text-start text-xs">
               <thead className="border-b border-line text-[11px] uppercase tracking-wider text-muted">
                 <tr>
                   <th className="py-2 pr-3">Supplier</th>
@@ -678,7 +678,7 @@ export default function RfqDetailPage() {
                   <th className="py-2">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#25334d]">
+              <tbody className="divide-y divide-line">
                 {sortedQuotes.map((q) => (
                   <tr key={q.id}>
                     <td data-label="Supplier" className="py-2.5 pr-3">
@@ -1052,7 +1052,7 @@ export default function RfqDetailPage() {
                       <span className="font-semibold text-ink">
                         {m.company_name || "Matched Supplier"} — {m.product_name || m.product_title}
                       </span>
-                      <span className="rounded-full border border-[#00d084]/40 bg-[#00d084]/15 px-2.5 py-0.5 font-mono font-semibold text-brand">
+                      <span className="rounded-full border border-leaf-line bg-leaf px-2.5 py-0.5 font-mono font-semibold text-leaf-ink">
                         Score {(scoreVal <= 1 ? scoreVal * 100 : scoreVal).toFixed(0)}%
                       </span>
                     </div>

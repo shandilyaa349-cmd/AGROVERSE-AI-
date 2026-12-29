@@ -36,7 +36,7 @@ export function SourceAuthorityBadge({ tier }: { tier?: string }) {
     },
     peer_reviewed_or_standard: {
       label: "Peer-Reviewed / Standard",
-      cls: "border-[#9fc4d4] bg-info-surface text-info",
+      cls: "border-info-line bg-info-surface text-info",
     },
     company_primary: {
       label: "Company Primary",

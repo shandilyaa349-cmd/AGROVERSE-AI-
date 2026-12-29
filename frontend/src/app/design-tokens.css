@@ -21,19 +21,24 @@
   --action-hover: #183b29;
   --action-ink: #fff;
   --leaf: #dce9d8;
+  --leaf-line: #5d7b59;
   --leaf-ink: #183b29;
   --amber: #c18328;
   --amber-ink: #20291f;
   --warning: #76551c;
   --warning-surface: #fff4de;
+  --warning-line: #a6741e;
   --danger: #832d28;
   --danger-surface: #fff3f1;
-  --danger-line: #e7b8b3;
+  --danger-line: #b84a43;
   --success: #254b35;
   --info: #1f4f63;
   --info-surface: #e6f2f7;
+  --info-line: #3e7891;
   --focus: #356743;
   --shadow: 0 4px 16px rgb(36 49 34 / 8%);
+  --shadow-card: 0 1px 3px rgb(36 49 34 / 6%);
+  --shadow-popover: 0 8px 24px rgb(36 49 34 / 12%);
   --font-geist-sans: var(--font-geist-loaded, system-ui), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-geist-mono: var(--font-geist-mono-loaded, ui-monospace), SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --space-1: 4px;
@@ -42,8 +47,10 @@
   --space-4: 16px;
   --space-6: 24px;
   --space-8: 32px;
+  --space-12: 48px;
   --radius-control: 8px;
   --radius-card: 12px;
+  --radius-pill: 9999px;
   --motion-fast: 150ms;
 }
 
@@ -66,19 +73,24 @@
   --action-hover: #c4e5bd;
   --action-ink: #142519;
   --leaf: #304a35;
+  --leaf-line: #6f9e71;
   --leaf-ink: #d0e9ca;
   --amber: #d8a655;
   --amber-ink: #211707;
   --warning: #f4cd87;
   --warning-surface: #392c18;
+  --warning-line: #c2913f;
   --danger: #ffc3bb;
   --danger-surface: #382421;
-  --danger-line: #75443d;
+  --danger-line: #cf7269;
   --success: #add6ad;
   --info: #b8ddec;
   --info-surface: #223840;
+  --info-line: #5b9bb3;
   --focus: #b6e5b4;
   --shadow: 0 4px 16px rgb(0 0 0 / 22%);
+  --shadow-card: 0 1px 3px rgb(0 0 0 / 24%);
+  --shadow-popover: 0 8px 24px rgb(0 0 0 / 36%);
 }
 
 @theme inline {
@@ -91,21 +103,27 @@
   --color-ink: var(--ink);
   --color-muted: var(--ink-muted);
   --color-line: var(--line);
+  --color-control-line: var(--control-line);
   --color-brand: var(--emerald);
   --color-action: var(--action);
+  --color-action-hover: var(--action-hover);
   --color-action-ink: var(--action-ink);
   --color-leaf: var(--leaf);
+  --color-leaf-line: var(--leaf-line);
   --color-leaf-ink: var(--leaf-ink);
   --color-warning: var(--warning);
   --color-warning-surface: var(--warning-surface);
+  --color-warning-line: var(--warning-line);
   --color-danger: var(--danger);
   --color-danger-surface: var(--danger-surface);
   --color-danger-line: var(--danger-line);
   --color-success: var(--success);
   --color-info: var(--info);
   --color-info-surface: var(--info-surface);
+  --color-info-line: var(--info-line);
   --color-emerald-brand: var(--emerald);
   --color-amber-brand: var(--amber);
+  --color-amber-ink: var(--amber-ink);
   --font-sans: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
   --color-slate-200: var(--ink);

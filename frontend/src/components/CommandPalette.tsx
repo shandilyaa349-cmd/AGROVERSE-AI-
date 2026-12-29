@@ -133,13 +133,13 @@ export function CommandPalette() {
                 type="button"
                 onClick={() => navigate(item.href)}
                 onMouseEnter={() => setActiveIndex(idx)}
-                className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm ${
+                className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-start text-sm ${
                   activeIndex === idx ? "bg-brand/10 text-ink" : "text-ink hover:bg-canvas"
                 }`}
               >
                 <span>
                   <span className="font-medium">{item.label}</span>
-                  <span className="ml-2 text-xs text-muted">{item.description}</span>
+                  <span className="ms-2 text-xs text-muted">{item.description}</span>
                 </span>
                 <ArrowRight className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
               </button>
@@ -151,7 +151,7 @@ export function CommandPalette() {
                 type="button"
                 onClick={() => navigate(`/products?q=${encodeURIComponent(query.trim())}`)}
                 onMouseEnter={() => setActiveIndex(filtered.length)}
-                className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm ${
+                className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-start text-sm ${
                   activeIndex === filtered.length ? "bg-brand/10 text-ink" : "text-ink hover:bg-canvas"
                 }`}
               >

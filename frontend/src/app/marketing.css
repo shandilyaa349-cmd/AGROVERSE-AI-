@@ -10,13 +10,13 @@
   overflow: hidden;
   background: var(--paper);
   border: 1px solid var(--line);
-  border-radius: 20px;
+  border-radius: var(--radius-card);
 }
 .marketing-hero-copy { padding: clamp(24px, 4.5vw, 68px); align-self: center; }
 .marketing-kicker {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2);
   color: var(--emerald);
   font-size: .78rem;
   font-weight: 700;
@@ -44,16 +44,16 @@ main[data-surface="marketplace"] .marketing-section-heading h1 {
   margin-top: 24px;
 }
 .marketing-actions a, .marketing-page > p > a, .marketing-page > a {
-  gap: 8px;
-  padding: 0 18px;
+  gap: var(--space-2);
+  padding: 0 var(--space-4);
 }
-.marketing-hero-image { position: relative; min-height: 380px; overflow: hidden; background: var(--paper-soft); }
-.marketing-hero-image img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.marketing-hero-image { position: relative; min-height: 280px; overflow: hidden; background: var(--paper-soft); }
+.marketing-hero-image img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; }
 .marketing-hero-image figcaption {
   position: absolute;
   bottom: 12px;
-  right: 12px;
-  padding: 5px 9px;
+  inset-inline-end: 12px;
+  padding: var(--space-1) var(--space-2);
   border-radius: 6px;
   color: #20291f;
   background: #fffefa;
@@ -61,13 +61,13 @@ main[data-surface="marketplace"] .marketing-section-heading h1 {
   font-weight: 600;
 }
 .marketing-details, .marketing-walkthrough, .marketing-next { margin-top: clamp(36px, 5vw, 72px); }
-.marketing-section-heading { margin-bottom: 22px; }
+.marketing-section-heading { margin-bottom: var(--space-6); }
 .marketing-section-heading h2, .marketing-next h2, .home-marketing-intro h2 {
   color: var(--ink);
   font-size: clamp(1.5rem, 2.5vw, 2.25rem);
   line-height: 1.18;
   font-weight: 650;
-  margin: 7px 0;
+  margin: var(--space-2) 0;
 }
 .marketing-steps, .marketing-screens {
   display: grid;
@@ -76,10 +76,9 @@ main[data-surface="marketplace"] .marketing-section-heading h1 {
 }
 .marketing-step {
   min-width: 0;
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: clamp(18px, 2.2vw, 30px);
+  background: transparent;
+  border-top: 1px solid var(--line);
+  padding: var(--space-4) 0;
 }
 .marketing-step-number {
   display: inline-flex;
@@ -87,7 +86,7 @@ main[data-surface="marketplace"] .marketing-section-heading h1 {
   justify-content: center;
   width: 38px;
   height: 38px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: var(--leaf);
   color: var(--leaf-ink);
   font-family: var(--font-geist-mono);
@@ -95,7 +94,7 @@ main[data-surface="marketplace"] .marketing-section-heading h1 {
   font-weight: 650;
 }
 .marketing-step h2, .marketing-step h3 {
-  margin: 16px 0 7px;
+  margin: var(--space-4) 0 var(--space-2);
   color: var(--ink);
   font-size: 1.28rem;
   font-weight: 650;
@@ -104,8 +103,8 @@ main[data-surface="marketplace"] .marketing-section-heading h1 {
 .marketing-screen-image {
   display: grid;
   place-items: center;
-  padding: 20px;
-  border-radius: 16px;
+  padding: var(--space-4);
+  border-radius: var(--radius-card);
   background: var(--leaf);
   border: 1px solid var(--line);
 }
@@ -114,31 +113,31 @@ main[data-surface="marketplace"] .marketing-section-heading h1 {
   max-width: 100%;
   height: clamp(280px, 37vw, 480px);
   object-fit: contain;
-  border-radius: 12px;
-  box-shadow: 0 4px 20px rgb(20 40 25 / 12%);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-popover);
 }
-.marketing-screens figcaption { margin-top: 9px; font-weight: 650; color: var(--ink); }
+.marketing-screens figcaption { margin-top: var(--space-2); font-weight: 650; color: var(--ink); }
 .marketing-next, .home-marketing-intro {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 18px;
-  padding: clamp(20px, 2.5vw, 36px);
-  background: var(--paper-soft);
-  border: 1px solid var(--line);
-  border-radius: 16px;
+  gap: var(--space-4);
+  padding: var(--space-6) 0;
+  background: transparent;
+  border-block: 1px solid var(--line);
+  border-radius: 0;
 }
 .marketing-next-links, .home-marketing-links, .home-brand-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px 16px;
+  gap: var(--space-2) var(--space-4);
 }
 .marketing-next-links a, .home-marketing-links a, .home-brand-actions a {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--space-2);
   min-height: 44px;
   color: var(--emerald);
   font-size: .94rem;

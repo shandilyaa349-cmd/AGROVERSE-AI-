@@ -19,7 +19,7 @@ export default function GlobalError({
     <html lang="en">
       <body className="flex min-h-screen items-center justify-center bg-[#f7f6f1] px-4 text-[#142018]">
         <main className="w-full max-w-md rounded-2xl border border-[#d6ddd7] bg-white p-8 text-center shadow-sm">
-          <p className="text-xs font-semibold uppercase tracking-widest text-[#1f5c3a]">
+          <p className="text-xs font-semibold uppercase tracking-widest text-[#254b35]">
             AGROVERSE AI
           </p>
           <h1 className="mt-2 text-2xl font-semibold">Something went wrong</h1>
@@ -33,7 +33,7 @@ export default function GlobalError({
             <button
               type="button"
               onClick={reset}
-              className="rounded-lg bg-[#1f5c3a] px-4 py-2 text-sm font-medium text-white hover:opacity-90"
+              className="rounded-lg bg-[#254b35] px-4 py-2 text-sm font-medium text-white hover:opacity-90"
             >
               Try again
             </button>

@@ -34,7 +34,7 @@ export function TrustBoundaryNotice({
     );
   }
   return (
-    <div className="flex items-start gap-2.5 rounded-xl border border-[#f59e0b]/35 bg-[#f59e0b]/10 p-3 text-xs text-warning">
+    <div className="flex items-start gap-2.5 rounded-xl border border-warning-line bg-warning-surface p-3 text-xs text-warning">
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
       <div>
         <p className="font-semibold text-warning">{title}</p>

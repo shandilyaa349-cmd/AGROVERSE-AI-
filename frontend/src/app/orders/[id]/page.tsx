@@ -56,9 +56,9 @@ export default function OrderDetailPage() {
 
   if (!isAuthenticated) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-12 text-center">
+      <div className="mx-auto max-w-3xl px-4 py-12 text-start">
         <div className="panel p-8">
-          <Truck className="mx-auto h-10 w-10 text-brand" />
+          <Truck className="h-10 w-10 text-brand" />
           <h1 className="mt-3 text-2xl font-bold text-ink">Agreed Order Record</h1>
           <p className="mt-2 text-sm text-muted">
             Sign in to view this agreed trade order record and export-import document checklist.
@@ -94,7 +94,7 @@ export default function OrderDetailPage() {
       </Link>
 
       {notice && (
-        <div className="mt-4 rounded-lg border border-[#00d084]/40 bg-[#00d084]/12 px-4 py-2 text-xs font-medium text-brand">
+        <div className="mt-4 rounded-lg border border-leaf-line bg-leaf px-4 py-2 text-xs font-medium text-leaf-ink">
           {notice}
         </div>
       )}

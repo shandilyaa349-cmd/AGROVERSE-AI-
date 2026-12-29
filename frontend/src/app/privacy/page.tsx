@@ -195,7 +195,7 @@ export default function PrivacyPage() {
               <button
                 type="button"
                 onClick={() => setConfirmDeletion(true)}
-                className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-950/50 px-3.5 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-900/50"
+                className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border border-danger-line bg-danger-surface px-3.5 py-2 text-xs font-semibold text-danger hover:opacity-90"
               >
                 <Trash2 className="h-3.5 w-3.5" /> Request Account Deletion
               </button>

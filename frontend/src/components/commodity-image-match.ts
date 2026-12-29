@@ -1,6 +1,6 @@
 // Illustrative images describe commodity families, never a supplier's actual stock.
 const subjects = [
-  { match: /mango.*pulp|pulp.*mango/i, key: "mango-pulp", category: "fruits", hs: ["080450", "200799", "200899"], src: "/mango-pulp-fresh.png" },
+  { match: /mango.*pulp|pulp.*mango/i, key: "mango-pulp", category: "fruits", hs: ["080450", "200799", "200899"] },
   { match: /turmeric.*powder|powder.*turmeric/i, key: "turmeric-powder", category: "spices", hs: ["091030"], processed: true },
   { match: /rice.*flour|flour.*rice/i, key: "rice-flour", category: "grains", hs: ["110290"], processed: true },
   { match: /\bgreen cardamom\b|\bsmall cardamom\b/i, key: "cardamom", category: "spices", hs: ["090831", "090832"] },
@@ -28,6 +28,10 @@ const subjects = [
   { match: /\btea\b/i, key: "tea", category: "other_agricultural_produce", hs: ["0902"] },
   { match: /\bginger\b/i, key: "ginger", category: "spices", hs: ["0910"] },
   { match: /\bgroundnuts?\b|\bpeanuts?\b/i, key: "groundnut", category: "oilseeds", hs: ["1202"] },
+  { match: /\bmillets?\b|\bbajra\b|\bsorghum\b|\bjowar\b|\bragi\b/i, key: "millets", category: "grains", hs: ["1007", "1008"] },
+  { match: /\bbarley\b/i, key: "barley", category: "grains", hs: ["1003"] },
+  { match: /\bpomegranates?\b/i, key: "pomegranate", category: "fruits", hs: ["081090"] },
+  { match: /\b(planting|hybrid|certified|sowing)\s+seeds?\b|\bvegetable seeds?\b|\bpaddy seeds?\b/i, key: "planting-seeds", category: "seeds", hs: ["1001", "1005", "1006", "1209"] },
 ];
 
 // A whole commodity photo cannot represent a processed product.

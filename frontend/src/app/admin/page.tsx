@@ -15,6 +15,7 @@ import type {
   VerificationCheckOut,
 } from "@/lib/types";
 import { ApprovalBadge, DemoBadge, StatusPill, VerificationBadge } from "@/components/StatusBadges";
+import { SignInNotice } from "@/components/AccountGate";
 import { EmptyState, ErrorBanner, LoadingSkeleton } from "@/components/StateFeedback";
 import { AdminOperations } from "@/components/AdminOperations";
 
@@ -231,18 +232,12 @@ export default function AdminModerationPage() {
 
   if (!isAuthenticated || (role !== "admin" && role !== "moderator")) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-12 text-center">
-        <div className="panel p-8">
-          <ShieldAlert className="mx-auto h-10 w-10 text-warning" />
-          <h1 className="mt-3 text-2xl font-bold text-ink">Moderation & Governance</h1>
-          <p className="mt-2 text-sm text-muted">
-            Moderator or Admin authentication is required. Server endpoints deny anonymous and non-privileged requests.
-          </p>
-          {!isAuthenticated && <Link href="/auth/login" className="btn-primary mt-5 inline-block px-4 py-2 text-xs">
-            Sign In
-          </Link>}
-        </div>
-      </div>
+      <SignInNotice
+        icon={<ShieldAlert className="h-10 w-10 text-warning" aria-hidden="true" />}
+        title="Moderation & Governance"
+        description="Moderator or Admin authentication is required. Server endpoints deny anonymous and non-privileged requests."
+        loginHref={!isAuthenticated ? "/auth/login" : ""}
+      />
     );
   }
 
@@ -263,7 +258,7 @@ export default function AdminModerationPage() {
         <Link href="/admin/ai-quality" className="btn-secondary">AI quality monitoring</Link><AdminOperations /></>}
 
       {notice && (
-        <div className="mt-4 rounded-lg border border-[#00d084]/40 bg-[#00d084]/10 px-4 py-2 text-xs text-brand">
+        <div className="mt-4 rounded-lg border border-leaf-line bg-leaf px-4 py-2 text-xs text-brand">
           {notice}
         </div>
       )}
@@ -310,7 +305,7 @@ export default function AdminModerationPage() {
                       <button type="button" onClick={() => void moderateCompany(c.id, "approved")} className="btn-primary inline-flex min-h-[44px] sm:min-h-[32px] items-center gap-1 px-2.5 py-1 text-xs">
                         <CheckCircle2 className="h-3.5 w-3.5" /> Approve
                       </button>
-                      <button type="button" onClick={() => void moderateCompany(c.id, "suspended")} className="inline-flex min-h-[44px] sm:min-h-[32px] items-center gap-1 rounded border border-rose-500/40 bg-rose-950/50 px-2.5 py-1 text-xs font-medium text-rose-200 hover:bg-rose-900/50">
+                      <button type="button" onClick={() => void moderateCompany(c.id, "suspended")} className="inline-flex min-h-[44px] sm:min-h-[32px] items-center gap-1 rounded border border-danger-line bg-danger-surface px-2.5 py-1 text-xs font-medium text-danger hover:opacity-90">
                         <XCircle className="h-3.5 w-3.5" /> Suspend
                       </button>
                     </div>
@@ -341,7 +336,7 @@ export default function AdminModerationPage() {
                       <button type="button" onClick={() => void moderateProduct(p.id, "approved")} className="btn-primary min-h-[44px] sm:min-h-[32px] px-2.5 py-1 text-xs">
                         Approve
                       </button>
-                      <button type="button" onClick={() => void moderateProduct(p.id, "rejected")} className="min-h-[44px] sm:min-h-[32px] rounded border border-rose-500/40 bg-rose-950/50 px-2.5 py-1 text-xs font-medium text-rose-200 hover:bg-rose-900/50">
+                      <button type="button" onClick={() => void moderateProduct(p.id, "rejected")} className="min-h-[44px] sm:min-h-[32px] rounded border border-danger-line bg-danger-surface px-2.5 py-1 text-xs font-medium text-danger hover:opacity-90">
                         Reject
                       </button>
                     </div>
@@ -448,7 +443,7 @@ export default function AdminModerationPage() {
                         <button type="button" onClick={() => void moderateVerification(v, "verified", portalUrl)} className="btn-primary min-h-[44px] sm:min-h-[32px] px-2.5 py-1 text-xs">
                           Mark Verified
                         </button>
-                        <button type="button" onClick={() => void moderateVerification(v, "rejected", portalUrl)} className="min-h-[44px] sm:min-h-[32px] rounded border border-rose-500/40 bg-rose-950/50 px-2.5 py-1 text-xs font-medium text-rose-200 hover:bg-rose-900/50">
+                        <button type="button" onClick={() => void moderateVerification(v, "rejected", portalUrl)} className="min-h-[44px] sm:min-h-[32px] rounded border border-danger-line bg-danger-surface px-2.5 py-1 text-xs font-medium text-danger hover:opacity-90">
                           Reject
                         </button>
                       </div>

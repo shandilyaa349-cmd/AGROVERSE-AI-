@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ClipboardList, Download, FileText, Ship, Sparkles, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, ClipboardList, Download, FileText, Ship, Sparkles, TriangleAlert } from "lucide-react";
 import { useTradeSubmission } from "@/components/trade/useTradeSubmission";
 import { validTradeDecimal } from "@/lib/trade-validation";
 import { apiFetch } from "@/lib/api";
@@ -132,7 +132,7 @@ export function TradeOperationsWorkspace() {
         <button className="btn-primary" disabled={busy} onClick={() => void startCreate()}><Ship size={16} /> Create shipment</button></div>}
     </header>
     <div className="rounded-xl border border-brand/20 bg-brand/5 p-3 text-sm text-muted"><strong className="text-ink">Manual operations.</strong> Updates are entered by participants. Live carrier tracking, customs filing and payments are not connected.</div>
-    {error && <div role="alert" className="rounded-lg border border-red-300 p-3 text-sm text-red-700">{error} <button className="underline" onClick={refresh}>Retry</button></div>}
+    {error && <div role="alert" className="rounded-lg border border-danger-line bg-danger-surface p-3 text-sm text-danger">{error} <button className="underline" onClick={refresh}>Retry</button></div>}
     {notice && <p role="status" className="text-sm text-brand">{notice}</p>}
     {creating && !id && <section className="panel space-y-4 p-5"><div className="flex justify-between gap-3"><h2 className="text-xl font-semibold">Plan a shipment</h2><button className="btn-secondary" onClick={() => setCreating(false)}>Close</button></div>
       <form onSubmit={create} className="grid gap-4 sm:grid-cols-2">
@@ -151,7 +151,7 @@ export function TradeOperationsWorkspace() {
       <button className="btn-secondary" onClick={() => { setNotice(""); router.push(BASE); }}><ArrowLeft size={16} /> All shipments</button>
       {detail && <ShipmentDetail key={detail.id + ":" + revision} d={detail} busy={busy} post={post} action={action} />}
     </> : <>
-      {overviewError && <p role="alert" className="text-sm text-red-700">Overview unavailable · {overviewError} <button className="underline" onClick={refresh}>Retry</button></p>}
+      {overviewError && <p role="alert" className="text-sm text-danger">Overview unavailable · {overviewError} <button className="underline" onClick={refresh}>Retry</button></p>}
       {overview && <section className="space-y-4" aria-label="Operations overview">
         <div className="grid gap-3 sm:grid-cols-3">{[["Active shipments", overview.active], ["Overdue arrivals", overview.overdue], ["Required documents pending", overview.pending_required_documents]].map(([title, value]) =>
           <div key={title} className="panel p-4"><p className="text-sm text-muted">{title}</p><p className="mt-1 text-3xl font-semibold text-ink">{value ?? "Restricted"}</p></div>)}</div>
@@ -176,7 +176,7 @@ export function TradeOperationsWorkspace() {
         {list?.items.map(s => <Link key={s.id} href={BASE + "?shipment=" + s.id} className="panel block space-y-3 p-5 transition hover:border-brand">
           <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-lg font-semibold">{s.commodity}</h3><div className="flex gap-2">{s.is_demo && <Badge>Demo data</Badge>}<Badge>{label(s.status)}</Badge></div></div>
           <p className="text-sm text-muted">{s.origin} → {s.destination} · {s.quantity} {s.unit} · {label(s.transport_mode)}</p>
-          <p className="text-sm">Estimated arrival {day(s.estimated_arrival)} {s.overdue && <span className="font-semibold text-red-700">· Overdue</span>}</p>
+          <p className="text-sm">Estimated arrival {day(s.estimated_arrival)} {s.overdue && <span className="font-semibold text-danger">· Overdue</span>}</p>
         </Link>)}
         <div className="flex gap-2"><button className="btn-secondary" disabled={!offset} onClick={() => setOffset(o => Math.max(0, o - 30))}>Previous</button>
           <button className="btn-secondary" disabled={!list || offset + 30 >= list.total} onClick={() => setOffset(o => o + 30)}>Next</button></div>
@@ -255,9 +255,9 @@ function ShipmentDetail({ d, busy, post, action }: { d: Detail; busy: boolean; p
         </form>
       </>}
     </section>
-    <section className="panel space-y-4 p-5"><h2 className="flex items-center gap-2 text-xl font-semibold"><ClipboardList size={19} /> Document checklist</h2>
+    <section className="panel space-y-4 p-5"><h2 className="flex items-center gap-2 text-xl font-semibold"><ClipboardList size={20} aria-hidden="true" /> Document checklist</h2>
       <p className="text-sm text-muted">Requirements are conditional until reviewed for this lane and commodity. Confirm with a qualified adviser.</p>
-      {d.guidance.map(g => <a key={g.url} className="block text-sm text-brand underline" href={g.url} target="_blank" rel="noreferrer">{g.title} ↗</a>)}
+      {d.guidance.map(g => <a key={g.url} className="inline-flex items-center gap-1 text-sm text-brand underline" href={g.url} target="_blank" rel="noreferrer">{g.title} <ArrowUpRight size={14} aria-hidden="true" /></a>)}
       <form className="space-y-3" onSubmit={e => submit(e, f => {
         const items = d.checklist.map(c => ({ kind: c.kind, requirement: val(f, "req-" + c.kind), source_url: optional(f, "url-" + c.kind),
           reviewed_at: optional(f, "date-" + c.kind), note: val(f, "note-" + c.kind) }));

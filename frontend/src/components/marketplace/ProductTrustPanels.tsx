@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { FileText, Package, ShieldCheck, Star } from "lucide-react";
+import { FileText, Loader2, Package, ShieldCheck, Star } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 
 export interface ProductMediaItem {
@@ -56,12 +56,13 @@ export function ProductMediaGallery({ items }: { items: ProductMediaItem[] }) {
         <h2 className="text-sm font-semibold text-ink">Photos &amp; Lab Reports ({items.length})</h2>
       </div>
       {active.media_type === "image" && active.download_url ? (
-        <div className="overflow-hidden rounded-xl border border-line bg-canvas">
+        <div className="aspect-[4/3] max-h-96 w-full overflow-hidden rounded-[var(--radius-card)] border border-line bg-canvas">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={active.download_url}
             alt={active.caption || "Product photo"}
-            className="max-h-96 w-full object-contain"
+            loading="lazy"
+            className="h-full w-full object-contain object-center"
           />
         </div>
       ) : active.download_url ? (
@@ -230,7 +231,7 @@ export function SampleRequestButton({
       </button>
       {open && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 px-4"
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain bg-black/45 px-4 py-4"
           role="dialog"
           aria-modal="true"
           aria-label="Request product sample"
@@ -239,7 +240,7 @@ export function SampleRequestButton({
           <form
             onSubmit={submit}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-line bg-paper p-6 shadow-xl"
+            className="my-auto max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-line bg-paper p-6 shadow-xl"
           >
             <h2 className="text-lg font-semibold text-ink">Request Sample</h2>
             <p className="mt-1 text-xs text-muted">{productTitle} · Offline coordination only (no live payment).</p>
@@ -280,16 +281,25 @@ export function SampleRequestButton({
               />
             </label>
             {message && (
-              <p role="status" className={`mt-3 text-xs ${status === "error" ? "text-red-700" : "text-emerald-700"}`}>
+              <p
+                role={status === "error" ? "alert" : "status"}
+                aria-live={status === "error" ? "assertive" : "polite"}
+                className={`mt-3 text-xs font-medium ${status === "error" ? "text-danger" : "text-success"}`}
+              >
                 {message}
               </p>
             )}
             <div className="mt-5 flex justify-end gap-2">
-              <button type="button" onClick={() => setOpen(false)} className="btn-secondary">
+              <button type="button" onClick={() => setOpen(false)} disabled={status === "submitting"} className="btn-secondary">
                 Close
               </button>
-              <button type="submit" disabled={status === "submitting" || status === "done"} className="btn-primary">
-                {status === "submitting" ? "Sending…" : "Send request"}
+              <button
+                type="submit"
+                aria-busy={status === "submitting"}
+                disabled={status === "submitting" || status === "done"}
+                className="btn-primary inline-flex items-center gap-2"
+              >
+                {status === "submitting" ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Sending…</> : status === "done" ? "Request sent" : "Send request"}
               </button>
             </div>
           </form>
@@ -304,12 +314,12 @@ export function SupplierReviewsSummary({ summary }: { summary: CompanyReviewsSum
     <section className="rounded-2xl border border-line bg-paper p-5" aria-label="Verified buyer reviews">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="inline-flex items-center gap-2 text-base font-semibold text-ink">
-          <ShieldCheck className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+          <ShieldCheck className="h-4 w-4 text-success" aria-hidden="true" />
           Verified Order Reviews ({summary.total_reviews})
         </h2>
         {summary.avg_overall != null && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-sm font-semibold text-amber-800">
-            <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-500" aria-hidden="true" />
+          <span className="inline-flex items-center gap-1 rounded-full border border-warning-line bg-warning-surface px-2.5 py-0.5 text-sm font-semibold text-warning">
+            <Star className="h-3.5 w-3.5 fill-current text-warning" aria-hidden="true" />
             {summary.avg_overall.toFixed(1)} / 5
           </span>
         )}
