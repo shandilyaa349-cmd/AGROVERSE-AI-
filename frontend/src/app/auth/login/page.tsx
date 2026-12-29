@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LogIn, RefreshCw } from "lucide-react";
+import { Loader2, LogIn, RefreshCw } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { safeAuthReturn } from "@/lib/auth-return";
 import { ErrorBanner } from "@/components/StateFeedback";
@@ -55,14 +55,14 @@ export default function LoginPage() {
       <div className="panel p-6 sm:p-8">
         <div className="flex items-center gap-2 text-brand">
           <LogIn className="h-5 w-5" aria-hidden="true" />
-          <h1 className="text-xl font-bold text-ink">Sign In to AGROVERSE AI</h1>
+          <h1 className="text-xl font-bold text-ink">Sign in</h1>
         </div>
         <p className="mt-1 text-xs text-muted">
-          Access your buyer or supplier organization, RFQs, quotes, and verification vault.
+          Access your organization, RFQs, and verification vault.
         </p>
 
         {isAuthenticated && user && (
-          <div className="mt-4 rounded-lg border border-[#00d084]/40 bg-[#00d084]/12 p-3 text-xs text-ink">
+          <div className="mt-4 rounded-lg border border-leaf-line bg-leaf p-3 text-xs text-ink">
             <p className="font-semibold text-brand">
               Signed in as {user.email} ({org?.name})
             </p>
@@ -123,10 +123,11 @@ export default function LoginPage() {
 
           <button
             type="submit"
+            aria-busy={submitting}
             disabled={submitting || (TURNSTILE_ENABLED && !turnstileToken)}
-            className="btn-primary min-h-[44px] w-full py-2.5 text-sm"
+            className="btn-primary inline-flex min-h-[44px] w-full items-center justify-center gap-2 py-2.5 text-sm"
           >
-            {submitting ? "Signing in..." : "Sign In"}
+            {submitting ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Signing in...</> : "Sign In"}
           </button>
         </form>
 
@@ -140,7 +141,7 @@ export default function LoginPage() {
               event.preventDefault(); router.push(`/auth/register?next=${encodeURIComponent(next)}`);
             }
           }} className="font-semibold text-brand hover:underline">
-            Join free →
+            Join free
           </Link>
         </div>
       </div>

@@ -308,7 +308,7 @@ export default function TradeIntelligencePage() {
           </p>
         </div>
         {aiStatus && (
-          <div className="inline-flex items-center gap-2 rounded-lg border border-[#00d084]/40 bg-elevated px-3 py-1.5 text-xs">
+          <div className="inline-flex items-center gap-2 rounded-lg border border-leaf-line bg-elevated px-3 py-1.5 text-xs">
             <Cpu className="h-4 w-4 text-brand" />
             <span>
               AI Provider: <strong className="text-brand">{aiStatus.active_provider}</strong>{" "}
@@ -319,7 +319,7 @@ export default function TradeIntelligencePage() {
       </div>
 
       {notice && (
-        <div className="mt-4 rounded-lg border border-[#00d084]/40 bg-[#00d084]/10 px-4 py-2 text-xs text-brand">
+        <div className="mt-4 rounded-lg border border-leaf-line bg-leaf px-4 py-2 text-xs text-brand">
           {notice}
         </div>
       )}
@@ -345,7 +345,7 @@ export default function TradeIntelligencePage() {
                   setObservationError(null);
                   setIncludeDemo(e.target.checked);
                 }}
-                className="h-4 w-4 accent-[#00d084]"
+                className="h-4 w-4 accent-brand"
               />
               Show sample fixtures
             </label>
@@ -404,7 +404,7 @@ export default function TradeIntelligencePage() {
               description="Authorized trade flow records imported from UN Comtrade, FAOSTAT, APEDA, or DGFT appear here."
             />
           ) : (
-            <table className="w-full min-w-[680px] text-left text-xs">
+            <table className="w-full min-w-[680px] text-start text-xs">
               <thead className="border-b border-line text-muted">
                 <tr>
                   <th className="py-2 pr-3">Commodity / HS</th>
@@ -414,7 +414,7 @@ export default function TradeIntelligencePage() {
                   <th className="py-2">Provenance &amp; Data Tier</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#25334d]/60 text-ink">
+              <tbody className="divide-y divide-line text-ink">
                 {observations.map((o) => (
                   <tr key={o.id}>
                     <td className="py-2 pr-3">
@@ -434,7 +434,7 @@ export default function TradeIntelligencePage() {
                         {o.provenance?.is_demo ? (
                           <DemoBadge isDemo />
                         ) : (
-                          <span className="rounded border border-[#00d084]/40 bg-[#00d084]/12 px-1.5 py-0.5 text-[10px] font-semibold text-brand">
+                          <span className="rounded border border-leaf-line bg-leaf px-1.5 py-0.5 text-[10px] font-semibold text-brand">
                             LIVE DB
                           </span>
                         )}
@@ -453,7 +453,7 @@ export default function TradeIntelligencePage() {
           <LoadingSkeleton rows={3} />
         </div>
       ) : !isAuthenticated ? (
-        <div className="panel mt-6 p-6 text-center text-xs text-muted">
+        <div className="panel mt-6 p-6 text-start text-xs text-muted">
           <p>Sign in to research markets, discover suppliers and prepare outreach drafts.</p>
           <Link href="/auth/login" className="btn-primary mt-3 inline-block px-4 py-2 text-xs">
             Sign In
@@ -544,7 +544,7 @@ export default function TradeIntelligencePage() {
                 </div>
                 {jobOrigin.trim().toUpperCase() === "IN" && jobDest.trim().toUpperCase() === "AE" &&
                   jobHs.trim() === "100630" && jobCategory.trim().toLowerCase() === "rice" && (
-                    <details className="rounded-lg border border-emerald-600/50 p-3 text-sm">
+                    <details className="rounded-lg border border-leaf-line bg-leaf/30 p-3 text-sm">
                       <summary className="cursor-pointer font-semibold">India to UAE · Basmati rice shipment checks</summary>
                       <p className="mt-2">HS 100630 covers milled rice beyond basmati. Confirm the tariff line and processing method before filing.</p>
                       <ol className="mt-2 list-decimal space-y-2 pl-5">
@@ -628,7 +628,7 @@ export default function TradeIntelligencePage() {
               <p className="mt-1 text-xs text-muted">
                 A public email is not proof of opt-in. Enter the actual product and HS code, and confirm consent before creating a draft.
               </p>
-              <div className="mt-2 flex items-start gap-2 rounded-lg border border-[#f59e0b]/40 bg-[#f59e0b]/12 p-3 text-[11px] text-warning">
+              <div className="mt-2 flex items-start gap-2 rounded-lg border border-warning-line bg-warning-surface p-3 text-[11px] text-warning">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
                 <p>{OUTREACH_DISCLAIMER}</p>
               </div>
@@ -681,7 +681,7 @@ export default function TradeIntelligencePage() {
                     type="checkbox"
                     checked={optInVerified}
                     onChange={(e) => setOptInVerified(e.target.checked)}
-                    className="h-4 w-4 accent-[#00d084]"
+                    className="h-4 w-4 accent-brand"
                   />
                   Recipient opt-in verified & opt-out checked
                 </label>
@@ -712,7 +712,7 @@ export default function TradeIntelligencePage() {
                         <div className="mt-3 flex flex-wrap gap-2">
                           {(st === "pending_approval" || st === "draft") && (
                             <>
-                              <label className="flex basis-full items-start gap-2 rounded border border-[#f59e0b]/40 bg-[#f59e0b]/10 p-2 text-[11px] text-ink">
+                              <label className="flex basis-full items-start gap-2 rounded border border-warning-line bg-warning-surface p-2 text-[11px] text-ink">
                                 <input
                                   type="checkbox"
                                   checked={Boolean(approvalChecks[id])}
@@ -722,7 +722,7 @@ export default function TradeIntelligencePage() {
                                       [id]: event.target.checked,
                                     }))
                                   }
-                                  className="mt-0.5 h-4 w-4 shrink-0 accent-[#00d084]"
+                                  className="mt-0.5 h-4 w-4 shrink-0 accent-brand"
                                 />
                                 <span>
                                   I reviewed the recipient, opt-in basis and full message. Approve this single-recipient draft for manual sending.
@@ -739,7 +739,7 @@ export default function TradeIntelligencePage() {
                               <button
                                 type="button"
                                 onClick={() => void handleApproveDraft(id, "reject")}
-                                className="inline-flex min-h-[44px] sm:min-h-[32px] items-center gap-1 rounded border border-rose-500/40 bg-rose-950/50 px-2.5 py-1 text-xs font-medium text-rose-200 hover:bg-rose-900/50"
+                                className="inline-flex min-h-[44px] sm:min-h-[32px] items-center gap-1 rounded border border-danger-line bg-danger-surface px-2.5 py-1 text-xs font-medium text-danger hover:opacity-90"
                               >
                                 <XCircle className="h-3.5 w-3.5" /> Reject
                               </button>

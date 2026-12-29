@@ -380,7 +380,7 @@ export function AskDrawers({
                 <button
                   type="button"
                   onClick={() => onSelectConversation(conv.id)}
-                  className="min-w-0 flex-1 text-left"
+                  className="min-w-0 flex-1 text-start"
                 >
                   <p className="truncate font-semibold text-ink">{conv.title}</p>
                   <p className="text-[11px] text-muted">

@@ -8,6 +8,7 @@ import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
@@ -98,11 +99,20 @@ def _clear_refresh_cookie(response: Response) -> None:
 
 
 def _verify_cookie_csrf_origin(request: Request) -> None:
-    """Reject cross-site cookie-authenticated auth requests from untrusted Origins."""
-    origin = (request.headers.get("origin") or "").strip()
+    """Reject cross-site cookie-authenticated auth requests from untrusted Origins or Referers."""
+    origin = (request.headers.get("origin") or "").strip().rstrip("/")
     if not origin:
-        return
-    allowed = set(get_settings().cors_origin_list)
+        referer = (request.headers.get("referer") or "").strip()
+        if not referer:
+            return
+        parsed = urlsplit(referer)
+        if not parsed.scheme or not parsed.netloc:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Untrusted Referer for cookie-authenticated session request.",
+            )
+        origin = f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
+    allowed = {item.rstrip("/") for item in get_settings().cors_origin_list}
     if origin not in allowed:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

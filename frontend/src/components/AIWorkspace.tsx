@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { BookOpen, Bot, CalendarClock, FileText, History, LayoutDashboard, Menu, PanelLeftClose, PanelLeftOpen, Settings, Workflow, X } from "lucide-react";
+import { ArrowUpRight, BookOpen, Bot, CalendarClock, FileText, History, LayoutDashboard, Menu, PanelLeftClose, PanelLeftOpen, Settings, Workflow, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { ASK_API_BASE } from "@/lib/ask-api";
 import { saveHomeAskDraft } from "@/lib/ask-draft";
@@ -273,14 +273,14 @@ export function AIWorkspace() {
       <small>{date(r.updated_at)}</small></button>)}</div> : <p className="aw-muted">No tasks yet. Run an agent to start research.</p>;
   }
   return <div className={"aw-shell" + (collapsed ? " aw-collapsed" : "")}>
-    <button className="aw-mobile-toggle" type="button" aria-expanded={menu} onClick={() => { setMenu(!menu); setCollapsed(false); }}><Menu size={18} /> Workspace navigation</button>
+    <button className="aw-mobile-toggle" type="button" aria-expanded={menu} onClick={() => { setMenu(!menu); setCollapsed(false); }}><Menu size={20} aria-hidden="true" /> Workspace navigation</button>
     <aside className={"aw-sidebar " + (menu ? "aw-open" : "")} aria-label="AI Workspace navigation">
-      <div className="aw-brand"><Bot size={23} /> {!collapsed && <span>AI Workspace</span>}</div>
+      <div className="aw-brand"><Bot size={20} aria-hidden="true" /> {!collapsed && <span>AI Workspace</span>}</div>
       <button className="aw-collapse" type="button" aria-label={collapsed ? "Expand workspace sidebar" : "Collapse workspace sidebar"}
-        aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button>
+        aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{collapsed ? <PanelLeftOpen size={20} aria-hidden="true" /> : <PanelLeftClose size={20} aria-hidden="true" />}</button>
       <nav>{tabs.map(({ id, label: name, icon: Icon }) => <button key={id} type="button"
-        aria-label={name} title={name} aria-current={tab === id ? "page" : undefined} onClick={() => navigate(id)}><Icon size={18} /> {!collapsed && name}</button>)}</nav>
-      {!collapsed && <><Link href="/ask">Open ASK AI ↗</Link><Link href="/approvals">Approval center ↗</Link></>}
+        aria-label={name} title={name} aria-current={tab === id ? "page" : undefined} onClick={() => navigate(id)}><Icon size={16} strokeWidth={tab === id ? 2.25 : 1.75} aria-hidden="true" /> {!collapsed && name}</button>)}</nav>
+      {!collapsed && <><Link href="/ask" className="inline-flex items-center gap-1">Open ASK AI <ArrowUpRight size={14} aria-hidden="true" /></Link><Link href="/approvals" className="inline-flex items-center gap-1">Approval center <ArrowUpRight size={14} aria-hidden="true" /></Link></>}
     </aside>
     <div className="aw-main">
       <header className="aw-header"><p className="aw-eyebrow">AGROVERSE AI · Research workspace</p>

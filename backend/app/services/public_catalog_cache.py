@@ -28,21 +28,25 @@ class PublicCatalogCache:
         digest = hashlib.sha256(raw).hexdigest()
         return f"agroverse:{_REDIS_NAMESPACE}:v{redis_gen}:{digest}"
 
+    @staticmethod
+    def _redis_enabled(settings) -> bool:
+        return bool(settings.CACHE_ENABLED and settings.REDIS_URL.strip())
+
     def lookup(self, key):
         settings = get_settings()
-        if settings.CACHE_ENABLED and settings.REDIS_URL.strip():
-            redis_gen = cache_get_generation(_REDIS_NAMESPACE)
+        use_redis = self._redis_enabled(settings)
+        redis_gen = cache_get_generation(_REDIS_NAMESPACE) if use_redis else 0
+        if use_redis:
             hit = cache_get(self._redis_key(key, redis_gen))
             if hit is not None:
                 with self._lock:
                     return hit, (self._generation, redis_gen)
         with self._lock:
             entry = self._entries.get(key)
-            if entry and entry[0] > monotonic():
+            if entry and entry[0] > monotonic() and (not use_redis or entry[2] == redis_gen):
                 self._entries.move_to_end(key)
-                return entry[1], (self._generation, cache_get_generation(_REDIS_NAMESPACE) if settings.REDIS_URL.strip() else 0)
+                return entry[1], (self._generation, redis_gen)
             self._entries.pop(key, None)
-            redis_gen = cache_get_generation(_REDIS_NAMESPACE) if settings.REDIS_URL.strip() else 0
             return None, (self._generation, redis_gen)
 
     def store(self, key, value: str, generation):
@@ -51,14 +55,18 @@ class PublicCatalogCache:
             return
         local_gen, redis_gen = generation if isinstance(generation, tuple) else (generation, 0)
         settings = get_settings()
+        use_redis = self._redis_enabled(settings)
         ttl = settings.PUBLIC_CATALOG_CACHE_TTL_SECONDS if settings.CACHE_ENABLED else 0
-        if settings.CACHE_ENABLED and settings.REDIS_URL.strip() and ttl > 0:
+        with self._lock:
+            if local_gen != self._generation:
+                return
+        if use_redis and ttl > 0 and cache_get_generation(_REDIS_NAMESPACE) == redis_gen:
             cache_set(self._redis_key(key, redis_gen), value, ttl_seconds=ttl)
         with self._lock:
             if local_gen != self._generation:
                 return
             effective_ttl = min(self.ttl, ttl) if ttl > 0 else self.ttl
-            self._entries[key] = (monotonic() + effective_ttl, value)
+            self._entries[key] = (monotonic() + effective_ttl, value, redis_gen)
             self._entries.move_to_end(key)
             while len(self._entries) > self.max_entries:
                 self._entries.popitem(last=False)
@@ -68,7 +76,7 @@ class PublicCatalogCache:
             self._generation += 1
             self._entries.clear()
         settings = get_settings()
-        if settings.CACHE_ENABLED and settings.REDIS_URL.strip():
+        if self._redis_enabled(settings):
             cache_bump_generation(_REDIS_NAMESPACE)
 
 

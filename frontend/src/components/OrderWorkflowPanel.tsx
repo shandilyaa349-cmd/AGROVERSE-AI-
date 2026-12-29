@@ -362,7 +362,7 @@ export function OrderWorkflowPanel({
                 key={item.name}
                 className={`flex flex-col justify-between rounded-lg border p-3 text-xs ${
                   match
-                    ? "border-[#00d084]/40 bg-[#00d084]/8"
+                    ? "border-leaf-line bg-leaf"
                     : "border-line bg-canvas/80"
                 }`}
               >
@@ -423,7 +423,7 @@ export function OrderWorkflowPanel({
                           match.attachment_filename || item.name
                         )
                       }
-                      className="inline-flex min-h-[44px] sm:min-h-[30px] items-center gap-1 rounded-lg border border-[#00d084]/40 bg-[#00d084]/12 px-2.5 py-1 text-[11px] font-medium text-brand hover:bg-[#00d084]/20"
+                      className="inline-flex min-h-[44px] sm:min-h-[30px] items-center gap-1 rounded-lg border border-leaf-line bg-leaf px-2.5 py-1 text-[11px] font-medium text-brand hover:opacity-90"
                     >
                       <Download className="h-3 w-3" aria-hidden="true" />
                       File

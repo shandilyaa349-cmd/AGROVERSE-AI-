@@ -417,13 +417,13 @@ function DashboardContent() {
 
   if (!isAuthenticated) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-12 text-center">
+      <div className="mx-auto max-w-3xl px-4 py-12 text-start">
         <div className="panel p-8">
           <h1 className="text-2xl font-bold text-ink">Organization Dashboard</h1>
           <p className="mt-2 text-sm text-muted">
             Sign in to manage your agricultural company profile, listings, saved leads, compliance verification, and quotas.
           </p>
-          <div className="mt-5 flex justify-center gap-3">
+          <div className="mt-5 flex flex-wrap justify-start gap-3">
             <Link href="/auth/login" className="btn-primary min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs">
               Sign In
             </Link>
@@ -521,7 +521,7 @@ function DashboardContent() {
       {myCompany && myCompany.moderation_status !== "approved" && (
         <div
           role="status"
-          className="mt-4 flex items-start gap-2.5 rounded-xl border border-[#f59e0b]/40 bg-[#f59e0b]/12 p-4 text-xs text-warning"
+          className="mt-4 flex items-start gap-2.5 rounded-xl border border-warning-line bg-warning-surface p-4 text-xs text-warning"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
           <div>
@@ -581,7 +581,7 @@ function DashboardContent() {
       )}
 
       {notice && (
-        <div className="mt-4 rounded-lg border border-[#00d084]/40 bg-[#00d084]/12 px-4 py-2 text-xs font-medium text-brand">
+        <div className="mt-4 rounded-lg border border-leaf-line bg-leaf px-4 py-2 text-xs font-medium text-brand">
           {notice}
         </div>
       )}
@@ -603,7 +603,7 @@ function DashboardContent() {
                 Complete these steps to maximize buyer/supplier trust and visibility.
               </p>
             </div>
-            <span className="rounded border border-[#00d084]/35 bg-[#00d084]/12 px-2.5 py-1 font-mono text-xs font-semibold text-brand">
+            <span className="rounded border border-leaf-line bg-leaf px-2.5 py-1 font-mono text-xs font-semibold text-brand">
               {checklist.filter((c) => c.done).length}/{checklist.length} completed
             </span>
           </div>
@@ -613,7 +613,7 @@ function DashboardContent() {
                 key={item.label}
                 className={`rounded-lg border p-3 text-xs ${
                   item.done
-                    ? "border-[#00d084]/35 bg-[#00d084]/10"
+                    ? "border-leaf-line bg-leaf"
                     : "border-line bg-canvas"
                 }`}
               >
@@ -644,21 +644,21 @@ function DashboardContent() {
       )}
 
       {quota && (
-        <section className="mt-6 grid gap-4 sm:grid-cols-3">
-          <div className="panel p-4 text-xs">
+        <section aria-label="Organization usage quotas" className="mt-6 grid divide-y divide-line border-y border-line py-2 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          <div className="py-3 text-xs sm:pe-6">
             <p className="text-muted">Daily AI / Research Jobs</p>
             <p className="mt-1 text-lg font-bold text-ink">
               {quota.daily_ai_jobs_used} / {quota.daily_ai_jobs_limit}
             </p>
           </div>
-          <div className="panel p-4 text-xs">
+          <div className="py-3 text-xs sm:px-6">
             <p className="text-muted">Evidence Storage Used</p>
             <p className="mt-1 text-lg font-bold text-ink">
               {(quota.storage_bytes_used / (1024 * 1024)).toFixed(2)} MB /{" "}
               {(quota.storage_bytes_limit / (1024 * 1024)).toFixed(0)} MB
             </p>
           </div>
-          <div className="panel p-4 text-xs">
+          <div className="py-3 text-xs sm:ps-6">
             <p className="text-muted">Daily RFQ Usage / Cap</p>
             <p className="mt-1 text-lg font-bold text-brand">
               {quota.daily_rfqs_used ?? 0} / {quota.daily_rfqs_limit}
@@ -792,7 +792,7 @@ function DashboardContent() {
                     type="checkbox"
                     checked={compCategories.includes(c.slug)}
                     onChange={() => toggleCompanyCategory(c.slug)}
-                    className="accent-[#00d084]"
+                    className="accent-brand"
                   />
                   <span className="truncate">{c.name}</span>
                 </label>
@@ -831,7 +831,7 @@ function DashboardContent() {
                 {compMarkets.map((m) => (
                   <span
                     key={m}
-                    className="inline-flex items-center gap-1 rounded border border-[#00d084]/35 bg-[#00d084]/12 px-2 py-0.5 text-xs text-brand"
+                    className="inline-flex items-center gap-1 rounded border border-leaf-line bg-leaf px-2 py-0.5 text-xs text-brand"
                   >
                     {getCountryName(m)}
                     <button
@@ -866,7 +866,7 @@ function DashboardContent() {
           <div className="space-y-3 rounded-lg border border-line bg-canvas p-3">
             {companyType !== "supplier" && (
               <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-ink">
-                <input type="checkbox" checked={showPublicRfqs} onChange={(e) => setShowPublicRfqs(e.target.checked)} className="accent-[#00d084]" />
+                <input type="checkbox" checked={showPublicRfqs} onChange={(e) => setShowPublicRfqs(e.target.checked)} className="accent-brand" />
                 Associate public RFQs with this company profile
               </label>
             )}
@@ -875,7 +875,7 @@ function DashboardContent() {
                 type="checkbox"
                 checked={showContactPublicly}
                 onChange={(e) => setShowContactPublicly(e.target.checked)}
-                className="accent-[#00d084]"
+                className="accent-brand"
               />
               Show public contact email &amp; phone on storefront
             </label>
@@ -993,7 +993,7 @@ function DashboardContent() {
                       type="button"
                       aria-label="Remove saved lead"
                       onClick={() => void handleDeleteLead(lead.id)}
-                      className="min-h-[36px] min-w-[36px] rounded p-1.5 text-muted hover:bg-rose-950/50 hover:text-danger"
+                      className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded p-2 text-muted hover:bg-danger-surface hover:text-danger"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -1306,7 +1306,7 @@ function DashboardContent() {
                       type="checkbox"
                       checked={prodCerts.includes(cert)}
                       onChange={() => toggleProdCert(cert)}
-                      className="accent-[#00d084]"
+                      className="accent-brand"
                     />
                     {cert}
                   </label>
@@ -1391,7 +1391,7 @@ function DashboardContent() {
                       <button
                         type="button"
                         onClick={() => void handleDeleteProduct(p.id, p.title)}
-                        className="inline-flex min-h-[44px] sm:min-h-[32px] items-center gap-1 rounded border border-rose-500/40 bg-rose-950/50 px-2.5 py-1 text-[11px] font-medium text-rose-200 hover:bg-rose-900/50"
+                        className="inline-flex min-h-[44px] sm:min-h-[32px] items-center gap-1 rounded border border-danger-line bg-danger-surface px-2.5 py-1 text-[11px] font-medium text-danger hover:opacity-90"
                       >
                         <Trash2 className="h-3 w-3" aria-hidden="true" />
                         Delete

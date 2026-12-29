@@ -66,11 +66,18 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     const installed = () => setInstallEvent(null);
     const viewport = window.visualViewport;
     const resizeViewport = () => {
-      const editing = document.activeElement instanceof HTMLElement &&
-        (document.activeElement.matches("input, textarea, [contenteditable='true']"));
+      const active = document.activeElement;
+      const editing = active instanceof HTMLElement && (
+        active.matches("textarea, select, [contenteditable='true']") ||
+        (active instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit", "reset", "file", "range", "color"].includes(active.type))
+      );
       const inset = editing && viewport ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0;
-      document.documentElement.style.setProperty("--keyboard-inset", `${inset > 120 ? inset : 0}px`);
-      document.documentElement.toggleAttribute("data-keyboard-open", inset > 120);
+      const keyboardOpen = inset > 120;
+      document.documentElement.style.setProperty("--keyboard-inset", `${keyboardOpen ? Math.round(inset) : 0}px`);
+      document.documentElement.toggleAttribute("data-keyboard-open", keyboardOpen);
+      if (keyboardOpen && active instanceof HTMLElement) {
+        active.scrollIntoView({ block: "nearest", behavior: "auto" });
+      }
     };
     const focusViewport = () => window.requestAnimationFrame(resizeViewport);
     viewport?.addEventListener("resize", resizeViewport);
@@ -128,7 +135,7 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
       {isOffline && (
         <div
           role="status"
-          className="border-b border-[#f59e0b]/40 bg-[#f59e0b]/15 px-4 py-2 text-center text-xs font-medium text-warning"
+          className="border-b border-warning-line bg-warning-surface px-4 py-2 text-center text-xs font-medium text-warning"
         >
           <span className="inline-flex items-center gap-1.5">
             <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />

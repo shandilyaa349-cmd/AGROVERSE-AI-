@@ -7,6 +7,7 @@ import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type { HelpArticle } from "@/lib/support";
 import { PublicInfo } from "./PublicInfo";
+import { ErrorBanner } from "@/components/StateFeedback";
 
 type Answer = { answer: string | null; sources: { slug: string; title: string }[] };
 
@@ -124,14 +125,15 @@ export function HelpCenter() {
 export function ArticleView({ slug }: { slug: string }) {
   const { isAuthenticated } = useAuth();
   const [article, setArticle] = useState<HelpArticle | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<unknown>(null);
+  const [retry, setRetry] = useState(0);
   const [notice, setNotice] = useState("");
   useEffect(() => {
     let active = true;
     apiFetch<HelpArticle>("/support/articles/" + encodeURIComponent(slug), { auth: false })
-      .then(a => { if (active) setArticle(a); }).catch(err => { if (active) setError(err instanceof Error ? err.message : "Article unavailable."); });
+      .then(a => { if (active) setArticle(a); }).catch(err => { if (active) setError(err); });
     return () => { active = false; };
-  }, [slug]);
+  }, [slug, retry]);
   async function vote(helpful: boolean) {
     try {
       await apiFetch("/support/articles/" + encodeURIComponent(slug) + "/vote", { method: "POST", body: JSON.stringify({ helpful }) });
@@ -139,7 +141,7 @@ export function ArticleView({ slug }: { slug: string }) {
     } catch (err) { setNotice(err instanceof Error ? err.message : "Could not save feedback."); }
   }
   return <PublicInfo title={article?.title || "Help article"} intro={article?.category || "AGROVERSE help library"}>
-    {error ? <p role="alert">{error}</p> : !article ? <p role="status">Loading article…</p> :
+    {error ? <ErrorBanner error={error} onRetry={() => { setError(null); setArticle(null); setRetry(n => n + 1); }} /> : !article ? <p role="status">Loading article…</p> :
       <section><p className="whitespace-pre-wrap">{article.body}</p><p>Updated {new Date(article.updated_at).toLocaleDateString()}</p>
         {isAuthenticated && <div className="flex flex-wrap gap-2"><span>Was this helpful?</span>
           <button className="btn-secondary" onClick={() => vote(true)}>Yes</button>

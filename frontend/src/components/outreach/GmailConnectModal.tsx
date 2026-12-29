@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, ExternalLink, KeyRound, Mail, Trash2, X } from "lucide-react";
+import { CheckCircle2, ExternalLink, KeyRound, Loader2, Mail, Trash2, X } from "lucide-react";
 import { askApi } from "@/lib/ask-api";
 import type { GmailConnectionStatus } from "@/lib/ask-types";
 import { useDialogFocus } from "@/lib/use-dialog-focus";
@@ -120,9 +120,9 @@ export function GmailConnectModal({
       role="dialog"
       aria-modal="true"
       aria-label="Connect Gmail OAuth"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain bg-black/70 p-4 backdrop-blur-sm"
     >
-      <div className="w-full max-w-lg rounded-xl border border-line bg-paper p-5 text-xs text-ink shadow-2xl">
+      <div className="my-auto max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-xl border border-line bg-paper p-5 text-xs text-ink shadow-2xl">
         <div className="flex items-start justify-between gap-3 border-b border-line pb-3">
           <div>
             <h2 className="flex items-center gap-2 text-base font-bold text-ink">
@@ -167,7 +167,7 @@ export function GmailConnectModal({
                   type="button"
                   disabled={saving}
                   onClick={() => void handleDisconnect()}
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-950/50 px-2.5 py-1 text-[11px] font-medium text-rose-200 hover:bg-rose-900/50 disabled:opacity-50"
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-danger-line bg-danger-surface px-2.5 py-1 text-[11px] font-medium text-danger hover:opacity-90 disabled:opacity-50"
                 >
                   <Trash2 className="h-3 w-3" /> Disconnect
                 </button>
@@ -187,14 +187,14 @@ export function GmailConnectModal({
               placeholder="Google OAuth Client ID (gmail_client_id)"
               value={clientId}
               onChange={(e) => setClientId(e.target.value)}
-              className="modal-input-dark w-full rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink placeholder:text-muted focus:border-[#00d084] focus:outline-none"
+              className="modal-input-dark w-full rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink placeholder:text-muted focus:border-brand focus:outline-none"
             />
             <input
               type="password"
               placeholder="Google OAuth Client Secret (gmail_client_secret)"
               value={clientSecret}
               onChange={(e) => setClientSecret(e.target.value)}
-              className="modal-input-dark w-full rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink placeholder:text-muted focus:border-[#00d084] focus:outline-none"
+              className="modal-input-dark w-full rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink placeholder:text-muted focus:border-brand focus:outline-none"
             />
           </div>
           <input
@@ -202,14 +202,14 @@ export function GmailConnectModal({
             placeholder="Optional Refresh Token (gmail_refresh_token)"
             value={refreshToken}
             onChange={(e) => setRefreshToken(e.target.value)}
-            className="modal-input-dark w-full rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink placeholder:text-muted focus:border-[#00d084] focus:outline-none"
+            className="modal-input-dark w-full rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink placeholder:text-muted focus:border-brand focus:outline-none"
           />
           <input
             type="password"
             placeholder="Optional Access Token (gmail_access_token for localhost testing)"
             value={accessToken}
             onChange={(e) => setAccessToken(e.target.value)}
-            className="modal-input-dark w-full rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink placeholder:text-muted focus:border-[#00d084] focus:outline-none"
+            className="modal-input-dark w-full rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink placeholder:text-muted focus:border-brand focus:outline-none"
           />
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
@@ -225,17 +225,19 @@ export function GmailConnectModal({
             <div className="flex gap-2">
               <button
                 type="button"
+                disabled={saving}
                 onClick={() => void refresh()}
-                className="min-h-[38px] rounded-lg border border-line bg-elevated px-3 py-1.5 text-xs font-medium text-ink hover:bg-leaf"
+                className="min-h-[38px] rounded-lg border border-line bg-elevated px-3 py-1.5 text-xs font-medium text-ink hover:bg-leaf disabled:opacity-50"
               >
                 Refresh Status
               </button>
               <button
                 type="submit"
+                aria-busy={saving}
                 disabled={saving}
-                className="min-h-[38px] rounded-lg bg-[#00d084] px-3 py-1.5 text-xs font-semibold text-[#052e1e] hover:bg-[#10b981] disabled:opacity-50"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-action px-3 py-1.5 text-xs font-semibold text-action-ink hover:bg-action-hover disabled:opacity-50"
               >
-                {saving ? "Saving…" : "Save to Vault"}
+                {saving ? <><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> Saving…</> : "Save to Vault"}
               </button>
             </div>
           </div>

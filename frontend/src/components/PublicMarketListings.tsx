@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
+import { ArrowUpRight } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 
 type Source = { supplier: string; source_url: string; checked_at: string };
@@ -68,8 +69,8 @@ export function PublicMarketListings({ kind, data }: { kind: "notices" | "suppli
     <p className="mb-3 text-xs text-muted">External public sources · independently checked · not AGROVERSE listings</p>
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {items.map((item, index) => <article className="panel flex flex-col gap-2 p-4" key={`${item.source_url}-${index}`}>
-        {kind === "products" && <figure><Image src="/thumbs/commodity-rice.webp" alt="" width={384} height={160}
-          className="h-32 w-full rounded-lg object-cover" unoptimized />
+        {kind === "products" && <figure className="space-y-1"><Image src="/thumbs/commodity-rice.webp" alt="" width={384} height={384}
+          className="aspect-[4/3] w-full rounded-[var(--radius-control)] bg-elevated object-cover object-center" unoptimized />
           <figcaption className="text-xs text-muted">Illustrative rice image</figcaption></figure>}
         {"title" in item ? <>
           <span className="text-xs font-semibold text-brand">Public procurement · {item.source}</span>
@@ -84,7 +85,7 @@ export function PublicMarketListings({ kind, data }: { kind: "notices" | "suppli
         </>}
         <p className="text-xs text-muted">Checked {checked(item.checked_at)}</p>
         {safeLink(item.source_url) && <a href={safeLink(item.source_url)} target="_blank" rel="noopener noreferrer"
-          className="mt-auto text-sm font-semibold text-brand underline">Open original source ↗</a>}
+          className="mt-auto inline-flex items-center gap-1 text-sm font-semibold text-brand underline">Open original source <ArrowUpRight className="h-4 w-4" aria-hidden="true" /></a>}
       </article>)}
     </div>
   </div>;

@@ -14,6 +14,7 @@ export default function CategoriesPage() {
   const [categories, setCategories] = useState<CategoryOut[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -32,7 +33,7 @@ export default function CategoriesPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [retryCount]);
 
   const merged = AG_CATEGORIES.map((local) => {
     const remote = categories.find((c) => c.slug === local.slug);
@@ -59,7 +60,14 @@ export default function CategoriesPage() {
 
       {error ? (
         <div className="mb-6">
-          <ErrorBanner error={error} />
+          <ErrorBanner
+            error={error}
+            onRetry={() => {
+              setError(null);
+              setLoading(true);
+              setRetryCount((n) => n + 1);
+            }}
+          />
         </div>
       ) : null}
 
@@ -75,9 +83,10 @@ export default function CategoriesPage() {
                     <Image
                       src={`/commodity-${categoryPhoto[cat.slug]}.webp`}
                       alt={`Illustrative produce for ${cat.name}`}
-                      width={418}
-                      height={418}
-                      sizes="(max-width: 640px) 100vw, 33vw"
+                      width={640}
+                      height={640}
+                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                      loading="lazy"
                     />
                   </div>
                 )}
@@ -102,7 +111,7 @@ export default function CategoriesPage() {
                       <Link
                         key={code}
                         href={`/products?hs_code=${encodeURIComponent(code)}`}
-                        className="rounded border border-[#f59e0b]/40 bg-[#f59e0b]/12 px-2 py-0.5 font-mono text-[11px] font-semibold text-warning hover:bg-[#f59e0b]/22"
+                        className="rounded border border-warning-line bg-warning-surface px-2 py-0.5 font-mono text-[11px] font-semibold text-warning hover:opacity-90"
                       >
                         HS {code}
                       </Link>
@@ -122,19 +131,20 @@ export default function CategoriesPage() {
                 </div>
               </div>
 
-              <div className="mt-4 flex items-center justify-between border-t border-line pt-3">
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-line pt-3">
                 <Link
                   href={`/products?category=${cat.slug}`}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-brand hover:text-brand hover:underline"
+                  className="inline-flex min-h-[36px] min-w-0 items-center gap-1.5 text-xs font-semibold text-brand hover:text-brand hover:underline"
                 >
-                  Browse {cat.name}
-                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Browse {cat.name}</span>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 </Link>
                 <Link
                   href={`/rfqs?category=${cat.slug}`}
-                  className="inline-flex min-h-[36px] items-center text-xs font-medium text-warning hover:underline"
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap text-xs font-medium text-warning hover:underline"
                 >
-                  Buying Leads →
+                  <span>Buying Leads</span>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 </Link>
               </div>
             </article>

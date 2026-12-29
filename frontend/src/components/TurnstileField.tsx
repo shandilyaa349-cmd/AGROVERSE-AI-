@@ -138,7 +138,7 @@ export function TurnstileField({
   if (!TURNSTILE_SITE_KEY) return null;
 
   return (
-    <div className="rounded-lg border border-[#cfd3c7] bg-canvas/70 p-3 text-xs">
+    <div className="rounded-lg border border-line bg-canvas/70 p-3 text-xs">
       <div className="mb-2 flex items-center gap-1.5 font-medium text-ink">
         <Shield className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
         Bot protection challenge

@@ -14,18 +14,19 @@ export function CommodityImage({
   detail?: boolean;
 }) {
   const subject = matchCommodityImage(title, hsCode, categorySlug);
-  const isPulp = subject?.key === "mango-pulp";
-  const src = subject && ("src" in subject ? subject.src : `/commodity-${subject.key}.webp`);
+  const src = subject ? `/commodity-${subject.key}.webp` : undefined;
 
   return (
     <figure className={detail ? "commodity-media commodity-media-detail" : "commodity-media"}>
       {src && subject ? (
         <Image
           src={detail ? src : commodityThumbnail(subject.key)}
-          alt={`Illustrative photograph of ${subject.key.replace("-", " ")}`}
-          width={detail && isPulp ? 1254 : detail ? 418 : 384}
-          height={detail && isPulp ? 1254 : detail ? 418 : 384}
+          alt={`Illustrative photograph of ${subject.key.replaceAll("-", " ")}`}
+          width={detail ? 640 : 384}
+          height={detail ? 640 : 384}
           sizes={detail ? "(max-width: 1023px) calc(100vw - 48px), (max-width: 1152px) 55vw, 600px" : undefined}
+          loading={detail ? "eager" : "lazy"}
+          decoding="async"
           unoptimized={!detail}
           className="commodity-generated-photo"
         />

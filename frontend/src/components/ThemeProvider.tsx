@@ -66,7 +66,7 @@ export function ThemePicker({ compact = false }: { compact?: boolean }) {
   const { preference, setPreference } = useContext(ThemeContext);
   const Icon = preference === "dark" ? Moon : preference === "light" ? Sun : Monitor;
   return <label className={compact ? "theme-picker is-compact" : "theme-picker"}>
-    <Icon size={19} aria-hidden="true" />
+    <Icon size={20} aria-hidden="true" />
     <span className={compact ? "sr-only" : undefined}>Appearance</span>
     <select aria-label="Appearance" value={preference}
       onChange={event => setPreference(validPreference(event.target.value))}>

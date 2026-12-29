@@ -43,7 +43,7 @@ export function AskPriceComparison({ rows, canDraft }: { rows: PublicPriceRow[];
     <h2 className="text-lg font-semibold text-ink">Compare published prices</h2>
     <p className="mt-1 text-sm text-muted">Select up to four matching listings. Prices are indicative and exclude unlisted charges.</p>
     <div className="mt-3 overflow-x-auto" role="region" aria-label="Published price listings" tabIndex={0}>
-      <table className="w-full text-left text-sm">
+      <table className="w-full text-start text-sm">
         <thead><tr>{["Select", "Supplier / source", "Product", "Price", "MOQ", "Basis", "Checked", "Actions"].map(h => <th key={h} scope="col" className="p-2">{h}</th>)}</tr></thead>
         <tbody>{rows.map((row, i) => {
           const href = sourceUrl(row.source_url);

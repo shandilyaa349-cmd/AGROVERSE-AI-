@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { AlertCircle, Inbox, RefreshCw } from "lucide-react";
+import { AlertCircle, Inbox, RefreshCw, WifiOff } from "lucide-react";
 import { ApiClientError } from "@/lib/api";
 import { isTemporaryConnectionError } from "@/lib/connection-recovery";
 
@@ -51,7 +51,7 @@ export function EmptyState({
 }) {
   return (
     <div className="panel empty-state flex flex-col items-center justify-center px-6 py-12 text-center">
-      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-[#00d084]/30 bg-[#00d084]/12 text-brand">
+      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-leaf-line bg-leaf text-leaf-ink">
         <Inbox className="h-6 w-6" aria-hidden="true" />
       </div>
       <h3 className="text-base font-semibold text-ink">{title}</h3>
@@ -81,7 +81,9 @@ export function ErrorBanner({
       <div role="status" aria-live="polite" className="rounded-xl border border-line bg-canvas p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
-            <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-elevated text-xl">🛠️</span>
+            <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-line bg-elevated text-muted">
+              <WifiOff className="h-5 w-5" />
+            </span>
             <div>
               <p className="font-semibold text-ink">{serviceError ? "Service temporarily unavailable" : "Connection interrupted"}</p>
               <p className="mt-1 text-sm text-muted">
@@ -122,7 +124,7 @@ export function ErrorBanner({
           <button
             type="button"
             onClick={onRetry}
-            className="btn-secondary !min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
+            className="btn-secondary min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-2 px-3 py-1.5 text-xs"
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             Retry

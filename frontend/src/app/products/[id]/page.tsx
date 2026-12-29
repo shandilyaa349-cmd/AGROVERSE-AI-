@@ -179,8 +179,8 @@ export default function ProductDetailPage() {
 
           {/* Structured Quick Details */}
           <div className="mt-4 overflow-x-auto rounded-lg border border-line">
-            <table className="w-full text-left text-xs">
-              <tbody className="divide-y divide-[#25334d]">
+            <table className="w-full text-start text-xs">
+              <tbody className="divide-y divide-line">
                 <tr className="bg-canvas">
                   <th className="w-40 px-3 py-2 font-semibold text-muted">HS Code</th>
                   <td className="px-3 py-2 font-mono text-ink">{product.hs_code}</td>
@@ -222,7 +222,7 @@ export default function ProductDetailPage() {
                 <Link
                   key={cert}
                   href={`/products?certification=${encodeURIComponent(cert)}${product.is_demo ? "&include_demo=true" : ""}`}
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-full border border-[#00d084]/40 bg-[#00d084]/12 px-3 py-1 text-xs font-medium text-brand hover:bg-[#00d084]/20"
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-full border border-leaf-line bg-leaf px-3 py-1 text-xs font-medium text-leaf-ink hover:opacity-90"
                 >
                   <ShieldCheck className="h-3.5 w-3.5" /> {cert}
                 </Link>

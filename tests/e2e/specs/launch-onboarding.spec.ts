@@ -13,7 +13,7 @@ test("mobile buyer registration and first-use setup", async ({ page }) => {
   await page.getByLabel(/Password \(minimum/).fill("StrongAgriPass!2026");
   await page.getByRole("button", { name: "Show password" }).click();
   await expect(page.getByLabel(/Password \(minimum/)).toHaveAttribute("type", "text");
-  await page.getByRole("button", { name: /Create Account & Continue/ }).click();
+  await page.getByRole("button", { name: /^Create account$/i }).click();
   await expect(page.getByRole("heading", { name: "Set up your workspace" })).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByLabel("Business legal name")).toBeVisible();

@@ -107,7 +107,7 @@ export function HomeSourcingSearch() {
         <div className="home-suggestion-grid">
           {QUESTIONS.map((question) => (
             <button type="button" key={question} onClick={() => chooseQuestion(question)}>
-              <span>{question}</span><CornerDownLeft size={17} aria-hidden="true" />
+              <span>{question}</span><CornerDownLeft size={16} aria-hidden="true" />
             </button>
           ))}
         </div>

@@ -373,8 +373,8 @@ export default function OutreachPage() {
 
   if (!isAuthenticated) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-16 text-center sm:px-6">
-        <Users className="mx-auto h-10 w-10 text-brand" />
+      <div className="mx-auto max-w-3xl px-4 py-16 text-start sm:px-6">
+        <Users className="h-10 w-10 text-brand" />
         <h1 className="mt-4 text-3xl font-bold text-ink">Sales & Outreach workspace</h1>
         <p className="mt-2 text-sm text-muted">Sign in to research prospects, manage campaigns, and review approval-gated messages.</p>
         <Link href="/auth/login" className="btn-primary mt-6 inline-flex">Sign in</Link>
@@ -430,7 +430,7 @@ export default function OutreachPage() {
       </div>
 
       {error ? <div className="mt-5"><ErrorBanner error={error} /></div> : null}
-      {notice ? <div className="mt-5 rounded-lg border border-[#00d084]/40 bg-[#00d084]/12 px-4 py-3 text-sm font-medium text-brand">{notice}</div> : null}
+      {notice ? <div className="mt-5 rounded-lg border border-leaf-line bg-leaf px-4 py-3 text-sm font-medium text-brand">{notice}</div> : null}
 
       <div className="mt-6 grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {[
@@ -517,7 +517,7 @@ export default function OutreachPage() {
 
         {prospects.length === 0 ? <EmptyState title="No prospects match" description="Run a marketplace discovery, import from ASK, or clear CRM filters." /> : (
           <>
-            <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[780px] text-left text-sm"><thead className="text-xs uppercase tracking-wide text-muted"><tr><th className="pb-3">Company</th><th className="pb-3">Contact</th><th className="pb-3">Evidence &amp; Opt-In</th><th className="pb-3">Stage</th><th className="pb-3">Actions</th></tr></thead><tbody className="divide-y divide-[#25334d]">{prospects.map((prospect) => <tr key={prospect.id} className={selectedProspect === prospect.id ? "bg-[#00d084]/5" : ""}><td className="py-3"><label className="flex items-center gap-3"><input type="radio" name="prospect" checked={selectedProspect === prospect.id} onChange={() => setSelectedProspect(prospect.id)} /><span><span className="block font-medium text-ink">{prospect.company_name}</span><span className="text-xs text-muted">{prospect.country || "Country not recorded"} · {prospect.role} · {prospect.category_slug || "Agriculture"}</span></span></label></td><td className="py-3 text-muted">{prospect.contact_email || "No published email"}<span className="block text-xs text-muted">{prospect.contact_name || "Contact not asserted"}</span></td><td className="py-3"><div className="flex flex-wrap items-center gap-1.5"><StatusPill label={prospect.contact_status} /><span className={`rounded px-2 py-0.5 text-[11px] font-medium ${prospect.opt_in_verified ? "border border-[#00d084]/40 bg-[#00d084]/12 text-brand" : "border border-line bg-elevated text-muted"}`}>{prospect.opt_in_verified ? "Opt-in verified" : "Opt-in pending"}</span></div></td><td className="py-3 text-muted">{prospect.stage}</td><td className="py-3"><button type="button" onClick={() => setVerifyProspect(prospect)} className="btn-secondary min-h-[40px] sm:min-h-[32px] px-2.5 py-1 text-xs">Verify / Evidence</button></td></tr>)}</tbody></table></div>
+            <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[780px] text-start text-sm"><thead className="text-xs uppercase tracking-wide text-muted"><tr><th className="pb-3">Company</th><th className="pb-3">Contact</th><th className="pb-3">Evidence &amp; Opt-In</th><th className="pb-3">Stage</th><th className="pb-3">Actions</th></tr></thead><tbody className="divide-y divide-line">{prospects.map((prospect) => <tr key={prospect.id} className={selectedProspect === prospect.id ? "bg-leaf/50" : ""}><td className="py-3"><label className="flex items-center gap-3"><input type="radio" name="prospect" checked={selectedProspect === prospect.id} onChange={() => setSelectedProspect(prospect.id)} /><span><span className="block font-medium text-ink">{prospect.company_name}</span><span className="text-xs text-muted">{prospect.country || "Country not recorded"} · {prospect.role} · {prospect.category_slug || "Agriculture"}</span></span></label></td><td className="py-3 text-muted">{prospect.contact_email || "No published email"}<span className="block text-xs text-muted">{prospect.contact_name || "Contact not asserted"}</span></td><td className="py-3"><div className="flex flex-wrap items-center gap-1.5"><StatusPill label={prospect.contact_status} /><span className={`rounded px-2 py-0.5 text-[11px] font-medium ${prospect.opt_in_verified ? "border border-leaf-line bg-leaf text-brand" : "border border-line bg-elevated text-muted"}`}>{prospect.opt_in_verified ? "Opt-in verified" : "Opt-in pending"}</span></div></td><td className="py-3 text-muted">{prospect.stage}</td><td className="py-3"><button type="button" onClick={() => setVerifyProspect(prospect)} className="btn-secondary min-h-[40px] sm:min-h-[32px] px-2.5 py-1 text-xs">Verify / Evidence</button></td></tr>)}</tbody></table></div>
             <div className="mt-3 flex items-center justify-between border-t border-line pt-3 text-xs text-muted">
               <span>Showing {prospectOffset + 1}-{Math.min(prospectOffset + prospects.length, prospectTotal)} of {prospectTotal}</span>
               <div className="flex gap-2">
@@ -599,7 +599,7 @@ export default function OutreachPage() {
                   </button>
                 )}
                 {["draft", "pending_approval", "approved", "failed"].includes(draft.status) && (
-                  <button type="button" onClick={() => void updateDraft(draft.id, "reject")} className="inline-flex min-h-[40px] sm:min-h-[34px] items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-950/50 px-3 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-900/50">
+                  <button type="button" onClick={() => void updateDraft(draft.id, "reject")} className="inline-flex min-h-[40px] sm:min-h-[34px] items-center gap-1.5 rounded-lg border border-danger-line bg-danger-surface px-3 py-1.5 text-xs font-medium text-danger hover:opacity-90">
                     <XCircle className="h-3.5 w-3.5" /> Reject
                   </button>
                 )}

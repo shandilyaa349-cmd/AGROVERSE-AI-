@@ -22,8 +22,13 @@ test("matches normalized HS codes and ships the corresponding thumbnails", () =>
     ["Black pepper", "0904 11", "spices", "black-pepper"],
     ["Mung beans", "071331", "pulses", "mung"],
     ["Mango pulp", "200799", "fruits", "mango-pulp"],
+    ["Pearl millet (bajra)", "100821", "grains", "millets"],
+    ["Fresh pomegranates", "081090", "fruits", "pomegranate"],
+    ["Malting barley", "100390", "grains", "barley"],
+    ["Certified planting seeds", "120991", "seeds", "planting-seeds"],
   ]) {
     assert.equal(matchCommodityImage(title, hs, category)?.key, key);
+    assert.ok(existsSync(new URL(`../../public/commodity-${key}.webp`, import.meta.url)));
     assert.ok(existsSync(new URL(`../../public/thumbs/commodity-${key}.webp`, import.meta.url)));
   }
 });

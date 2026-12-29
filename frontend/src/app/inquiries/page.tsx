@@ -27,9 +27,9 @@ export default function InquiriesPage() {
   if (loading) return <LoadingSkeleton rows={3} />;
   if (!isAuthenticated) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-12 text-center">
+      <div className="mx-auto max-w-3xl px-4 py-12 text-start">
         <div className="panel p-8">
-          <MessageSquare className="mx-auto h-10 w-10 text-brand" />
+          <MessageSquare className="h-10 w-10 text-brand" />
           <h1 className="mt-3 text-2xl font-bold text-ink">
             Private Inquiries &amp; Negotiation
           </h1>
@@ -116,10 +116,10 @@ function Inbox() {
                   scroll={false}
                   aria-current={inq.id === selectedId ? "page" : undefined}
                   href={`/inquiries?thread=${encodeURIComponent(inq.id)}`}
-                  className={`block w-full rounded-lg border p-3 text-left text-xs transition-colors ${
+                  className={`block w-full rounded-lg border p-3 text-start text-xs transition-colors ${
                     selectedId === inq.id
-                      ? "border-[#00d084]/50 bg-[#00d084]/12"
-                      : "border-line bg-canvas hover:border-[#00d084]/40 hover:bg-elevated"
+                      ? "border-leaf-line bg-leaf"
+                      : "border-line bg-canvas hover:border-leaf-line hover:bg-elevated"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -128,7 +128,7 @@ function Inbox() {
                     </span>
                     <div className="flex shrink-0 items-center gap-1.5">
                       {unread > 0 && inq.id !== selectedId && (
-                        <span className="rounded-full bg-[#f59e0b] px-1.5 py-0.5 text-[10px] font-bold text-[#1f1300]">
+                        <span className="rounded-full bg-amber-brand px-1.5 py-0.5 text-[10px] font-bold text-amber-ink">
                           {unread}
                         </span>
                       )}
@@ -329,7 +329,7 @@ function ThreadPanel({
             {threadItem.product_id && (
               <Link
                 href={`/products/${threadItem.product_id}`}
-                className="inline-flex items-center gap-1 rounded border border-line bg-canvas px-2 py-0.5 text-[11px] font-medium text-brand hover:border-[#00d084]"
+                className="inline-flex items-center gap-1 rounded border border-line bg-canvas px-2 py-0.5 text-[11px] font-medium text-brand hover:border-leaf-line"
               >
                 <Package className="h-3 w-3" aria-hidden="true" />
                 {threadItem.product_title || "Linked Product"}
@@ -339,7 +339,7 @@ function ThreadPanel({
             {threadItem.rfq_id && (
               <Link
                 href={`/rfqs/${threadItem.rfq_id}`}
-                className="inline-flex items-center gap-1 rounded border border-[#f59e0b]/40 bg-[#f59e0b]/12 px-2 py-0.5 text-[11px] font-medium text-warning hover:bg-[#f59e0b]/20"
+                className="inline-flex items-center gap-1 rounded border border-warning-line bg-warning-surface px-2 py-0.5 text-[11px] font-medium text-warning hover:opacity-90"
               >
                 <ClipboardList className="h-3 w-3" aria-hidden="true" />
                 {threadItem.rfq_title || "Linked RFQ"}
@@ -384,7 +384,7 @@ function ThreadPanel({
                 key={m.id}
                 className={`max-w-[85%] rounded-lg p-3 text-xs ${
                   mine
-                    ? "ml-auto border border-[#00d084]/40 bg-[#00d084]/15 text-ink"
+                    ? "ml-auto border border-leaf-line bg-leaf text-ink"
                     : "border border-line bg-canvas text-ink"
                 }`}
               >
@@ -395,7 +395,7 @@ function ThreadPanel({
                     onClick={() =>
                       void handleDownloadAttachment(m.attachment_file_id!, m.attachment_filename)
                     }
-                    className="mt-2 inline-flex min-h-[34px] items-center gap-1 rounded border border-line bg-paper px-2.5 py-1 text-[11px] font-medium text-brand hover:border-[#00d084]"
+                    className="mt-2 inline-flex min-h-[34px] items-center gap-1 rounded border border-line bg-paper px-2.5 py-1 text-[11px] font-medium text-brand hover:border-leaf-line"
                   >
                     <Download className="h-3 w-3" aria-hidden="true" />
                     {m.attachment_filename || "Download Attachment"}
@@ -418,7 +418,7 @@ function ThreadPanel({
       ) : (
         <form onSubmit={handleSend} className="mt-4 space-y-2 border-t border-line pt-3">
           {stagedFile && (
-            <div className="flex items-center justify-between rounded border border-[#00d084]/40 bg-[#00d084]/12 px-3 py-1.5 text-xs text-brand">
+            <div className="flex items-center justify-between rounded border border-leaf-line bg-leaf px-3 py-1.5 text-xs text-brand">
               <span className="truncate">Attached: {stagedFile.original_filename}</span>
               <button
                 type="button"

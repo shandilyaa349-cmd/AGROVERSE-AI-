@@ -94,7 +94,7 @@ export function CompanyCard({
           <div className="flex flex-wrap items-center gap-2">
             {typeof company.product_count === "number" && (
               <span className="inline-flex items-center gap-1 rounded border border-line bg-canvas px-2 py-0.5 font-medium text-ink">
-                <Package className="h-3 w-3 text-brand" aria-hidden="true" />
+                <Package className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
                 {company.product_count} {company.product_count === 1 ? "listing" : "listings"}
               </span>
             )}
@@ -102,9 +102,9 @@ export function CompanyCard({
               company.verified_badges.map((badge) => (
                 <span
                   key={badge}
-                  className="inline-flex items-center gap-1 rounded border border-[#00d084]/35 bg-[#00d084]/12 px-2 py-0.5 font-semibold text-brand"
+                  className="inline-flex items-center gap-1 rounded border border-leaf-line bg-leaf px-2 py-0.5 font-semibold text-leaf-ink"
                 >
-                  <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                   {badge}
                 </span>
               ))}
@@ -120,7 +120,7 @@ export function CompanyCard({
             rel="noopener noreferrer"
             className="inline-flex max-w-[150px] items-center gap-1 truncate text-xs text-brand hover:underline"
           >
-            <Globe className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span className="truncate">{company.website?.replace(/^https?:\/\//, "")}</span>
           </a>
         ) : (

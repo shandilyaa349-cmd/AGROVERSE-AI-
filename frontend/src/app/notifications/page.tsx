@@ -6,6 +6,7 @@ import { Bell, CheckCheck } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type { NotificationOut, PaginatedResponse } from "@/lib/types";
+import { SignInNotice } from "@/components/AccountGate";
 import { EmptyState, ErrorBanner, LoadingSkeleton } from "@/components/StateFeedback";
 import { useI18n } from "@/components/LocaleProvider";
 import { formatDate } from "@/lib/i18n";
@@ -80,18 +81,11 @@ export default function NotificationsPage() {
 
   if (!isAuthenticated) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-12 text-center">
-        <div className="panel p-8">
-          <Bell className="mx-auto h-10 w-10 text-brand" />
-          <h1 className="mt-3 text-2xl font-bold text-ink">In-App Notifications</h1>
-          <p className="mt-2 text-sm text-muted">
-            Sign in to view RFQ, quotation, inquiry, and compliance status alerts.
-          </p>
-          <Link href="/auth/login" className="btn-primary mt-5 inline-block min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs">
-            Sign In
-          </Link>
-        </div>
-      </div>
+      <SignInNotice
+        icon={<Bell className="h-10 w-10 text-brand" aria-hidden="true" />}
+        title="In-App Notifications"
+        description="Sign in to view RFQ, quotation, inquiry, and compliance status alerts."
+      />
     );
   }
 
@@ -141,7 +135,7 @@ export default function NotificationsPage() {
             <div
               key={n.id}
               className={`panel flex flex-wrap items-center justify-between gap-3 p-4 text-xs ${
-                n.is_read ? "opacity-75" : "border-[#00d084]/45 bg-[#00d084]/10"
+                n.is_read ? "opacity-75" : "border-leaf-line bg-leaf"
               }`}
             >
               <div>
