@@ -182,7 +182,8 @@ def query_overture_places_bbox(
     """
 
     own_con = con is None
-    active_con = create_overture_duckdb_connection() if own_con else con
+    active_con: Any = create_overture_duckdb_connection() if own_con else con
+    assert active_con is not None
     try:
         rows = active_con.execute(sql).fetchall()
     finally:

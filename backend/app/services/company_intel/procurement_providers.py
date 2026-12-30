@@ -113,7 +113,7 @@ def fetch_eu_ted_notices(
                 title = str(raw_title or "").strip()
             raw_buyer = item.get("buyer-name")
             if isinstance(raw_buyer, dict):
-                bvals = raw_buyer.get("eng") or next(iter(raw_buyer.values()), [])
+                bvals: Any = raw_buyer.get("eng") or next(iter(raw_buyer.values()), [])
                 buyer = str(bvals[0] if isinstance(bvals, list) and bvals else bvals).strip()
             else:
                 buyer = str(raw_buyer or "EU Public Buyer").strip()

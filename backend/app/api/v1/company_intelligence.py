@@ -325,7 +325,6 @@ def save_company_to_crm(
         verification_url=first_ev.url[:500] if first_ev else None,
         opt_in_verified=False,
         stage="researched" if first_ev else "new",
-        lifecycle_stage="EVIDENCE_CHECKED" if first_ev else "DISCOVERED",
     )
     db.add(prospect)
     db.commit()
@@ -335,7 +334,7 @@ def save_company_to_crm(
         "company_name": prospect.company_name,
         "role": prospect.role,
         "stage": prospect.stage,
-        "lifecycle_stage": prospect.lifecycle_stage,
+        "lifecycle_stage": "EVIDENCE_CHECKED" if first_ev else "DISCOVERED",
         "opt_in_verified": prospect.opt_in_verified,
         "note": "Created as draft CRM prospect. No email sent and autopilot remains disabled.",
     }

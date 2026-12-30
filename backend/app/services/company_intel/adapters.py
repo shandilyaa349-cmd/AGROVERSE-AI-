@@ -858,7 +858,7 @@ class ApedaRegistryAdapter(BaseIntelProvider):
             return ProviderQueryResult(self.provider_id, "unverified", message="Provide IEC, GSTIN, or APEDA e-RCMC number.")
         vtype = self._TYPE_MAP.get((identifier_type or "APEDA_ERCMC").upper(), "APEDA_ERCMC")
         connector = get_registry_connector(vtype)
-        outcome = connector.lookup(identifier, company_name=name or "")
+        outcome = connector.lookup(identifier_value=identifier, company_name=name or "")
         ev = EvidenceRef(
             source_id=self.provider_id,
             source_name=connector.label,

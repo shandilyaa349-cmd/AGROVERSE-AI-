@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import String, cast, desc, func, or_
+from sqlalchemy import String, cast, func, or_
 from sqlalchemy.orm import Session
 
 from app.models.company_intel import IntelCompany, IntelEvidence, IntelProviderRun
@@ -257,7 +257,7 @@ def list_stored_companies(
     page_limit = max(1, min(limit, 100))
     if product and product.strip():
         prod_low = product.strip().lower()
-        rows = query.order_by(desc(IntelCompany.confidence_score), desc(IntelCompany.updated_at)).all()
+        rows = query.order_by(IntelCompany.confidence_score.desc(), IntelCompany.updated_at.desc()).all()
         rows = [
             r
             for r in rows
@@ -270,7 +270,7 @@ def list_stored_companies(
     else:
         total = int(query.with_entities(func.count(IntelCompany.id)).scalar() or 0)
         sliced = (
-            query.order_by(desc(IntelCompany.confidence_score), desc(IntelCompany.updated_at))
+            query.order_by(IntelCompany.confidence_score.desc(), IntelCompany.updated_at.desc())
             .offset(offset)
             .limit(page_limit)
             .all()
