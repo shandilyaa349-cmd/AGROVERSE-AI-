@@ -69,22 +69,29 @@ export default function CompanyIntelligencePage() {
   const [matchDest, setMatchDest] = useState("GB");
   const [matches, setMatches] = useState<Array<{ company_id: string; company_name: string; country: string | null; match_score: number; tier: string }>>([]);
 
-  async function loadProviders() {
-    try {
-      const [data, st] = await Promise.all([
-        getCompanyIntelProviders(),
-        getIntelStatsOverview().catch(() => null),
-      ]);
-      setProviders(data.providers || []);
-      setCatalog(data.discovered_public_apis || []);
-      if (st) {
-        setStats(st);
-        setStoredTotal(st.total_companies);
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Sign in to access Company Intelligence providers.");
-    }
-  }
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([
+      getCompanyIntelProviders(),
+      getIntelStatsOverview().catch(() => null),
+    ])
+      .then(([data, st]) => {
+        if (cancelled) return;
+        setProviders(data.providers || []);
+        setCatalog(data.discovered_public_apis || []);
+        if (st) {
+          setStats(st);
+          setStoredTotal(st.total_companies);
+        }
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setError(e instanceof Error ? e.message : "Sign in to access Company Intelligence providers.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function loadStored() {
     setBusy(true);
@@ -162,10 +169,6 @@ export default function CompanyIntelligencePage() {
       setError(e instanceof Error ? e.message : "Unable to load trade preview.");
     }
   }
-
-  useEffect(() => {
-    void loadProviders();
-  }, []);
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
