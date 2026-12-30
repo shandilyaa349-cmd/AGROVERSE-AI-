@@ -291,8 +291,11 @@ def verify_oauth_state(token: str) -> dict[str, object]:
 
 def consume_oauth_state_nonce(db: Session, nonce: str) -> None:
     """Atomically claim an OAuth state nonce once to block replay attacks."""
-    # Domain-separated keyed HMAC prevents offline precomputation of receipt hashes.
-    digest = hmac.new(_oauth_state_signing_key(), b"nonce:" + nonce.encode("utf-8"), hashlib.sha256).hexdigest()
+    # Domain-separated keyed PBKDF2-SHA256 prevents offline precomputation and
+    # keeps receipt deduplication deterministic for ON CONFLICT checks.
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", nonce.encode("utf-8"), _oauth_state_signing_key(), 100_000
+    ).hex()
     claimed = db.execute(
         text(
             """
