@@ -270,8 +270,13 @@ def verify_oauth_state(token: str) -> dict[str, object]:
     if not token or "." not in token:
         raise GmailOAuthError("Invalid OAuth state parameter")
     b64, sig = token.rsplit(".", 1)
-    expected = hmac.new(_oauth_state_signing_key(), b64.encode("ascii"), hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(sig, expected):
+    try:
+        b64_bytes = b64.encode("ascii")
+        sig_bytes = sig.encode("ascii")
+    except UnicodeEncodeError as exc:
+        raise GmailOAuthError("Invalid OAuth state parameter") from exc
+    expected = hmac.new(_oauth_state_signing_key(), b64_bytes, hashlib.sha256).hexdigest().encode("ascii")
+    if not hmac.compare_digest(sig_bytes, expected):
         raise GmailOAuthError("OAuth state signature verification failed")
     try:
         padded = b64 + "=" * (-len(b64) % 4)
