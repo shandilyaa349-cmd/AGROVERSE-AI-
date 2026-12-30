@@ -47,6 +47,13 @@ from app.models.billing import (
     BillingWebhook,
 )
 from app.models.business_intelligence import BIArtifact
+from app.models.company_intel import (
+    IntelCompany,
+    IntelDemandSignal,
+    IntelEvidence,
+    IntelProviderRun,
+    IntelResearchJob,
+)
 from app.models.compliance import (
     AuditLog,
     DataRequest,

@@ -112,8 +112,34 @@ function Notifications() {
 function Intelligence() {
   const [origin, setOrigin] = useState("IN"); const [destination, setDestination] = useState("AE");
   const [hs, setHs] = useState("100630"); const [filter, setFilter] = useState({ origin, destination, hs });
+  const [intelQuery, setIntelQuery] = useState("rice");
+  const [intelCountry, setIntelCountry] = useState("GB");
+  const [intelRole, setIntelRole] = useState("all");
+  const [intelFilter, setIntelFilter] = useState({ q: "rice", country: "GB", role: "all" });
   const data = useResource(() => api<{ items: Record<string, unknown>[]; has_more: boolean }>("/api/v1/agri-data/trade?" + new URLSearchParams(filter)), [filter]);
-  return <><Card><Field label="Origin code" value={origin} onChangeText={v => setOrigin(v.toUpperCase())} />
+  const intel = useResource(
+    () => api<{ total: number; items: Array<{ id: string; name: string; country?: string | null; verification_state?: string; confidence_score?: number; lei?: string | null; cik?: string | null; website?: string | null; evidence?: Array<{ source_name: string; url: string }> }> }>(
+      "/api/v1/company-intelligence/companies?" + new URLSearchParams({
+        q: intelFilter.q,
+        ...(intelFilter.country ? { country: intelFilter.country } : {}),
+        ...(intelFilter.role !== "all" ? { role: intelFilter.role } : {}),
+        limit: "15",
+      })
+    ),
+    [intelFilter]
+  );
+  return <><Card><Heading>Company Intelligence Search</Heading>
+    <Field label="Company or commodity" value={intelQuery} onChangeText={setIntelQuery} />
+    <Field label="Country ISO-2 (optional)" value={intelCountry} onChangeText={v => setIntelCountry(v.toUpperCase().slice(0, 2))} />
+    <Field label="Role (all / buyer / supplier / importer / exporter)" value={intelRole} onChangeText={v => setIntelRole(v.toLowerCase())} />
+    <Button label="Search stored companies" onPress={() => setIntelFilter({ q: intelQuery.trim(), country: intelCountry.trim(), role: intelRole.trim() || "all" })} /></Card>
+    <State loading={intel.loading} error={intel.error} retry={intel.retry} empty={intel.data?.items.length === 0 ? "No persisted company intelligence records match these filters." : undefined} />
+    {intel.data?.items.map(c => <Card key={c.id}><Heading>{c.name}</Heading>
+      <Label>{c.country || "—"} · {c.verification_state || "unverified"} · {c.confidence_score ?? 0}% confidence</Label>
+      {(c.lei || c.cik) && <Label muted>{c.lei ? `LEI ${c.lei}` : `CIK ${c.cik}`}</Label>}
+      {c.website && externalUrl(c.website) && <Button secondary label="Open website" onPress={() => void Linking.openURL(externalUrl(c.website!)!).catch(() => undefined)} />}
+      {c.evidence?.[0]?.url && externalUrl(c.evidence[0].url) && <Button secondary label={`Evidence: ${c.evidence[0].source_name}`} onPress={() => { const u = c.evidence?.[0]?.url; if (u && externalUrl(u)) void Linking.openURL(externalUrl(u)!).catch(() => undefined); }} />}</Card>)}
+    <Card><Heading>Trade Lane Observations</Heading><Field label="Origin code" value={origin} onChangeText={v => setOrigin(v.toUpperCase())} />
     <Field label="Destination code" value={destination} onChangeText={v => setDestination(v.toUpperCase())} />
     <Field label="HS code" value={hs} onChangeText={setHs} /><Button label="Apply filters" onPress={() => setFilter({ origin, destination, hs })} /></Card>
     <State loading={data.loading} error={data.error} retry={data.retry} empty={data.data?.items.length === 0 ? "No sourced observations for this trade lane." : undefined} />

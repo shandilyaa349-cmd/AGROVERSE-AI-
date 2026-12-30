@@ -445,6 +445,8 @@ def create_app() -> FastAPI:
     from app.api.v1.marketplace_trust import router as marketplace_trust_router
     app.include_router(marketplace_trust_router, prefix=prefix)
     app.include_router(business_intelligence_router, prefix=prefix)
+    from app.api.v1.company_intelligence import router as company_intelligence_router
+    app.include_router(company_intelligence_router, prefix=prefix)
     app.include_router(partner_api)
     app.include_router(localization_router, prefix=prefix)
     app.include_router(crm_campaigns_router, prefix=prefix)
