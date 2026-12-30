@@ -79,7 +79,9 @@ class _PinnedConnection(http.client.HTTPConnection):
         try:
             if self.target.scheme == "https":
                 sock.settimeout(self._remaining_timeout())
-                sock = ssl.create_default_context().wrap_socket(sock, server_hostname=self.target.host)
+                tls_context = ssl.create_default_context()
+                tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
+                sock = tls_context.wrap_socket(sock, server_hostname=self.target.host)
             self._remaining_timeout()
             self.sock = sock
         except Exception:

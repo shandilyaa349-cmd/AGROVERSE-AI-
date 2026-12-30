@@ -127,7 +127,8 @@ def _decode_ddg_href(raw_href: str) -> str:
     if unescaped.startswith("//"):
         unescaped = "https:" + unescaped
     parsed = urlsplit(unescaped)
-    if "duckduckgo.com" in (parsed.hostname or "") and "/l/" in parsed.path:
+    hostname = (parsed.hostname or "").lower()
+    if (hostname == "duckduckgo.com" or hostname.endswith(".duckduckgo.com")) and "/l/" in parsed.path:
         qs = parse_qs(parsed.query)
         target = qs.get("uddg", [None])[0]
         if target:

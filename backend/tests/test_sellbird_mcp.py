@@ -195,6 +195,7 @@ def test_pinned_https_transport_verifies_certificate_and_sni_for_original_host(m
 
     seen_sni = []
     server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.minimum_version = ssl.TLSVersion.TLSv1_2
     with tempfile.TemporaryDirectory() as temp_dir:
         certificate_path = Path(temp_dir) / "cert.pem"
         key_path = Path(temp_dir) / "key.pem"
