@@ -180,7 +180,7 @@ class Settings(BaseSettings):
     # startup never makes an external request unexpectedly.
     UN_COMTRADE_API_KEY: str = Field(default="", repr=False)
     UN_COMTRADE_SUBSCRIPTION_KEY: str = Field(default="", repr=False)
-    UN_COMTRADE_PUBLIC_PREVIEW_ENABLED: bool = False
+    UN_COMTRADE_PUBLIC_PREVIEW_ENABLED: bool = True
     UN_COMTRADE_API_URL: str = "https://comtradeapi.un.org/data/v1/get/C/A/HS"
     UN_COMTRADE_PREVIEW_URL: str = "https://comtradeapi.un.org/public/v1/preview/C/A/HS"
     FAOSTAT_LIVE_ENABLED: bool = False
@@ -208,6 +208,16 @@ class Settings(BaseSettings):
     # not have a dedicated country-specific integration yet.
     REGISTRY_API_BASE_URL: str = ""
     REGISTRY_API_KEY: str = Field(default="", repr=False)
+
+    # Autonomous Company Intelligence Engine (keyless public registries + optional keys)
+    COMPANY_INTEL_LIVE_ENABLED: bool = True
+    COMPANY_INTEL_CACHE_TTL_SECONDS: int = Field(default=900, ge=0, le=86400)
+    COMPANY_INTEL_REQUEST_TIMEOUT_SECONDS: float = Field(default=8.0, ge=1.0, le=60.0)
+    SEC_EDGAR_USER_AGENT: str = "AGROVERSE-AI/2.5 (contact@agroverse.example)"
+    COMPANIES_HOUSE_API_KEY: str = Field(default="", repr=False)
+    OPENCORPORATES_API_KEY: str = Field(default="", repr=False)
+    DATA_GOV_IN_API_KEY: str = Field(default="", repr=False)
+    MCA_API_RESOURCE_ID: str = ""
     REGISTRY_API_PATH: str = ""
 
     DEFAULT_ORG_AI_DAILY_BUDGET: int = 50

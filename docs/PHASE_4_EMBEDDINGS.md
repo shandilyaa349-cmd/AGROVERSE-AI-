@@ -32,6 +32,14 @@ tmp/phase4-venv/Scripts/python.exe scripts/phase4_prepare_embeddings.py tmp/phas
 tmp/phase4-venv/Scripts/python.exe scripts/phase4_embeddings_benchmark.py tmp/phase4-model --digest-only
 ```
 
+The optional Phase 5 HTTP test also uses this environment. Install its test
+client packages at the versions in `backend/uv.lock` before running
+`scripts/test_phase5_rag_pgvector.ps1 -RealEmbeddings`:
+
+```powershell
+uv pip install --python tmp/phase4-venv/Scripts/python.exe fastapi==0.166.0 starlette==1.10.0 httpx2==2.18.1 pytest==8.4.2
+```
+
 The preparation script pins the upstream revision and copies a standalone
 snapshot. Review the source and record the printed directory digest in a trusted
 manifest. The digest detects subsequent changes. It does not independently
