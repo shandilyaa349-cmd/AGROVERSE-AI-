@@ -15,7 +15,7 @@ from app.api.v1.ai_providers import context, manager
 from app.core.config import get_settings
 from app.models import AIComparison, AIProviderCall, AIProviderSetting, AIRoutingSettings
 from app.services.ai_evaluation import assess, fixture_context
-from app.services.ai_providers import PROVIDERS, SYSTEM, ProviderError, complete
+from app.services.ai_providers import PROVIDERS, SYSTEM, ProviderError, complete, public_provider_error_code
 from app.services.ai_routing import (
     Capability,
     RoutingConfig,
@@ -219,7 +219,7 @@ def compare(body: ComparisonBody, ctx=Depends(manager)):
                 "tokens": tokens or None, "usage": usage, "latency_ms": round((time.monotonic() - started) * 1000),
                 "quality": assess(answer, sources, body.fixture)})
         except ProviderError as exc:
-            results.append({"model": key, "status": str(exc), "latency_ms": round((time.monotonic() - started) * 1000)})
+            results.append({"model": key, "status": public_provider_error_code(exc), "latency_ms": round((time.monotonic() - started) * 1000)})
         row.results = list(results)
         db.commit()
     row.results, row.status = results, "completed" if all(r["status"] == "completed" for r in results) else "partial"

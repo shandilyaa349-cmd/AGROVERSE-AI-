@@ -1,4 +1,6 @@
+import re
 from unittest.mock import patch
+from urllib.parse import urlparse
 
 import httpx
 import pytest
@@ -77,7 +79,11 @@ def test_rice_heading_and_rfq_draft_are_grounded():
         goal="What is the HS heading for rice, and what details are needed for a more specific code?"
     ))
     assert heading.provider_used == "deterministic:local_hs_taxonomy"
-    assert "1006" in heading.answer_markdown and "unstats.un.org" in heading.answer_markdown
+    assert "1006" in heading.answer_markdown and any(
+        (host := (urlparse(url).hostname or "").lower()) == "unstats.un.org"
+        or host.endswith(".unstats.un.org")
+        for url in re.findall(r"https?://[^\s)\]>]+", heading.answer_markdown)
+    )
     draft = ASKOrchestrator().run(ASKRunRequest(
         goal="Draft an RFQ for 30 tonnes of Indian basmati rice delivered to UAE. Do not invent a price or supplier."
     ))

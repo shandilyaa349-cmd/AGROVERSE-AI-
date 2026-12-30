@@ -68,6 +68,42 @@ class ProviderError(RuntimeError):
     """Safe, non-secret error code suitable for display."""
 
 
+SAFE_PROVIDER_ERROR_CODES = frozenset({
+    "cloud_consent_required",
+    "cloud_disabled",
+    "connection_failed",
+    "cost_limit",
+    "credentials_missing",
+    "daily_request_limit",
+    "image_cost_bound_required",
+    "incomplete_stream",
+    "invalid_credentials",
+    "invalid_local_url",
+    "invalid_response",
+    "invalid_routing_request",
+    "invalid_selection",
+    "local_only_policy",
+    "model_unavailable",
+    "network_error",
+    "private_cloud_denied",
+    "provider_disabled",
+    "rate_limited",
+    "remote_ollama_disabled",
+    "research_limit",
+    "stream_limit",
+    "timeout",
+    "unsupported_evidence",
+    "usage_limit",
+    "vision_model_required",
+})
+
+
+def public_provider_error_code(exc: ProviderError) -> str:
+    """Return a fixed public status code without exposing raw exception text."""
+    code = str(exc)
+    return code if code in SAFE_PROVIDER_ERROR_CODES else "provider_error"
+
+
 def validate_local_url(value: str) -> str:
     url = value.rstrip("/")
     parsed = urlparse(url)

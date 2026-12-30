@@ -16,6 +16,7 @@ from app.services.ai_providers import (
     catalog,
     complete,
     environment_credential,
+    public_provider_error_code,
     save_credential,
     stored_credential,
     validate_local_url,
@@ -129,7 +130,7 @@ def test_provider(provider: ProviderId, ctx=Depends(manager)):
                            (row.model and not any(m["id"] == row.model for m in models)) else "connected")
     except ProviderError as exc:
         row.catalog = []
-        row.last_status = str(exc)
+        row.last_status = public_provider_error_code(exc)
     row.last_checked_at = datetime.now(timezone.utc)
     record_audit_log(db, action="ai_provider.test", resource_type="ai_provider", resource_id=provider,
                      actor_user_id=auth.user_id, actor_org_id=auth.org_id, metadata={"status": row.last_status})

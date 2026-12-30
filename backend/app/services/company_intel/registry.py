@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import httpx
@@ -114,15 +115,37 @@ class IntelProviderRegistry:
         limit: int = 10,
         provider_ids: list[str] | None = None,
         client: httpx.Client | None = None,
+        max_workers: int = 4,
     ) -> list[ProviderQueryResult]:
-        targets = (
-            [self._by_id[pid] for pid in provider_ids if pid in self._by_id]
-            if provider_ids
-            else [p for p in self._providers if p.capabilities.company_search]
-        )
-        results: list[ProviderQueryResult] = []
+        unknown_results: list[ProviderQueryResult] = []
+        if provider_ids:
+            targets: list[BaseIntelProvider] = []
+            for pid in provider_ids:
+                p = self._by_id.get(pid)
+                if p is None:
+                    unknown_results.append(
+                        ProviderQueryResult(
+                            provider_id=pid,
+                            status="unavailable",
+                            message=f"Unknown provider_id '{pid}'.",
+                        )
+                    )
+                else:
+                    targets.append(p)
+        else:
+            targets = [p for p in self._providers if p.capabilities.company_search]
+
+        results: list[ProviderQueryResult] = list(unknown_results)
+        runnable: list[BaseIntelProvider] = []
         for provider in targets:
             if not provider.capabilities.company_search:
+                results.append(
+                    ProviderQueryResult(
+                        provider.provider_id,
+                        "unavailable",
+                        message=f"Provider '{provider.provider_id}' does not support company_search.",
+                    )
+                )
                 continue
             if self._is_circuit_open(provider.provider_id):
                 results.append(
@@ -133,10 +156,25 @@ class IntelProviderRegistry:
                     )
                 )
                 continue
+            runnable.append(provider)
+
+        def _invoke(provider: BaseIntelProvider) -> ProviderQueryResult:
             res = provider.search_companies(query, country=country, limit=limit, client=client)
             if provider.is_configured():
                 self._record_outcome(provider.provider_id, res.status != "unavailable")
-            results.append(res)
+            return res
+
+        # Run in bounded parallel when no shared httpx.Client is passed;
+        # keep sequential when sharing a client (e.g., mock transports in tests).
+        if client is None and len(runnable) > 1 and max_workers > 1:
+            workers = min(max_workers, len(runnable))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures = [pool.submit(_invoke, p) for p in runnable]
+                for fut in futures:
+                    results.append(fut.result())
+        else:
+            for provider in runnable:
+                results.append(_invoke(provider))
         return results
 
     def verify_with_fallback(

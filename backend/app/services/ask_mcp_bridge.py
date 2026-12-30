@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 import uuid
 from typing import Any
@@ -23,6 +24,8 @@ from app.services.sellbird_mcp import REVIEWED_TOOLS
 from app.services.vault import decrypt_vault_secret_value
 from app.trade_ai.ask.integrations import integrations_feature_enabled
 from app.trade_ai.ask.mcp_client import ASKMCPClient, mcp_client_enabled
+
+logger = logging.getLogger("agroverse.ask.mcp_bridge")
 
 
 def _latest_vault_secret_for_instance(
@@ -211,10 +214,11 @@ def execute_tenant_mcp_step(
         return {"ok": True, "executed": True, "status": "completed", "tool_name": raw_name,
                 "namespaced_tool_name": namespaced, "instance_id": str(inst.id),
                 "fenced_text": res.get("fenced_text", ""), "result": res.get("result")}
-    except PluginSecurityError as exc:
+    except PluginSecurityError:
+        logger.warning("MCP tool invocation blocked for org=%s tool=%s", org_id, namespaced, exc_info=True)
         db.add(IntegrationUsage(
             instance_id=inst.id, organization_id=org_id, tool_name=namespaced,
             status="error", duration_ms=int((time.monotonic() - started) * 1000), tokens_or_units=1,
         ))
         return {"ok": False, "executed": False, "status": "error",
-                "tool_name": raw_name, "message": str(exc)}
+                "tool_name": raw_name, "message": "The remote MCP tool request could not be completed."}

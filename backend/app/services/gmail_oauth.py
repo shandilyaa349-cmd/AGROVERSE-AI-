@@ -270,6 +270,11 @@ def verify_oauth_state(token: str) -> dict[str, object]:
     if not token or "." not in token:
         raise GmailOAuthError("Invalid OAuth state parameter")
     b64, sig = token.rsplit(".", 1)
+    try:
+        b64.encode("ascii")
+        sig.encode("ascii")
+    except UnicodeEncodeError as exc:
+        raise GmailOAuthError("Invalid OAuth state parameter") from exc
     expected = hmac.new(_oauth_state_signing_key(), b64.encode("ascii"), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(sig, expected):
         raise GmailOAuthError("OAuth state signature verification failed")
@@ -291,7 +296,11 @@ def verify_oauth_state(token: str) -> dict[str, object]:
 
 def consume_oauth_state_nonce(db: Session, nonce: str) -> None:
     """Atomically claim an OAuth state nonce once to block replay attacks."""
-    digest = hashlib.sha256(nonce.encode("utf-8")).hexdigest()
+    # Domain-separated keyed PBKDF2-SHA256 prevents offline precomputation and
+    # keeps receipt deduplication deterministic for ON CONFLICT checks.
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", nonce.encode("utf-8"), _oauth_state_signing_key(), 100_000
+    ).hex()
     claimed = db.execute(
         text(
             """

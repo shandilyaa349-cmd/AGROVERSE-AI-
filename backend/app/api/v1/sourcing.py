@@ -112,7 +112,7 @@ def parse_question(payload: QuestionInput, auth: AuthContext = Depends(get_curre
             proposed["category"] = category
     if plan.get("commodity") and plan.get("role_target") != "buyer":
         proposed["keyword"] = plan["commodity"]
-    explicit_hs = re.search(r"\bhs(?:\s+code)?\s*[:#-]?\s*(\d{4,10})\b", text)
+    explicit_hs = re.search(r"\bhs(?:\s+code)?\s*(?:[:#-]\s*)?(\d{4,10})\b", text)
     if explicit_hs:
         proposed["hs_code"] = explicit_hs.group(1)
     # Only apply countries when their direction is explicitly stated.
