@@ -1,7 +1,7 @@
 """Create persistent company intelligence tables with RLS on research jobs.
 
 Revision ID: i3c4d5e6f7a8
-Revises: h2b3c4d5e6f7
+Revises: g1a2b3c4d5e6
 """
 
 import sqlalchemy as sa
@@ -9,7 +9,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "i3c4d5e6f7a8"
-down_revision = "h2b3c4d5e6f7"
+down_revision = "g1a2b3c4d5e6"
 branch_labels = None
 depends_on = None
 
