@@ -159,10 +159,10 @@ def deduplicate_and_match(
                 matched_idx = idx
                 match_reason = f"exact_identifier:{shared_id}"
                 break
-            same_country = (
-                not existing.country
-                or not cand.country
-                or existing.country.upper() == cand.country.upper()
+            same_country = bool(
+                existing.country
+                and cand.country
+                and existing.country.upper() == cand.country.upper()
             )
             if same_country:
                 sim = token_jaccard_similarity(existing.name, cand.name)

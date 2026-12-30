@@ -37,6 +37,9 @@ def _find_existing(db: Session, cand: CompanyCandidate, norm_name: str) -> Intel
     q = db.query(IntelCompany).filter(IntelCompany.normalized_name == norm_name)
     if cand.country:
         q = q.filter(IntelCompany.country == cand.country.upper())
+    else:
+        # Never merge across unknown/different countries on name alone.
+        q = q.filter(IntelCompany.country.is_(None))
     return q.first()
 
 
@@ -68,7 +71,10 @@ def upsert_candidates(
             continue
         norm = normalize_company_name(name)
         row = _find_existing(db, cand, norm)
-        merged_comm = _merge_list(cand.commodities, commodities or [])
+        # Never mutate verified company facts with caller-supplied query hints.
+        # Only persist commodities actually present on the sourced candidate.
+        _ = commodities
+        evidence_commodities = _merge_list([], cand.commodities)
         if row is None:
             row = IntelCompany(
                 name=name[:240],
@@ -91,7 +97,7 @@ def upsert_candidates(
                 confidence_score=float(cand.confidence_score or 0.0),
                 public_emails=_merge_list([], cand.public_emails),
                 public_phones=_merge_list([], cand.public_phones),
-                commodities=merged_comm,
+                commodities=evidence_commodities,
                 identifiers=dict(cand.identifiers or {}),
                 raw_summary=dict(cand.raw_summary or {}),
                 last_verified_at=now if cand.verification_state == "verified" else None,
@@ -113,7 +119,7 @@ def upsert_candidates(
                 row.role_hint = role_hint[:32]
             row.public_emails = _merge_list(row.public_emails, cand.public_emails)
             row.public_phones = _merge_list(row.public_phones, cand.public_phones)
-            row.commodities = _merge_list(row.commodities, merged_comm)
+            row.commodities = _merge_list(row.commodities, evidence_commodities)
             ids = dict(row.identifiers or {})
             for k, v in (cand.identifiers or {}).items():
                 if k not in ids and v:
@@ -150,10 +156,12 @@ def record_provider_runs(
     *,
     operation: str,
     query_text: str,
+    org_id: str | None = None,
 ) -> None:
     for r in results:
         db.add(
             IntelProviderRun(
+                org_id=str(org_id)[:64] if org_id else None,
                 provider_id=r.provider_id[:48],
                 operation=operation[:32],
                 query_text=(query_text or "")[:240],
