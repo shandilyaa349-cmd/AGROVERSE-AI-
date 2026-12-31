@@ -1,0 +1,29 @@
+# AGROVERSE AI — Improvement Tracker
+
+> **Branch:** `development/agroverse-core-hardening` (created from `8d5309b4eaa6d745d28c691caa9db96135f09579`)
+> **Alembic Head:** `l6f7a8b9c0d1` (single linear head)
+
+| Issue ID | Priority | Title | Status | Evidence / Files |
+|---|---|---|---|---|
+| **SEC-01** | P0 | Tenant isolation & RLS on `intel_provider_runs` and `intel_demand_signals` | **IMPLEMENTED & TESTED** | Added `org_id` + `visibility` (`public`/`private`/`quarantined`) + PostgreSQL RLS `USING`/`WITH CHECK` in `l6f7a8b9c0d1`. Scoped `/provider-runs`, `/demand`, `/demand/refresh`, `record_provider_runs`. Ambiguous legacy rows quarantined. |
+| **SEC-02** | P0 | Auth/SSRF/quota safeguards audit | **PARTIAL** | Existing SSRF guards, JWT revocation, and auth dependencies preserved; `/rfqs/intelligence` scoped to `auth.org_id`. Full two-tenant penetration test remains recommended pre-launch. |
+| **JOB-01** | P0 | Replace in-memory dict/daemon-thread research queue with durable PostgreSQL jobs | **IMPLEMENTED & TESTED** | Rewrote `research_queue.py` to persist to `intel_research_jobs` with `FOR UPDATE SKIP LOCKED`, leases/heartbeats, retry + backoff/jitter, idempotency key, `cancel`/`retry` endpoints, and lease recovery. |
+| **JOB-02** | P0 | Consolidate duplicated discovery & Ollama synthesis logic | **IMPLEMENTED & TESTED** | `research_queue.py` delegates to shared `agents.run_autonomous_pipeline` + shared `summarize_candidates_with_ollama`. Backwards-compatible `registry` hook preserved. |
+| **DATA-01** | P0 | Stop caller query hints from becoming verified product facts; fix null-country merge & macro trade evidence conflation | **IMPLEMENTED & TESTED** | `agents.py` no longer appends `product` into `cand.commodities` and no longer passes macro `has_trade_rows` as company-specific `has_trade_evidence`; `trade_context` labeled `scope="macro_market_context"`, `company_specific=False`. `store.py`, `verification.py`, and `entity_matching.py` enforce evidence-backed relevance and block null-country name merges. |
+| **DATA-02** | P0 | Honest contact/email verification (MX != deliverability) | **VERIFIED** | `deliverability_confirmed: False` preserved on all email syntax/MX checks. |
+| **DEM-01** | P0 | Replace hardcoded `active_rfq_matches: 0` & fix RFQ sync bugs | **IMPLEMENTED & TESTED** | `agents.py` scans authorized non-expired public/private `IntelDemandSignal` rows. `/demand/refresh` filters `status='open'`, `is_demo=False`, `buyer_org_id=auth.org_id`, uses real `RFQ` fields (`category_slug`, `quantity`+`unit`, `delivery_date`), isolates UK Contracts Finder and EU TED calls in separate `try/except` blocks so one provider outage cannot skip or discard the other's notices, and propagates `uk_status`/`ted_status`/`ungm_status`. Covered by dedicated `TestClient` test `test_api_demand_refresh_filters_rfqs_and_returns_provider_statuses` (including UK failure isolation). `/rfqs/intelligence` uses `origin_country_preference`. |
+| **CRM-01** | P0 | Idempotent company-to-CRM save & canonical lifecycle | **IMPLEMENTED & TESTED** | Added `source_intel_company_id` + unique constraint `(organization_id, source_intel_company_id)` on `outreach_prospects`; `POST /companies/{id}/save-to-crm` handles `IntegrityError` and returns existing draft (`created: False`) on repeat call. Zero live sends. |
+| **REL-01** | P0 | Replace echo-only CI release gate with explicit no-deploy gate + runbook + `/ready` head sync | **IMPLEMENTED & TESTED** | Updated `.github/workflows/ci.yml` (`NO_DEPLOY` staging & production gates), added `docs/DEPLOYMENT_RUNBOOK.md`, and updated stale `EXPECTED_SCHEMA_REVISION` in `backend/app/api/v1/health.py` (`k5e6f7a8b9c0` -> `l6f7a8b9c0d1`). Remote deploy remains blocked pending authorized HTTPS host. |
+| **INT-01** | P1 | Provider health, unknown IDs, bounded parallelism, dynamic trade period, persistence errors | **IMPLEMENTED & TESTED** | `registry.py` reports unknown `provider_ids` explicitly and runs bounded parallel queries (`max_workers=4`). Replaced hardcoded `"2023"` with dynamic `default_trade_period()`. `POST /discover` returns `persistence_status` / `persistence_error`. |
+| **MOB-01** | P1 | Wire mobile checks into PR CI & harden `android-eas.yml` | **IMPLEMENTED (BUILD BLOCKED)** | Added `mobile-ci` job to `ci.yml`. Hardened `android-eas.yml` to enforce `https://`, remove `--no-wait`, and verify `--json` build status. Signed APK/device install blocked on `EXPO_TOKEN` + device. |
+| **UX-01** | P1 | Farmer-first responsive UX & explicit states | **NOT MODIFIED** | Existing Next.js UI & Playwright suite preserved; no fresh visual/browser audit run in this session. |
+| **ENG-01** | P1 | Type debt (`mypy` baseline) & skip ledger | **PARTIAL (RED BASELINE)** | All 10 touched hardening files pass `mypy` cleanly. Full `scripts/check_backend_types.py` reports **`204 errors, 22 beyond the baseline`** (exit `1`; baseline: 187 errors; 5 resolved, 22 new in prior dirty/untracked files outside this hardening round). `backend/mypy-baseline.json` NOT ratcheted because new errors > 0. `ruff check app tests` passes cleanly. Full 13-test skip ledger recorded in `docs/LIVE_TEST_EVIDENCE.md`. |
+
+## Dead-Code & Cleanup Disposition
+
+- No bulk deletion performed; existing working functionality, migrations, tests, and pilot/non-pilot modules preserved.
+- Replaced targets consolidated in-place:
+  - In-memory `ResearchJobQueue` dict -> `DurableResearchJobQueue` (PostgreSQL).
+  - Duplicate Ollama synthesis in `research_queue.py` -> shared `summarize_candidates_with_ollama` in `agents.py`.
+  - Echo-only `Approved release placeholder` -> explicit `NO_DEPLOY` gate in `.github/workflows/ci.yml`.
+- Retained `h2b3c4d5e6f7_outreach_lifecycle_stage.py` and matching `outreach.py` changes (required parent revision of `i3c4d5e6f7a8`).

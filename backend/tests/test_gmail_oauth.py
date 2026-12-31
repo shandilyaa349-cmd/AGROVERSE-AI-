@@ -84,3 +84,13 @@ def test_staging_vault_rejects_jwt_key_reuse(monkeypatch):
         assert "different from JWT_SECRET_KEY" in str(exc)
     else:
         raise AssertionError("Staging accepted a Vault key equal to the JWT key")
+
+
+def test_verify_oauth_state_rejects_non_ascii_tokens():
+    for bad in ("é.abc", "abc.é", "é.é"):
+        try:
+            gmail_oauth.verify_oauth_state(bad)
+        except gmail_oauth.GmailOAuthError as exc:
+            assert "Invalid OAuth state parameter" in str(exc)
+        else:
+            raise AssertionError(f"Accepted non-ASCII OAuth state token: {bad!r}")

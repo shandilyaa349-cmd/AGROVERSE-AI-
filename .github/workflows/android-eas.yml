@@ -12,6 +12,9 @@ on:
           - production
         default: preview
 
+permissions:
+  contents: read
+
 jobs:
   build-android:
     runs-on: ubuntu-latest
@@ -41,10 +44,19 @@ jobs:
       - name: TypeScript validation
         run: pnpm run typecheck
 
-      - name: Validate required secrets
+      - name: Mobile lint and unit tests
+        run: |
+          pnpm run lint
+          pnpm test
+
+      - name: Validate required secrets and HTTPS API origin
         run: |
           if [ -z "$EXPO_TOKEN" ]; then echo "Missing EXPO_TOKEN repository secret"; exit 1; fi
           if [ -z "$EXPO_PUBLIC_API_ORIGIN" ]; then echo "Missing EXPO_PUBLIC_API_ORIGIN repository secret (https://...)"; exit 1; fi
+          case "$EXPO_PUBLIC_API_ORIGIN" in
+            https://*) ;;
+            *) echo "EXPO_PUBLIC_API_ORIGIN must use https:// (cleartext HTTP blocked)"; exit 1 ;;
+          esac
 
       - name: Setup Expo EAS CLI
         uses: expo/expo-github-action@v9
@@ -52,5 +64,28 @@ jobs:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
 
-      - name: Trigger EAS Android build
-        run: eas build --platform android --profile ${{ github.event.inputs.profile }} --non-interactive --no-wait
+      - name: Build Android artifact and wait for completion
+        id: eas_build
+        run: |
+          eas build --platform android --profile "${{ github.event.inputs.profile }}" --non-interactive --wait --json > eas-build-result.json
+          node -e "
+            const fs = require('fs');
+            const data = JSON.parse(fs.readFileSync('eas-build-result.json', 'utf8'));
+            const build = Array.isArray(data) ? data[0] : data;
+            if (!build || !build.id || build.status !== 'FINISHED') {
+              console.error('EAS build did not finish cleanly:', build);
+              process.exit(1);
+            }
+            console.log('Verified EAS Build ID:', build.id);
+            console.log('Status:', build.status);
+            console.log('Artifact URL present:', Boolean(build.artifacts && build.artifacts.buildUrl));
+            console.log('Version:', build.appVersion, 'Build:', build.appBuildVersion);
+          "
+
+      - name: Upload EAS build metadata (bounded retention)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: eas-android-build-metadata
+          path: mobile/eas-build-result.json
+          retention-days: 7

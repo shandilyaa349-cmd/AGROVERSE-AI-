@@ -170,15 +170,17 @@ def evaluate_verification_dimensions(
     has_site_ev = any(ev.source_id in {"public_website", "wikidata", "sec_edgar"} and ev.url for ev in candidate.evidence)
     website_ownership = "verified" if (has_website and has_site_ev) else ("unverified" if has_website else "unavailable")
 
-    # 3. Product relevance (requires explicit commodities or evidence snippet match)
+    # 3. Product relevance (requires explicit evidence-backed commodities or evidence snippet match)
+    # Query hints alone MUST NEVER verify product relevance.
     targets = {p.strip().lower() for p in (target_products or []) if p.strip()}
-    c_comms = {c.strip().lower() for c in candidate.commodities if c.strip()}
+    has_evidence = any(bool(ev.url or ev.snippet.strip()) for ev in candidate.evidence)
+    c_comms = {c.strip().lower() for c in candidate.commodities if c.strip()} if has_evidence else set()
     ev_text = " ".join(ev.snippet.lower() for ev in candidate.evidence)
     if targets:
         prod_match = bool(targets & c_comms) or any(t in ev_text for t in targets)
     else:
         prod_match = bool(c_comms)
-    product_relevance = "verified" if prod_match and (c_comms or targets) else "unverified"
+    product_relevance = "verified" if prod_match else "unverified"
 
     # 4. Importer/exporter/distributor activity evidence (NEVER inferred from product word alone)
     name_tokens = set(re.findall(r"[a-z]+", candidate.name.lower()))

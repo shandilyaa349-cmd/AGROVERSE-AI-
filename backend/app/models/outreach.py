@@ -33,6 +33,44 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+CANONICAL_LIFECYCLE_STAGES: tuple[str, ...] = (
+    "DISCOVERED",
+    "EVIDENCE_CHECKED",
+    "CONTACTED",
+    "REPLIED",
+    "QUALIFIED",
+    "RFQ_RECEIVED",
+    "NEGOTIATION",
+    "ORDER_CONFIRMED",
+    "REPEAT_CUSTOMER",
+)
+
+LEGACY_TO_LIFECYCLE_STAGE: dict[str, str] = {
+    "new": "DISCOVERED",
+    "researched": "EVIDENCE_CHECKED",
+    "ready": "EVIDENCE_CHECKED",
+    "drafted": "EVIDENCE_CHECKED",
+    "contacted": "CONTACTED",
+    "replied": "REPLIED",
+    "meeting": "QUALIFIED",
+    "won": "ORDER_CONFIRMED",
+    "lost": "DISCOVERED",
+}
+
+
+def map_legacy_stage_to_lifecycle(stage: str) -> str:
+    """Deterministically map a legacy outreach prospect stage to a canonical lifecycle stage.
+
+    Directory listings and pre-contact stages ('new', 'researched', 'ready', 'drafted')
+    are never auto-promoted to buying intent ('RFQ_RECEIVED' or later).
+    Unknown or empty stage values fall back to 'DISCOVERED'.
+    """
+    if not isinstance(stage, str):
+        return "DISCOVERED"
+    normalized = stage.strip().lower()
+    return LEGACY_TO_LIFECYCLE_STAGE.get(normalized, "DISCOVERED")
+
+
 class OutreachProspect(Base):
     __tablename__ = "outreach_prospects"
     __table_args__ = (
@@ -45,8 +83,20 @@ class OutreachProspect(Base):
             "stage IN ('new', 'researched', 'ready', 'drafted', 'contacted', 'replied', 'meeting', 'won', 'lost')",
             name="ck_outreach_prospect_stage",
         ),
+        CheckConstraint(
+            "lifecycle_stage IN ("
+            "'DISCOVERED', 'EVIDENCE_CHECKED', 'CONTACTED', 'REPLIED', "
+            "'QUALIFIED', 'RFQ_RECEIVED', 'NEGOTIATION', 'ORDER_CONFIRMED', 'REPEAT_CUSTOMER')",
+            name="ck_outreach_prospect_lifecycle_stage",
+        ),
         UniqueConstraint("organization_id", "source_company_id", name="uq_outreach_prospect_source_company"),
+        UniqueConstraint(
+            "organization_id",
+            "source_intel_company_id",
+            name="uq_outreach_prospect_source_intel_company",
+        ),
         Index("ix_outreach_prospects_org_stage", "organization_id", "stage"),
+        Index("ix_outreach_prospects_org_lifecycle_stage", "organization_id", "lifecycle_stage"),
         Index("ix_outreach_prospects_org_email", "organization_id", "normalized_email"),
     )
 
@@ -59,6 +109,9 @@ class OutreachProspect(Base):
     )
     source_company_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("companies.id", ondelete="SET NULL"), nullable=True
+    )
+    source_intel_company_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("intel_companies.id", ondelete="SET NULL"), nullable=True
     )
     source_job_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("research_jobs.id", ondelete="SET NULL"), nullable=True
@@ -80,6 +133,12 @@ class OutreachProspect(Base):
     opt_in_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     opt_in_basis: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     stage: Mapped[str] = mapped_column(String(20), nullable=False, default="new")
+    lifecycle_stage: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="DISCOVERED",
+        server_default="DISCOVERED",
+    )
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     last_researched_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
@@ -340,6 +399,9 @@ class OutreachAuditEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 __all__ = [
+    "CANONICAL_LIFECYCLE_STAGES",
+    "LEGACY_TO_LIFECYCLE_STAGE",
+    "map_legacy_stage_to_lifecycle",
     "OutreachProspect",
     "OutreachEvidence",
     "OutreachCampaign",

@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import set_rls_context
@@ -33,7 +34,11 @@ from app.schemas.company_intelligence import (
 )
 from app.security.sanitization import sanitize_csv_cell
 from app.services.company_intel.adapters import detect_optional_extractors
-from app.services.company_intel.agents import run_autonomous_pipeline
+from app.services.company_intel.agents import (
+    _is_signal_expired,
+    default_trade_period,
+    run_autonomous_pipeline,
+)
 from app.services.company_intel.base import (
     CompanyCandidate,
     EvidenceRef,
@@ -126,13 +131,28 @@ def discover_companies(
                 commodities=[payload.product] if payload.product else None,
                 role_hint=payload.role_hint,
             )
-            record_provider_runs(db, results, operation="discover", query_text=payload.query)
-        except Exception:
+            record_provider_runs(
+                db,
+                results,
+                operation="discover",
+                query_text=payload.query,
+                org_id=str(auth.org_id),
+            )
+            persistence_status = "saved"
+            persistence_error = None
+        except Exception as exc:
             db.rollback()
+            persistence_status = "failed"
+            persistence_error = type(exc).__name__
+    else:
+        persistence_status = "skipped"
+        persistence_error = None
     return {
         "query": payload.query,
         "candidates": [c.to_dict() for c in merged],
         "matches": match_log,
+        "persistence_status": persistence_status,
+        "persistence_error": persistence_error,
         "providers": [
             {
                 "provider_id": r.provider_id,
@@ -289,7 +309,7 @@ def save_company_to_crm(
     auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_rls_db),
 ) -> dict[str, Any]:
-    """Create a safe draft OutreachProspect (DISCOVERED/EVIDENCE_CHECKED). Never sends emails."""
+    """Idempotently create a safe draft OutreachProspect (DISCOVERED/EVIDENCE_CHECKED). Never sends emails."""
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     try:
         cid = uuid.UUID(company_id)
@@ -298,6 +318,26 @@ def save_company_to_crm(
     row = db.query(IntelCompany).filter(IntelCompany.id == cid).first()
     if row is None:
         raise HTTPException(status_code=404, detail="Company intelligence record not found.")
+
+    existing = (
+        db.query(OutreachProspect)
+        .filter(
+            OutreachProspect.organization_id == auth.org_id,
+            OutreachProspect.source_intel_company_id == row.id,
+        )
+        .first()
+    )
+    if existing is not None:
+        return {
+            "prospect_id": str(existing.id),
+            "company_name": existing.company_name,
+            "role": existing.role,
+            "stage": existing.stage,
+            "lifecycle_stage": existing.lifecycle_stage,
+            "opt_in_verified": existing.opt_in_verified,
+            "created": False,
+            "note": "Existing draft CRM prospect returned (idempotent save). No email sent.",
+        }
 
     domain = None
     if row.website:
@@ -313,6 +353,7 @@ def save_company_to_crm(
     prospect = OutreachProspect(
         organization_id=auth.org_id,
         created_by_user_id=auth.user_id,
+        source_intel_company_id=row.id,
         company_name=row.name[:220],
         domain=domain[:255] if domain else None,
         website=row.website[:500] if row.website else None,
@@ -325,17 +366,42 @@ def save_company_to_crm(
         verification_url=first_ev.url[:500] if first_ev else None,
         opt_in_verified=False,
         stage="researched" if first_ev else "new",
+        lifecycle_stage="EVIDENCE_CHECKED" if first_ev else "DISCOVERED",
     )
     db.add(prospect)
-    db.commit()
-    db.refresh(prospect)
+    try:
+        db.commit()
+        db.refresh(prospect)
+    except IntegrityError:
+        db.rollback()
+        existing_race = (
+            db.query(OutreachProspect)
+            .filter(
+                OutreachProspect.organization_id == auth.org_id,
+                OutreachProspect.source_intel_company_id == row.id,
+            )
+            .first()
+        )
+        if existing_race is None:
+            raise
+        return {
+            "prospect_id": str(existing_race.id),
+            "company_name": existing_race.company_name,
+            "role": existing_race.role,
+            "stage": existing_race.stage,
+            "lifecycle_stage": existing_race.lifecycle_stage,
+            "opt_in_verified": existing_race.opt_in_verified,
+            "created": False,
+            "note": "Existing draft CRM prospect returned (idempotent save). No email sent.",
+        }
     return {
         "prospect_id": str(prospect.id),
         "company_name": prospect.company_name,
         "role": prospect.role,
         "stage": prospect.stage,
-        "lifecycle_stage": "EVIDENCE_CHECKED" if first_ev else "DISCOVERED",
+        "lifecycle_stage": prospect.lifecycle_stage,
         "opt_in_verified": prospect.opt_in_verified,
+        "created": True,
         "note": "Created as draft CRM prospect. No email sent and autopilot remains disabled.",
     }
 
@@ -393,9 +459,10 @@ class AutonomousPipelineRequest(BaseModel):
 def run_eight_agent_pipeline(
     payload: AutonomousPipelineRequest,
     auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
 ) -> dict[str, Any]:
-    """Execute the 8-agent autonomous discovery, verification, trade, and scoring pipeline."""
-    _ = auth
+    """Execute the 8-agent autonomous discovery, verification, demand, trade, and scoring pipeline."""
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     return run_autonomous_pipeline(
         query=payload.query,
         country=payload.country,
@@ -406,6 +473,8 @@ def run_eight_agent_pipeline(
         check_email_mx=payload.check_email_mx,
         use_ollama=payload.use_ollama,
         provider_ids=payload.provider_ids,
+        db=db,
+        org_id=str(auth.org_id),
     )
 
 
@@ -431,9 +500,15 @@ def list_provider_runs(
     auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_rls_db),
 ) -> dict[str, Any]:
-    """Inspect recent external provider audit records."""
-    _ = auth
-    rows = db.query(IntelProviderRun).order_by(IntelProviderRun.created_at.desc()).limit(limit).all()
+    """Inspect recent external provider audit records scoped strictly to caller's organization."""
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    rows = (
+        db.query(IntelProviderRun)
+        .filter(IntelProviderRun.org_id == str(auth.org_id))
+        .order_by(IntelProviderRun.created_at.desc())
+        .limit(limit)
+        .all()
+    )
     return {
         "count": len(rows),
         "runs": [
@@ -651,7 +726,7 @@ def get_trade_summary(
     hs_code: str = Query(min_length=2, max_length=10),
     reporter: str = Query(default="IN", min_length=2, max_length=3),
     partner: str = Query(default="US", min_length=2, max_length=3),
-    period: str = Query(default="2023", min_length=4, max_length=6),
+    period: str | None = Query(default=None, min_length=4, max_length=6),
     auth: AuthContext = Depends(get_current_auth),
 ) -> dict[str, Any]:
     """Retrieve UN Comtrade trade flow summary with explicit preview/subscription provenance."""
@@ -659,11 +734,12 @@ def get_trade_summary(
     provider = get_intel_provider_registry().get("un_comtrade")
     if provider is None:
         raise HTTPException(status_code=503, detail="UN Comtrade provider not registered.")
+    resolved_period = period or default_trade_period()
     result = provider.get_trade_stats(
         hs_code=hs_code,
         reporter=reporter,
         partner=partner,
-        period=period,
+        period=resolved_period,
     )
     return result.to_dict()
 
@@ -676,15 +752,17 @@ def get_rfq_intelligence(
 ) -> dict[str, Any]:
     """Surface tenant-visible RFQs enriched with compliance checklist pointers."""
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
-    rows = db.query(RFQ).limit(limit).all()
+    rows = db.query(RFQ).filter(RFQ.buyer_org_id == auth.org_id).limit(limit).all()
     items = [
         {
             "rfq_id": str(r.id),
             "title": getattr(r, "title", None),
             "status": getattr(r, "status", None),
-            "origin_country": getattr(r, "origin_country", None),
+            "origin_country": getattr(r, "origin_country_preference", None),
             "destination_country": getattr(r, "destination_country", None),
             "hs_code": getattr(r, "hs_code", None),
+            "unit": getattr(r, "unit", None),
+            "quantity": str(getattr(r, "quantity", "")) or None,
         }
         for r in rows
     ]
@@ -695,8 +773,9 @@ def get_rfq_intelligence(
 def create_research_job(
     payload: ResearchJobCreateRequest,
     auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
 ) -> dict[str, Any]:
-    """Queue a tenant-isolated autonomous company research job (optional local Ollama summary)."""
+    """Queue a durable tenant-isolated autonomous company research job (optional local Ollama summary)."""
     job = get_research_queue().enqueue(
         org_id=str(auth.org_id),
         user_id=str(auth.user_id),
@@ -706,6 +785,7 @@ def create_research_job(
         provider_ids=payload.provider_ids,
         use_ollama_summary=payload.use_ollama_summary,
         run_sync=payload.run_sync,
+        db=db,
     )
     return job.to_dict()
 
@@ -714,9 +794,10 @@ def create_research_job(
 def list_research_jobs(
     limit: int = Query(default=25, ge=1, le=100),
     auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
 ) -> dict[str, Any]:
     """List research jobs strictly scoped to the caller's organization."""
-    jobs = get_research_queue().list_for_org(str(auth.org_id), limit=limit)
+    jobs = get_research_queue().list_for_org(str(auth.org_id), limit=limit, db=db)
     return {"count": len(jobs), "jobs": [j.to_dict() for j in jobs]}
 
 
@@ -724,9 +805,36 @@ def list_research_jobs(
 def get_research_job(
     job_id: str,
     auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
 ) -> dict[str, Any]:
     """Get a single research job (404 if missing or owned by another tenant)."""
-    job = get_research_queue().get_for_org(job_id, str(auth.org_id))
+    job = get_research_queue().get_for_org(job_id, str(auth.org_id), db=db)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Research job not found.")
+    return job.to_dict()
+
+
+@router.post("/research/jobs/{job_id}/cancel")
+def cancel_research_job(
+    job_id: str,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
+) -> dict[str, Any]:
+    """Request cooperative cancellation of a tenant-owned research job."""
+    job = get_research_queue().cancel_for_org(job_id, str(auth.org_id), db=db)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Research job not found.")
+    return job.to_dict()
+
+
+@router.post("/research/jobs/{job_id}/retry")
+def retry_research_job(
+    job_id: str,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_rls_db),
+) -> dict[str, Any]:
+    """Re-queue a failed, partial, or cancelled tenant-owned research job."""
+    job = get_research_queue().retry_for_org(job_id, str(auth.org_id), db=db)
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Research job not found.")
     return job.to_dict()
@@ -870,23 +978,41 @@ def validate_contact_phone(
 def list_live_demand_signals(
     product: str | None = Query(default=None, max_length=120),
     destination_country: str | None = Query(default=None, max_length=8),
+    active_only: bool = Query(default=True),
     limit: int = Query(default=30, ge=1, le=100),
     auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_rls_db),
 ) -> dict[str, Any]:
-    """List verified/public active purchasing demand signals (separate from general trade stats)."""
-    _ = auth
-    q = db.query(IntelDemandSignal)
+    """List verified/public and caller-tenant active purchasing demand signals (separate from trade stats)."""
+    from sqlalchemy import and_, or_
+
+    set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
+    scope_filter = or_(
+        IntelDemandSignal.visibility == "public",
+        and_(
+            IntelDemandSignal.visibility == "private",
+            IntelDemandSignal.org_id == str(auth.org_id),
+        ),
+    )
+    q = db.query(IntelDemandSignal).filter(scope_filter)
+    if active_only:
+        q = q.filter(IntelDemandSignal.verification_state != "unavailable")
     if product and product.strip():
         q = q.filter(IntelDemandSignal.product.ilike(f"%{product.strip()}%"))
     if destination_country and destination_country.strip():
         q = q.filter(IntelDemandSignal.destination_country == destination_country.strip().upper())
-    rows = q.order_by(IntelDemandSignal.retrieved_at.desc()).limit(limit).all()
+    rows = q.order_by(IntelDemandSignal.retrieved_at.desc()).limit(limit * 2 if active_only else limit).all()
+    if active_only:
+        from datetime import UTC, datetime
+
+        now = datetime.now(UTC)
+        rows = [r for r in rows if not _is_signal_expired(r.deadline, r.expires_at, now)][:limit]
     return {
         "count": len(rows),
         "signals": [
             {
                 "id": str(r.id),
+                "visibility": r.visibility,
                 "source_type": r.source_type,
                 "source_name": r.source_name,
                 "buyer_name": r.buyer_name,
@@ -910,30 +1036,56 @@ def refresh_live_demand_signals(
     auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_rls_db),
 ) -> dict[str, Any]:
-    """Refresh active purchasing demand from internal RFQs and UNGM public procurement notices."""
+    """Refresh active purchasing demand from caller-tenant open RFQs and public procurement notices."""
     from datetime import UTC, datetime
+
+    from sqlalchemy import and_, or_
 
     set_rls_context(db, user_id=auth.user_id, org_id=auth.org_id, role=auth.role, bypass=False)
     added = 0
     now = datetime.now(UTC)
 
-    # 1. Sync tenant-visible open RFQs from internal DB
-    for rfq in db.query(RFQ).limit(50).all():
+    # 1. Sync strictly caller-tenant open, non-demo RFQs as PRIVATE tenant-scoped demand signals.
+    open_rfqs = (
+        db.query(RFQ)
+        .filter(
+            RFQ.buyer_org_id == auth.org_id,
+            RFQ.status == "open",
+            RFQ.is_demo.is_(False),
+        )
+        .limit(50)
+        .all()
+    )
+    for rfq in open_rfqs:
         url = f"/rfqs/{rfq.id}"
-        exists = db.query(IntelDemandSignal).filter(IntelDemandSignal.source_url == url).first()
+        exists = (
+            db.query(IntelDemandSignal)
+            .filter(
+                IntelDemandSignal.source_url == url,
+                IntelDemandSignal.org_id == str(auth.org_id),
+            )
+            .first()
+        )
         if exists:
             continue
+        qty = getattr(rfq, "quantity", None)
+        unit = getattr(rfq, "unit", None)
+        quantity_text = f"{qty} {unit}".strip() if qty is not None else None
+        delivery_date = getattr(rfq, "delivery_date", None)
+        product_label = getattr(rfq, "category_slug", None) or getattr(rfq, "title", None)
         db.add(
             IntelDemandSignal(
+                org_id=str(auth.org_id),
+                visibility="private",
                 source_type="internal_rfq",
                 source_name="AGROVERSE Internal RFQ",
                 buyer_name=None,
                 title=str(getattr(rfq, "title", None) or f"RFQ {rfq.id}")[:300],
-                product=str(getattr(rfq, "product_name", None) or "")[:120] or None,
+                product=str(product_label or "")[:120] or None,
                 hs_code=str(getattr(rfq, "hs_code", None) or "")[:16] or None,
-                quantity_text=str(getattr(rfq, "quantity", None) or "")[:120] or None,
+                quantity_text=quantity_text[:120] if quantity_text else None,
                 destination_country=str(getattr(rfq, "destination_country", None) or "")[:8].upper() or None,
-                deadline=None,
+                deadline=delivery_date.isoformat() if delivery_date is not None else None,
                 source_url=url,
                 verification_state="verified",
                 retrieved_at=now,
@@ -941,22 +1093,53 @@ def refresh_live_demand_signals(
         )
         added += 1
 
-    # 2. Pull live UK Contracts Finder OCDS & EU TED v3 notices + UNGM preview
-    ungm_status = "skipped"
-    try:
-        from app.services.company_intel.procurement_providers import (
-            fetch_eu_ted_notices,
-            fetch_uk_contracts_finder,
-        )
+    # Commit caller-tenant private internal RFQ sync under non-bypass RLS first.
+    db.commit()
 
-        uk_notices, _ = fetch_uk_contracts_finder(limit_per_keyword=5)
-        ted_notices, _ = fetch_eu_ted_notices(limit=10)
-        for n in uk_notices + ted_notices:
-            if db.query(IntelDemandSignal).filter(IntelDemandSignal.source_url == n["source_url"]).first():
+    # 2. Pull live UK Contracts Finder OCDS & EU TED v3 notices + UNGM preview (public reference scope).
+    # Writing visibility='public' rows requires bypass_rls so ordinary tenants cannot mutate public notices.
+    from app.core.database import SessionLocal
+
+    uk_status: dict[str, Any] = {"status": "skipped"}
+    ted_status: dict[str, Any] = {"status": "skipped"}
+    ungm_status = "skipped"
+    pub_db = SessionLocal()
+    try:
+        set_rls_context(pub_db, user_id="", org_id="", role="system", bypass=True)
+        public_notices: list[dict[str, Any]] = []
+        try:
+            from app.services.company_intel.procurement_providers import fetch_uk_contracts_finder
+
+            uk_notices, uk_meta = fetch_uk_contracts_finder(limit_per_keyword=5)
+            uk_status = {"status": "ok" if uk_notices else "empty", **uk_meta}
+            public_notices.extend(uk_notices)
+        except Exception as exc:
+            uk_status = {"status": "unavailable", "error": type(exc).__name__}
+
+        try:
+            from app.services.company_intel.procurement_providers import fetch_eu_ted_notices
+
+            ted_notices, ted_meta = fetch_eu_ted_notices(limit=10)
+            ted_status = {"status": "ok" if ted_notices else "empty", **ted_meta}
+            public_notices.extend(ted_notices)
+        except Exception as exc:
+            ted_status = {"status": "unavailable", "error": type(exc).__name__}
+
+        for n in public_notices:
+            if (
+                pub_db.query(IntelDemandSignal)
+                .filter(
+                    IntelDemandSignal.source_url == n["source_url"],
+                    IntelDemandSignal.visibility == "public",
+                )
+                .first()
+            ):
                 continue
-            db.add(
+            pub_db.add(
                 IntelDemandSignal(
-                    source_type=n["source_type"],
+                    org_id=None,
+                    visibility="public",
+                    source_type="public_procurement",
                     source_name=n["source_name"],
                     buyer_name=n["buyer_name"],
                     title=n["title"],
@@ -969,39 +1152,68 @@ def refresh_live_demand_signals(
                 )
             )
             added += 1
-    except Exception:
-        pass
-    try:
-        from app.services.public_market_discovery import public_market_preview
 
-        preview = public_market_preview()
-        ungm_status = str(preview.get("status") or "ok")
-        for notice in preview.get("notices") or []:
-            url = str(notice.get("source_url") or "")[:600]
-            if not url:
-                continue
-            if db.query(IntelDemandSignal).filter(IntelDemandSignal.source_url == url).first():
-                continue
-            db.add(
-                IntelDemandSignal(
-                    source_type="public_procurement",
-                    source_name=str(notice.get("source") or "UNGM")[:160],
-                    buyer_name=str(notice.get("source") or "UNGM")[:240],
-                    title=str(notice.get("title") or "Public Procurement Notice")[:300],
-                    product=None,
-                    hs_code=None,
-                    quantity_text=None,
-                    destination_country=None,
-                    deadline=str(notice.get("deadline") or "")[:64] or None,
-                    source_url=url,
-                    verification_state="verified",
-                    retrieved_at=now,
+        try:
+            from app.services.public_market_discovery import public_market_preview
+
+            preview = public_market_preview()
+            ungm_status = str(preview.get("status") or "ok")
+            for notice in preview.get("notices") or []:
+                url = str(notice.get("source_url") or "")[:600]
+                if not url:
+                    continue
+                if (
+                    pub_db.query(IntelDemandSignal)
+                    .filter(
+                        IntelDemandSignal.source_url == url,
+                        IntelDemandSignal.visibility == "public",
+                    )
+                    .first()
+                ):
+                    continue
+                pub_db.add(
+                    IntelDemandSignal(
+                        org_id=None,
+                        visibility="public",
+                        source_type="public_procurement",
+                        source_name=str(notice.get("source") or "UNGM")[:160],
+                        buyer_name=str(notice.get("source") or "UNGM")[:240],
+                        title=str(notice.get("title") or "Public Procurement Notice")[:300],
+                        product=None,
+                        hs_code=None,
+                        quantity_text=None,
+                        destination_country=None,
+                        deadline=str(notice.get("deadline") or "")[:64] or None,
+                        source_url=url,
+                        verification_state="verified",
+                        retrieved_at=now,
+                    )
                 )
-            )
-            added += 1
-    except Exception:
-        ungm_status = "unavailable"
+                added += 1
+        except Exception as exc:
+            ungm_status = f"unavailable:{type(exc).__name__}"
 
-    db.commit()
-    total = db.query(IntelDemandSignal).count()
-    return {"added": added, "total_demand_signals": total, "ungm_status": ungm_status}
+        pub_db.commit()
+    finally:
+        pub_db.close()
+
+    total = (
+        db.query(IntelDemandSignal)
+        .filter(
+            or_(
+                IntelDemandSignal.visibility == "public",
+                and_(
+                    IntelDemandSignal.visibility == "private",
+                    IntelDemandSignal.org_id == str(auth.org_id),
+                ),
+            )
+        )
+        .count()
+    )
+    return {
+        "added": added,
+        "total_demand_signals": total,
+        "uk_status": uk_status,
+        "ted_status": ted_status,
+        "ungm_status": ungm_status,
+    }

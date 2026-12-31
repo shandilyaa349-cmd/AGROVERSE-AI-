@@ -97,6 +97,18 @@ class IntelResearchJob(Base):
     result_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     ai_summary_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    worker_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    provider_ids_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    use_ollama_summary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
@@ -107,6 +119,7 @@ class IntelProviderRun(Base):
     __tablename__ = "intel_provider_runs"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    org_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     provider_id: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
     operation: Mapped[str] = mapped_column(String(32), nullable=False)
     query_text: Mapped[str] = mapped_column(String(240), nullable=False, default="")
@@ -123,6 +136,8 @@ class IntelDemandSignal(Base):
     __tablename__ = "intel_demand_signals"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    org_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    visibility: Mapped[str] = mapped_column(String(16), nullable=False, default="private", index=True)  # public | private | quarantined
     source_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)  # public_procurement | internal_rfq | trade_notice
     source_name: Mapped[str] = mapped_column(String(160), nullable=False)
     buyer_name: Mapped[str | None] = mapped_column(String(240), nullable=True)

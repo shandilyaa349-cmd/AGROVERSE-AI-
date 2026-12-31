@@ -168,7 +168,7 @@ jobs:
         working-directory: frontend
         run: |
           set -euo pipefail
-          if grep -rnE "(JWT_SECRET|POSTGRES_PASSWORD|RESEND_API_KEY|OPENAI_API_KEY|TURNSTILE_SECRET|VAULT_MASTER_KEY|TINYFISH_API_KEY|ANTHROPIC_API_KEY|NVIDIA_NIM_API_KEY|DGFT_REGISTRY_API_KEY|GSTIN_REGISTRY_API_KEY|APEDA_REGISTRY_API_KEY|sk-[A-Za-z0-9]{20,})" .next/static 2>/dev/null; then
+          if grep -rnE "(JWT_SECRET|POSTGRES_PASSWORD|DATABASE_URL|DATABASE_ADMIN_URL|RESEND_API_KEY|EMAIL_WEBHOOK_SECRET|OPENAI_API_KEY|OPENAI_COMPAT_API_KEY|GEMINI_API_KEY|GROQ_API_KEY|NVIDIA_API_KEY|OPENROUTER_API_KEY|TURNSTILE_SECRET|VAULT_MASTER_KEY|TINYFISH_API_KEY|ANTHROPIC_API_KEY|NVIDIA_NIM_API_KEY|UN_COMTRADE_API_KEY|UN_COMTRADE_SUBSCRIPTION_KEY|APEDA_API_KEY|DGFT_API_KEY|DGFT_REGISTRY_API_KEY|GSTIN_REGISTRY_API_KEY|APEDA_REGISTRY_API_KEY|REGISTRY_API_KEY|S3_SECRET_ACCESS_KEY|\bsk-(proj-)?[A-Za-z0-9_-]{20,}|\bAIza[A-Za-z0-9_-]{35}|\bgsk_[A-Za-z0-9]{40,}|\bAKIA[0-9A-Z]{16}|\bghp_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}|\bre_[A-Za-z0-9_]{20,}|\bwhsec_[A-Za-z0-9+/=_-]{16,}|\bxox[baprs]-[A-Za-z0-9-]{16,}|-----BEGIN (RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----)" .next/static 2>/dev/null; then
             echo "Secret leaked into frontend client bundle!"
             exit 1
           fi
@@ -347,26 +347,55 @@ jobs:
           python scripts/check_frontend_dry_run.py
           python scripts/check_worker_dry_run.py --fresh-vendor
 
+  mobile-ci:
+    name: Mobile Lint, Typecheck & Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: "12.26.0"
+      - name: Install mobile dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Mobile TypeScript typecheck
+        run: pnpm run typecheck
+      - name: Mobile ESLint
+        run: pnpm run lint
+      - name: Mobile unit tests
+        run: pnpm test
+
   staging-approval:
-    name: Staging Readiness Approval (No Deployment)
-    needs: [secret-scan, backend-ci, frontend-ci, e2e-playwright, docker-compose-validate, staging-dry-run]
+    name: Staging Readiness Gate (Explicit No-Deploy)
+    needs: [secret-scan, backend-ci, frontend-ci, mobile-ci, e2e-playwright, docker-compose-validate, staging-dry-run]
     if: github.ref == 'refs/heads/staging' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     environment: staging
     steps:
-      - name: Record approval gate
+      - name: Record explicit no-deploy staging gate
         run: |
-          echo "Staging readiness approved. No resources were changed."
-          echo "Deployment requires a separately authorized release procedure."
+          echo "All CI checks passed for commit ${GITHUB_SHA}."
+          echo "NO_DEPLOY: No remote staging infrastructure was modified."
+          echo "Follow docs/DEPLOYMENT_RUNBOOK.md for authorized staging deployment and rollback."
 
   deploy-gate-manual:
-    name: Production Release Gate (Requires Environment Approval)
-    needs: [secret-scan, backend-ci, frontend-ci, e2e-playwright, docker-compose-validate]
+    name: Production Release Readiness Gate (Explicit No-Deploy)
+    needs: [secret-scan, backend-ci, frontend-ci, mobile-ci, e2e-playwright, docker-compose-validate]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - name: Approved release placeholder
+      - name: Record explicit no-deploy production gate
         run: |
-          echo "All CI gates passed and production environment approval granted."
-          echo "Actual deployment step requires configured staging/production secrets and host."
+          echo "All CI gates passed for commit ${GITHUB_SHA} and production approval granted."
+          echo "NO_DEPLOY: This workflow does NOT deploy to production."
+          echo "Follow docs/DEPLOYMENT_RUNBOOK.md with an authorized host, backup, and rollback drill."

@@ -13,7 +13,7 @@
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "node --experimental-strip-types --test tests",
+    "test": "node --experimental-strip-types --test \"tests/*.test.mjs\"",
     "export:android": "expo export --platform android --output-dir .expo/export-android",
     "export:ios": "expo export --platform ios --output-dir .expo/export-ios"
   },

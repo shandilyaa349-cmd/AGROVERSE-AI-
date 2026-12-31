@@ -180,7 +180,7 @@ def mass_kg(value: float, unit: str) -> float | None:
 
 def search_followup_action(text: str) -> str | None:
     text = text.strip().lower()
-    if re.search(r"\b(?:find|show|list|search for)\s+(?:\d+|one|two|three|four|five|a few)?\s*more\b", text):
+    if re.search(r"\b(?:find|show|list|search for)\s+(?:(?:\d+|one|two|three|four|five|a few)\s+)?more\b", text):
         return "more"
     if re.search(r"\bcompare\s+(?:the\s+)?(?:first|top|last)\s+(?:\d+|one|two|three|four|five)\b", text):
         return "compare"
@@ -316,7 +316,7 @@ class DeterministicASKPlanner:
 
         hs_code = explicit_hs_code
         if not hs_code and enforce_agriculture_scope:
-            hs_match = re.search(r"\b(?:hs(?:\s*code)?|harmonized code)\s*[:#-]?\s*(\d{4,8})\b", text, re.I)
+            hs_match = re.search(r"\b(?:hs(?:\s*code)?|harmonized code)\s*(?:[:#-]\s*)?(\d{4,8})\b", text, re.I)
             if hs_match:
                 candidate_hs = hs_match.group(1)
                 if not (2000 <= int(candidate_hs) <= 2099):  # avoid years like 2025/2026

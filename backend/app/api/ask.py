@@ -727,7 +727,7 @@ def send_conversation_message(
     document_followup = re.search(
         r"\b(it|its|this document|that document|the document|the report|the file|that report)\b"
         r"|^\s*(?:what (?:is|are|was|were)|which is) the "
-        r"(?:delivery term|incoterm|quantity|destination|origin|unit price|payment terms)\s*\??\s*$",
+        r"(?:delivery term|incoterm|quantity|destination|origin|unit price|payment terms)\s*(?:\?\s*)?$",
         payload.content, re.IGNORECASE,
     )
     if not attachments and document_followup:
@@ -2332,9 +2332,10 @@ def get_ask_providers_status(
             ollama_available = True
         elif reachable:
             ollama_status = "degraded"
-    except Exception as exc:
+    except Exception:
+        logger.warning("Failed to query Ollama provider status", exc_info=True)
         ollama_status = "not_configured"
-        ollama_error = f"Provider unavailable ({type(exc).__name__})"
+        ollama_error = "Provider unavailable."
 
     active_model = (
         settings.OLLAMA_MODEL
@@ -2370,9 +2371,10 @@ def get_ask_providers_status(
     pw_error: str | None = None
     try:
         import playwright  # noqa: F401
-    except ImportError as exc:
+    except ImportError:
+        logger.warning("Playwright is not installed for ASK browser tooling", exc_info=True)
         pw_status = "not_installed"
-        pw_error = str(exc)
+        pw_error = "Playwright is not installed."
 
     playwright_payload = {
         "available": pw_status == "connected",
