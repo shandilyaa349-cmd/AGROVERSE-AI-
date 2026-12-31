@@ -122,7 +122,8 @@ def detect_hardware() -> HardwareSnapshot:
 
         status = _MemoryStatusEx()
         status.dwLength = ctypes.sizeof(_MemoryStatusEx)
-        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+        windll = getattr(ctypes, "windll", None)
+        if windll is not None and windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
             total_bytes = int(status.ullTotalPhys)
             avail_bytes = int(status.ullAvailPhys)
     else:
