@@ -20,7 +20,7 @@ router = APIRouter(tags=["health"])
 logger = logging.getLogger("agroverse.health")
 
 # Keep this in sync with the Alembic head. The release check verifies it.
-EXPECTED_SCHEMA_REVISION = "l6f7a8b9c0d1"
+EXPECTED_SCHEMA_REVISION = "m7a8b9c0d1e2"
 
 
 @router.get("/")
